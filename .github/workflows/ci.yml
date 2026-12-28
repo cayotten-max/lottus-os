@@ -106,11 +106,12 @@ jobs:
 
           grep -Fq -- "-march=x86-64-v3" "${KDIR}/PKGBUILD"
 
+          id -u lottusbuilder >/dev/null 2>&1 || useradd -m -s /bin/bash lottusbuilder
           TMP_KBUILD="/tmp/lottus-kernel-ci-check"
           rm -rf "${TMP_KBUILD}"
           cp -a "${KDIR}" "${TMP_KBUILD}"
-          chown -R nobody:nobody "${TMP_KBUILD}"
-          su -s /bin/bash nobody -c "cd '${TMP_KBUILD}' && makepkg --printsrcinfo > '${TMP_KBUILD}/.SRCINFO'"
+          chown -R lottusbuilder:lottusbuilder "${TMP_KBUILD}"
+          su - lottusbuilder -c "cd '${TMP_KBUILD}' && makepkg --printsrcinfo > '${TMP_KBUILD}/.SRCINFO'"
           grep -Fq "pkgbase = linux-lottus" "${TMP_KBUILD}/.SRCINFO"
           grep -Fq "pkgname = linux-lottus" "${TMP_KBUILD}/.SRCINFO"
           grep -Fq "pkgname = linux-lottus-headers" "${TMP_KBUILD}/.SRCINFO"
