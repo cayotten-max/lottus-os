@@ -1,6 +1,6 @@
 //! Versioned NDJSON request/response protocol and typed snapshots shared by `lottusd` and `lottus`.
 
-use lottus_core::{DisplayInfo, GpuTelemetry, SchedulerStatus};
+use lottus_core::{DisplayInfo, GpuTelemetry, KernelInfo, SchedulerStatus};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
@@ -184,6 +184,8 @@ pub enum IpcRequest {
     },
     /// Queries `LottusFPS` overlay backend status and Linux/Vulkan layer env plan.
     FpsOverlayStatus,
+    /// Queries runtime kernel diagnostics (`linux-lottus`, preemption, `sched_ext`, `BORE`, `NTSYNC`).
+    KernelInfo,
 }
 
 /// Structured remote error returned inside [`IpcResponse::Error`].
@@ -248,6 +250,8 @@ pub struct DaemonStatus {
     pub fps_overlay_preset: String,
     /// Active `LottusFPS` overlay host backend label.
     pub fps_overlay_backend: String,
+    /// Concise runtime kernel summary (`linux-lottus` / preemption / scheduler / `NTSYNC`).
+    pub kernel_summary: String,
 }
 
 /// Detailed GPU telemetry snapshot (`lottus gpu`).
@@ -482,6 +486,19 @@ pub struct FpsOverlaySnapshot {
     pub note: String,
 }
 
+/// Runtime kernel diagnostics snapshot returned by `lottus kernel`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KernelSnapshot {
+    /// Active OS identifier (`"linux"` or `"windows"`).
+    pub platform_os: String,
+    /// `true` when running on Windows development mode rather than a live Linux kernel.
+    pub simulated: bool,
+    /// Concise one-line kernel summary.
+    pub summary: String,
+    /// Structured [`lottus_core::KernelInfo`] probe result.
+    pub info: KernelInfo,
+}
+
 /// Structured responses sent by `lottusd` to `lottus` CLI and native apps.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "data", rename_all = "snake_case")]
@@ -534,6 +551,8 @@ pub enum IpcResponse {
     GameLaunch(GameLaunchResultSnapshot),
     /// Reply to [`IpcRequest::FpsOverlayStatus`].
     FpsOverlay(FpsOverlaySnapshot),
+    /// Reply to [`IpcRequest::KernelInfo`].
+    Kernel(KernelSnapshot),
     /// Structured domain/protocol error returned by `lottusd`.
     Error(IpcErrorPayload),
 }

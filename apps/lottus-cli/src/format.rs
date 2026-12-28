@@ -6,7 +6,7 @@ use lottus_core::HdrStatus;
 use lottus_ipc::{
     DaemonStatus, DisplaySnapshot, FpsOverlaySnapshot, GameLaunchPlanSnapshot,
     GameLaunchResultSnapshot, GameStackSnapshot, GameSummary, GpuSnapshot, IpcError, IpcResponse,
-    PackageActionReport, PackageSummary, SchedulerSnapshot,
+    KernelSnapshot, PackageActionReport, PackageSummary, SchedulerSnapshot,
 };
 use serde::Serialize;
 
@@ -60,6 +60,7 @@ pub fn format_response(response: &IpcResponse, as_json: bool) -> (String, bool) 
         IpcResponse::GameStack(stack) => format_game_stack(stack),
         IpcResponse::GameLaunch(res) => format_game_launch(res),
         IpcResponse::FpsOverlay(fps) => format_fps_overlay(fps),
+        IpcResponse::Kernel(kernel) => format_kernel(kernel),
         IpcResponse::Error(err) => format!("Erro [{}]: {}", err.code, err.message),
     };
 
@@ -154,6 +155,7 @@ fn format_status(s: &DaemonStatus) -> String {
         "  Escalonador: {} ({})",
         s.active_scheduler, s.scheduler_profile
     );
+    let _ = writeln!(out, "  Kernel:      {}", s.kernel_summary);
     let _ = write!(
         out,
         "  LottusFPS:   {} ({})",
@@ -415,4 +417,50 @@ fn format_fps_overlay(f: &FpsOverlaySnapshot) -> String {
         "LottusFPS Overlay ({})\n  Preset: {} • Estilo: {} • Canto: {}\n  Stack:  {}\n  Env:    {}",
         f.backend_label, f.preset, f.style, f.corner, f.layer_stack, f.shell_env_prefix
     )
+}
+
+fn format_kernel(k: &KernelSnapshot) -> String {
+    let mut out = String::new();
+    let flavor = if k.simulated {
+        "Windows Dev"
+    } else if k.info.is_lottus_kernel {
+        "linux-lottus (Oficial)"
+    } else {
+        "Linux Genérico"
+    };
+    let bore_label = match k.info.bore_enabled {
+        Some(true) => "Ativo",
+        Some(false) => "Disponível (Desativado)",
+        None => "Ausente",
+    };
+
+    let _ = writeln!(out, "Kernel LottusOS — {} [{flavor}]", k.info.os_release);
+    let _ = writeln!(out, "  Preempção:   {}", k.info.preempt_mode.label());
+    let _ = writeln!(
+        out,
+        "  Escalonador: {} • sched_ext: {} • BORE: {bore_label}",
+        k.info.active_scheduler,
+        if k.info.sched_ext_available {
+            "Disponível"
+        } else {
+            "Ausente"
+        }
+    );
+    let _ = writeln!(
+        out,
+        "  NTSYNC:      {}",
+        if k.info.ntsync_available {
+            "Ativo (/dev/ntsync)"
+        } else {
+            "Ausente"
+        }
+    );
+    let _ = writeln!(out, "  gpu-unlock:  {}", k.info.gpu_unlock_status);
+    if !k.info.version_string.is_empty() {
+        let _ = writeln!(out, "  Versão:      {}", k.info.version_string);
+    }
+    if !k.info.cmdline.is_empty() {
+        let _ = writeln!(out, "  Cmdline:     {}", k.info.cmdline);
+    }
+    out.trim_end().to_owned()
 }

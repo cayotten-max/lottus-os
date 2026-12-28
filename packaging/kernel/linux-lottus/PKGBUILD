@@ -1,0 +1,211 @@
+# Maintainer: LottusOS Engineering <dev@lottus-os.local>
+# Official Arch Linux split PKGBUILD for the LottusOS (Obsidian Lotus) custom kernel.
+# Hardware target: Intel Xeon (x86-64-v3 / AVX2) + NVIDIA RTX 3060 (DKMS ready).
+
+pkgbase=linux-lottus
+pkgname=('linux-lottus' 'linux-lottus-headers')
+pkgver=6.14.11
+_major_minor="${pkgver%.*}"
+pkgrel=1
+pkgdesc='LottusOS (Obsidian Lotus) custom Linux kernel (x86-64-v3, 1000Hz, PREEMPT_DYNAMIC, sched_ext, BORE, NTSYNC)'
+arch=('x86_64')
+url='https://github.com/cayotten-max/lottus-os'
+license=('GPL-2.0-only')
+options=('!debug' '!strip')
+
+# Configurable BORE scheduler patch toggle (1 = enabled [default], 0 = stock EEVDF + sched_ext)
+_enable_bore="${LOTTUS_ENABLE_BORE:-1}"
+
+makedepends=(
+  'bc'
+  'cpio'
+  'gettext'
+  'inetutils'
+  'kmod'
+  'libelf'
+  'pahole'
+  'perl'
+  'python'
+  'tar'
+  'xz'
+  'zstd'
+)
+
+source=(
+  "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-${pkgver}.tar.xz"
+  "arch-config.x86_64::https://gitlab.archlinux.org/archlinux/packaging/packages/linux/-/raw/main/config.x86_64"
+  'lottus.kconfig'
+  '99-lottus-ntsync.rules'
+  'lottus-ntsync.conf'
+  '99-lottus-performance.conf'
+  'linux-lottus.preset'
+)
+
+sha256sums=(
+  '967d95f985db3e6c5a1aa182c21824f40a46693ed9eb6e95d1fedc558bc87f07'
+  'SKIP'
+  '4dfe0496071052ae4edb97314091deaa04a3ded67e80f378fcba162911abd25f'
+  '2f3e2b6908ee1659c86b20942d2e3d5a586d9e412612eb29128a9ac06589b267'
+  '1ae0c4d6e7beebd1d27b02bfcbe8daf351df788a2fc1a7ef0686e00ff01ee83e'
+  '4f63f5a7b00723f093075e3df9a21ceec0a188cea6faa318c26a3eed92f2258c'
+  'ab6da216a81a4d921da6de4c7ac72a01389231b6204cbcd7ea6437e2944ee217'
+)
+
+if [[ "${_enable_bore}" == "1" ]]; then
+  source+=("0001-bore-cachy-${_major_minor}.patch::https://raw.githubusercontent.com/CachyOS/kernel-patches/master/${_major_minor}/sched/0001-bore-cachy.patch")
+  sha256sums+=('SKIP')
+fi
+
+export KBUILD_BUILD_HOST='lottus-os'
+export KBUILD_BUILD_USER='lottus'
+export KBUILD_BUILD_TIMESTAMP="$(date -Ru${SOURCE_DATE_EPOCH:+d @$SOURCE_DATE_EPOCH})"
+
+_kmake() {
+  local cc_args=()
+  if command -v ccache >/dev/null 2>&1; then
+    cc_args=(CC='ccache gcc')
+  fi
+  make \
+    "${cc_args[@]}" \
+    KCFLAGS='-march=x86-64-v3 -O2' \
+    KCPPFLAGS='-march=x86-64-v3' \
+    "$@"
+}
+
+prepare() {
+  cd "linux-${pkgver}"
+
+  echo "Setting LottusOS localversion..."
+  echo "-${pkgrel}" > localversion.10-pkgrel
+  echo "-lottus" > localversion.20-pkgname
+
+  if [[ "${_enable_bore}" == "1" ]] && [[ -f "../0001-bore-cachy-${_major_minor}.patch" ]]; then
+    echo "Applying CachyOS BORE scheduler patch for Linux ${_major_minor}..."
+    patch -Np1 < "../0001-bore-cachy-${_major_minor}.patch"
+  fi
+
+  if [[ -s ../arch-config.x86_64 ]]; then
+    echo "Seeding base configuration from official Arch Linux x86_64 config..."
+    cp ../arch-config.x86_64 .config
+  else
+    echo "Official Arch config unavailable; falling back to x86_64_defconfig..."
+    _kmake x86_64_defconfig
+  fi
+
+  echo "Merging LottusOS kernel fragment (lottus.kconfig)..."
+  ./scripts/kconfig/merge_config.sh -m .config ../lottus.kconfig
+
+  if [[ "${_enable_bore}" == "1" ]]; then
+    ./scripts/config --enable SCHED_BORE || true
+  fi
+
+  echo "Finalizing configuration via olddefconfig..."
+  _kmake olddefconfig
+  diff -u ../arch-config.x86_64 .config || true
+
+  _kmake -s kernelrelease > version
+  echo "Prepared ${pkgbase} kernel release: $(<version)"
+}
+
+build() {
+  cd "linux-${pkgver}"
+  _kmake all
+}
+
+package_linux-lottus() {
+  pkgdesc='LottusOS (Obsidian Lotus) custom Linux kernel and modules (x86-64-v3, 1000Hz, PREEMPT_DYNAMIC, sched_ext, BORE, NTSYNC)'
+  depends=(
+    'coreutils'
+    'initramfs'
+    'kmod'
+  )
+  optdepends=(
+    'linux-firmware: firmware images needed for hardware devices'
+    'wireless-regdb: regulatory domain definitions for wireless channels'
+    'scx-scheds: userspace sched_ext schedulers (scx_lavd, scx_rusty)'
+  )
+  provides=(
+    'KSMBD-MODULE'
+    'NTSYNC-MODULE'
+    'VIRTUALBOX-GUEST-MODULES'
+    'WIREGUARD-MODULE'
+  )
+  backup=('etc/mkinitcpio.d/linux-lottus.preset')
+
+  cd "linux-${pkgver}"
+  local modulesdir="${pkgdir}/usr/lib/modules/$(<version)"
+
+  echo "Installing boot image and pkgbase marker..."
+  install -Dm644 "$(_kmake -s image_name)" "${modulesdir}/vmlinuz"
+  echo "${pkgbase}" | install -Dm644 /dev/stdin "${modulesdir}/pkgbase"
+
+  echo "Installing kernel modules..."
+  ZSTD_CLEVEL=19 _kmake INSTALL_MOD_PATH="${pkgdir}/usr" INSTALL_MOD_STRIP=1 \
+    DEPMOD=/doesnt/exist modules_install
+
+  # Remove build symlink (provided by linux-lottus-headers for DKMS)
+  rm -f "${modulesdir}/build"
+
+  echo "Installing LottusOS udev, modules-load, sysctl, and mkinitcpio preset..."
+  install -Dm644 "${srcdir}/99-lottus-ntsync.rules" \
+    "${pkgdir}/usr/lib/udev/rules.d/99-lottus-ntsync.rules"
+  install -Dm644 "${srcdir}/lottus-ntsync.conf" \
+    "${pkgdir}/usr/lib/modules-load.d/lottus-ntsync.conf"
+  install -Dm644 "${srcdir}/99-lottus-performance.conf" \
+    "${pkgdir}/usr/lib/sysctl.d/99-lottus-performance.conf"
+  install -Dm644 "${srcdir}/linux-lottus.preset" \
+    "${pkgdir}/etc/mkinitcpio.d/linux-lottus.preset"
+}
+
+package_linux-lottus-headers() {
+  pkgdesc='Headers and scripts for building DKMS modules (e.g. nvidia-open-dkms) for the linux-lottus kernel'
+  depends=('pahole')
+
+  cd "linux-${pkgver}"
+  local builddir="${pkgdir}/usr/lib/modules/$(<version)/build"
+
+  echo "Installing DKMS build files..."
+  install -Dt "${builddir}" -m644 .config Makefile Module.symvers System.map \
+    localversion.* version vmlinux
+  install -Dt "${builddir}/kernel" -m644 kernel/Makefile
+  install -Dt "${builddir}/arch/x86" -m644 arch/x86/Makefile
+  cp -t "${builddir}" -a scripts
+
+  if [[ -f tools/objtool/objtool ]]; then
+    install -Dt "${builddir}/tools/objtool" tools/objtool/objtool
+  fi
+  if [[ -f tools/bpf/resolve_btfids/resolve_btfids ]]; then
+    install -Dt "${builddir}/tools/bpf/resolve_btfids" tools/bpf/resolve_btfids/resolve_btfids
+  fi
+
+  echo "Installing kernel headers..."
+  cp -t "${builddir}" -a include
+  cp -t "${builddir}/arch/x86" -a arch/x86/include
+  install -Dt "${builddir}/arch/x86/kernel" -m644 arch/x86/kernel/asm-offsets.s
+  install -Dt "${builddir}/drivers/md" -m644 drivers/md/*.h
+  install -Dt "${builddir}/net/mac80211" -m644 net/mac80211/*.h
+  install -Dt "${builddir}/drivers/media/i2c" -m644 drivers/media/i2c/msp3400-driver.h
+  install -Dt "${builddir}/drivers/media/usb/dvb-usb" -m644 drivers/media/usb/dvb-usb/*.h
+  install -Dt "${builddir}/drivers/media/dvb-frontends" -m644 drivers/media/dvb-frontends/*.h
+  install -Dt "${builddir}/drivers/media/tuners" -m644 drivers/media/tuners/*.h
+  install -Dt "${builddir}/drivers/iio/common/hid-sensors" -m644 drivers/iio/common/hid-sensors/*.h
+
+  echo "Installing Kconfig files..."
+  find . -name 'Kconfig*' -exec install -Dm644 {} "${builddir}/{}" \;
+
+  echo "Removing unneeded architectures..."
+  local arch_dir
+  for arch_dir in "${builddir}"/arch/*/; do
+    [[ "${arch_dir}" == */x86/ ]] && continue
+    rm -r "${arch_dir}"
+  done
+
+  echo "Cleaning documentation and broken symlinks..."
+  rm -rf "${builddir}/Documentation"
+  find -L "${builddir}" -type l -printf 'Removing broken symlink %P\n' -delete
+  find "${builddir}" -type f -name '*.o' -printf 'Removing object %P\n' -delete
+
+  echo "Adding /usr/src symlink for DKMS compatibility..."
+  mkdir -p "${pkgdir}/usr/src"
+  ln -sr "${builddir}" "${pkgdir}/usr/src/${pkgbase}"
+}

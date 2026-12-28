@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use lottus_control_core::{DisplayPreset, GpuTelemetrySource, SchedulerEngine, profile_label};
-use lottus_core::{OS_CODENAME, OS_NAME};
+use lottus_core::{OS_CODENAME, OS_NAME, probe_host_kernel_info};
 use lottus_fps_core::build_overlay_env_plan;
 use lottus_games_core::{
     GameEntry, LaunchMode, build_launch_plan_with_stack, default_game_launcher, launch_game_async,
@@ -12,7 +12,7 @@ use lottus_games_core::{
 use lottus_ipc::{
     DaemonStatus, DisplayProfileArg, DisplaySnapshot, FpsOverlaySnapshot, GameLaunchPlanSnapshot,
     GameLaunchResultSnapshot, GameStackComponentSnapshot, GameStackSnapshot, GameSummary,
-    GpuSnapshot, IPC_PROTOCOL_VERSION, IpcErrorPayload, IpcRequest, IpcResponse,
+    GpuSnapshot, IPC_PROTOCOL_VERSION, IpcErrorPayload, IpcRequest, IpcResponse, KernelSnapshot,
     PackageActionReport, PackageSummary, ProtonRuntimeSnapshot, SchedulerChoiceArg,
     SchedulerSnapshot,
 };
@@ -49,6 +49,7 @@ pub(crate) async fn dispatch(state: Arc<DaemonState>, request: IpcRequest) -> Ip
         IpcRequest::GameStack => handle_game_stack().await,
         IpcRequest::GameLaunch { id, dry_run } => handle_game_launch(&state, &id, dry_run).await,
         IpcRequest::FpsOverlayStatus => handle_fps_overlay_status(&state),
+        IpcRequest::KernelInfo => handle_kernel_info().await,
     }
 }
 
@@ -72,6 +73,10 @@ async fn handle_system_status(state: &DaemonState) -> IpcResponse {
             Err(_) => ("scx_lavd".to_owned(), "Equilibrado".to_owned()),
         }
     };
+
+    let kernel_summary = tokio::task::spawn_blocking(probe_host_kernel_info)
+        .await
+        .map_or_else(|_| "Indisponível".to_owned(), |info| info.summary_line());
 
     IpcResponse::Status(DaemonStatus {
         os_name: OS_NAME.to_owned(),
@@ -99,6 +104,7 @@ async fn handle_system_status(state: &DaemonState) -> IpcResponse {
         scheduler_profile,
         fps_overlay_preset: state.fps_config.layout.label().to_owned(),
         fps_overlay_backend: state.fps_host.backend_label().to_owned(),
+        kernel_summary,
     })
 }
 
@@ -439,6 +445,20 @@ fn handle_fps_overlay_status(state: &DaemonState) -> IpcResponse {
         }),
         Err(err) => err_response("fps_overlay_error", err.to_string()),
     }
+}
+
+async fn handle_kernel_info() -> IpcResponse {
+    let info = match tokio::task::spawn_blocking(probe_host_kernel_info).await {
+        Ok(k) => k,
+        Err(err) => return err_response("kernel_probe_error", err.to_string()),
+    };
+
+    IpcResponse::Kernel(KernelSnapshot {
+        platform_os: std::env::consts::OS.to_owned(),
+        simulated: cfg!(target_os = "windows"),
+        summary: info.summary_line(),
+        info,
+    })
 }
 
 fn map_package_summary(app: &UnifiedApp) -> Option<PackageSummary> {

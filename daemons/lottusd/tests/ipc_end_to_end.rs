@@ -42,6 +42,7 @@ async fn end_to_end_ipc_daemon_handles_status_gpu_display_scheduler_fps_and_stop
             assert_eq!(s.gpu_source, "Modo Simulado");
             assert_eq!(s.vram_total_mib, 12_288);
             assert!(s.ram_total_mib > 0);
+            assert_ne!(s.kernel_summary, "");
         }
         other => panic!("unexpected status response: {other:?}"),
     }
@@ -280,6 +281,19 @@ async fn end_to_end_ipc_daemon_handles_gaming_stack_and_dry_run_launch() {
             assert_ne!(res.log_lines, Vec::<String>::new());
         }
         other => panic!("unexpected game launch response: {other:?}"),
+    }
+
+    match client
+        .send(IpcRequest::KernelInfo)
+        .await
+        .expect("kernel info")
+    {
+        IpcResponse::Kernel(k) => {
+            assert_ne!(k.info.os_release, "");
+            assert_ne!(k.summary, "");
+            assert!(k.info.gpu_unlock_status.contains("Fase 7"));
+        }
+        other => panic!("unexpected kernel response: {other:?}"),
     }
 
     let stop = client.send(IpcRequest::DaemonStop).await.expect("stop");

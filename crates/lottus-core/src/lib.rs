@@ -22,9 +22,10 @@ pub use identity::{
 };
 pub use linux_probes::{
     DEFAULT_PACMAN_DB_ROOT, DEFAULT_PROCFS_ROOT, DEFAULT_SYSFS_ROOT, DrmConnectorMode,
-    PacmanLocalPackage, SchedSysfsSnapshot, is_effective_root_from_proc, is_pacman_db_locked,
-    parse_drm_mode_line, parse_pacman_desc, read_drm_displays, read_pacman_local_db,
-    read_scheduler_sysfs, validate_package_id,
+    GPU_UNLOCK_PHASE7_NOTICE, KernelInfo, KernelPreemptMode, PacmanLocalPackage,
+    SchedSysfsSnapshot, is_effective_root_from_proc, is_pacman_db_locked, parse_drm_mode_line,
+    parse_pacman_desc, probe_host_kernel_info, probe_kernel_info_from_root, read_drm_displays,
+    read_pacman_local_db, read_scheduler_sysfs, validate_package_id,
 };
 pub use paths::LottusPaths;
 pub use platform::{ActivePlatform, active_platform, active_platform_boxed};

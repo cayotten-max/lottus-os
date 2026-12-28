@@ -75,6 +75,47 @@ jobs:
       - name: Check formatting (cargo fmt)
         run: cargo fmt --all -- --check
 
+      - name: Validate linux-lottus kernel recipe (PKGBUILD, .SRCINFO, kconfig)
+        shell: bash
+        run: |
+          set -euo pipefail
+          KDIR="packaging/kernel/linux-lottus"
+          bash -n "${KDIR}/PKGBUILD"
+          bash -n "${KDIR}/linux-lottus.preset"
+
+          if grep -RniE "gpu[-_ ]?unlock" "${KDIR}"; then
+            echo "ERROR: Prohibited gpu-unlock reference found in ${KDIR}!" >&2
+            exit 1
+          fi
+
+          for sym in \
+            "CONFIG_X86_64_VERSION=3" \
+            "CONFIG_HZ_1000=y" \
+            "CONFIG_PREEMPT=y" \
+            "CONFIG_PREEMPT_DYNAMIC=y" \
+            "CONFIG_SCHED_CLASS_EXT=y" \
+            "CONFIG_NTSYNC=y" \
+            "CONFIG_ZRAM=m" \
+            "CONFIG_ZSTD_COMPRESS=y" \
+            "CONFIG_TCP_CONG_BBR=y" \
+            "CONFIG_DEFAULT_BBR=y" \
+            "CONFIG_DRM_SIMPLEDRM=y" \
+            "CONFIG_FB_EFI=y"; do
+            grep -Fxq "${sym}" "${KDIR}/lottus.kconfig"
+          done
+
+          grep -Fq -- "-march=x86-64-v3" "${KDIR}/PKGBUILD"
+
+          TMP_KBUILD="/tmp/lottus-kernel-ci-check"
+          rm -rf "${TMP_KBUILD}"
+          cp -a "${KDIR}" "${TMP_KBUILD}"
+          chown -R nobody:nobody "${TMP_KBUILD}"
+          su -s /bin/bash nobody -c "cd '${TMP_KBUILD}' && makepkg --printsrcinfo > '${TMP_KBUILD}/.SRCINFO'"
+          grep -Fq "pkgbase = linux-lottus" "${TMP_KBUILD}/.SRCINFO"
+          grep -Fq "pkgname = linux-lottus" "${TMP_KBUILD}/.SRCINFO"
+          grep -Fq "pkgname = linux-lottus-headers" "${TMP_KBUILD}/.SRCINFO"
+          rm -rf "${TMP_KBUILD}"
+
       - name: Check workspace targets (x86_64-unknown-linux-gnu)
         run: cargo check --workspace --all-targets
 

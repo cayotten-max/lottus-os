@@ -58,6 +58,8 @@ pub enum Command {
     },
     /// Status e plano de variáveis do overlay `LottusFPS`.
     Fps,
+    /// Diagnóstico do kernel (`linux-lottus`, `PREEMPT_DYNAMIC`, `sched_ext`, `BORE` e `NTSYNC`).
+    Kernel,
     /// Controle e diagnóstico de conectividade do daemon `lottusd`.
     Daemon {
         /// Ação do daemon.
@@ -224,6 +226,7 @@ impl Command {
                 GameCommand::Launch { id, dry_run } => IpcRequest::GameLaunch { id, dry_run },
             },
             Self::Fps => IpcRequest::FpsOverlayStatus,
+            Self::Kernel => IpcRequest::KernelInfo,
             Self::Daemon { action } => match action {
                 DaemonCommand::Ping => IpcRequest::Ping,
                 DaemonCommand::Stop => IpcRequest::DaemonStop,

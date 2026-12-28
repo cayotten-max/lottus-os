@@ -1,0 +1,192 @@
+name: Build Kernel linux-lottus (Arch Linux)
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_mode:
+        description: "Validation only (fast PKGBUILD/.SRCINFO/kconfig check) or full kernel compilation"
+        type: choice
+        required: true
+        default: validate-only
+        options:
+          - validate-only
+          - full-build
+      enable_bore:
+        description: "Apply CachyOS BORE scheduler patchset (true) or build stock EEVDF + sched_ext (false)"
+        type: boolean
+        required: false
+        default: true
+  push:
+    tags:
+      - "kernel-v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lottus-kernel-${{ github.ref }}-${{ inputs.build_mode || 'tag' }}
+  cancel-in-progress: true
+
+jobs:
+  linux-lottus:
+    name: Kernel linux-lottus (${{ inputs.build_mode || 'full-build' }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      EFFECTIVE_MODE: ${{ github.event_name == 'push' && 'full-build' || inputs.build_mode || 'validate-only' }}
+      ENABLE_BORE: ${{ github.event_name == 'push' && '1' || (inputs.enable_bore && '1' || '0') }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Free ~25 GB of runner disk space before Arch container build
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "=== Disk space BEFORE cleanup ==="
+          df -h /
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /usr/local/lib/android \
+            /opt/ghc \
+            /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL \
+            /usr/local/share/boost
+          echo "=== Disk space AFTER cleanup ==="
+          df -h /
+
+      - name: Restore ccache for kernel compilation
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/lottus-kernel-ccache
+          key: linux-lottus-ccache-${{ hashFiles('packaging/kernel/linux-lottus/PKGBUILD', 'packaging/kernel/linux-lottus/lottus.kconfig') }}
+          restore-keys: |
+            linux-lottus-ccache-
+
+      - name: Prepare host directories for Arch container
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/lottus-kernel-ccache" "${GITHUB_WORKSPACE}/dist/kernel"
+
+      - name: Run linux-lottus recipe inside official archlinux:base-devel container
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker pull archlinux:base-devel
+
+          docker run --rm \
+            -e EFFECTIVE_MODE="${EFFECTIVE_MODE}" \
+            -e ENABLE_BORE="${ENABLE_BORE}" \
+            -v "${GITHUB_WORKSPACE}:/work" \
+            -v "${RUNNER_TEMP}/lottus-kernel-ccache:/ccache" \
+            archlinux:base-devel \
+            bash -euo pipefail -c '
+              pacman -Syu --noconfirm --needed base-devel grep coreutils findutils
+
+              useradd -m -s /bin/bash builder
+              echo "builder ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/builder
+
+              mkdir -p /build /work/dist/kernel
+              cp -a /work/packaging/kernel/linux-lottus/. /build/
+              chown -R builder:builder /build /ccache
+
+              echo "=== [1/4] Validating bash syntax of PKGBUILD & mkinitcpio preset ==="
+              bash -n /build/PKGBUILD
+              bash -n /build/linux-lottus.preset
+
+              echo "=== [2/4] Auditing Rule 4 (zero gpu-unlock references in kernel recipe) ==="
+              if grep -RniE "gpu[-_ ]?unlock" /build; then
+                echo "ERROR: Prohibited gpu-unlock reference found in packaging/kernel/linux-lottus!" >&2
+                exit 1
+              fi
+
+              echo "=== [3/4] Validating mandatory lottus.kconfig, udev, sysctl & x86-64-v3 flags ==="
+              REQUIRED_KCONFIG=(
+                "CONFIG_X86_64_VERSION=3"
+                "CONFIG_HZ_1000=y"
+                "CONFIG_PREEMPT=y"
+                "CONFIG_PREEMPT_DYNAMIC=y"
+                "CONFIG_TICK_CPU_ACCOUNTING=y"
+                "CONFIG_NO_HZ_FULL=y"
+                "CONFIG_SCHED_CLASS_EXT=y"
+                "CONFIG_NTSYNC=y"
+                "CONFIG_ZRAM=m"
+                "CONFIG_ZSTD_COMPRESS=y"
+                "CONFIG_TCP_CONG_BBR=y"
+                "CONFIG_DEFAULT_BBR=y"
+                "CONFIG_DRM_SIMPLEDRM=y"
+                "CONFIG_FB_EFI=y"
+              )
+              for sym in "${REQUIRED_KCONFIG[@]}"; do
+                grep -Fxq "${sym}" /build/lottus.kconfig || {
+                  echo "Missing mandatory kconfig symbol: ${sym}" >&2
+                  exit 1
+                }
+              done
+
+              grep -Fq -- "-march=x86-64-v3" /build/PKGBUILD
+              grep -Fq "KERNEL==\"ntsync\"" /build/99-lottus-ntsync.rules
+              grep -Fq "vm.max_map_count = 2147483642" /build/99-lottus-performance.conf
+              grep -Fq "net.ipv4.tcp_congestion_control = bbr" /build/99-lottus-performance.conf
+              grep -Fq "net.core.default_qdisc = fq" /build/99-lottus-performance.conf
+              grep -Fq "vm.swappiness = 10" /build/99-lottus-performance.conf
+              grep -Fq "kernel.nmi_watchdog = 0" /build/99-lottus-performance.conf
+
+              echo "=== [4/4] Generating .SRCINFO via non-root makepkg ==="
+              su - builder -c "cd /build && LOTTUS_ENABLE_BORE=${ENABLE_BORE} makepkg --printsrcinfo > /build/.SRCINFO"
+              grep -Fq "pkgbase = linux-lottus" /build/.SRCINFO
+              grep -Fq "pkgname = linux-lottus" /build/.SRCINFO
+              grep -Fq "pkgname = linux-lottus-headers" /build/.SRCINFO
+              cp /build/.SRCINFO /work/dist/kernel/linux-lottus.SRCINFO
+
+              echo "=== Verifying pinned local file SHA-256 checksums against PKGBUILD ==="
+              for f in lottus.kconfig 99-lottus-ntsync.rules lottus-ntsync.conf 99-lottus-performance.conf linux-lottus.preset; do
+                hash="$(sha256sum "/build/${f}" | cut -d" " -f1)"
+                grep -Fq "${hash}" /build/PKGBUILD || {
+                  echo "Checksum mismatch for ${f}: computed ${hash} not found in PKGBUILD" >&2
+                  exit 1
+                }
+              done
+
+              if [[ "${EFFECTIVE_MODE}" == "validate-only" ]]; then
+                echo "Validation succeeded in validate-only mode!" > /work/dist/kernel/VALIDATION_OK.txt
+                cat /work/dist/kernel/linux-lottus.SRCINFO
+                exit 0
+              fi
+
+              echo "=== Full Build Mode: installing kernel compilation toolchain & ccache ==="
+              pacman -S --noconfirm --needed \
+                bc cpio gettext inetutils kmod libelf pahole perl python tar xz zstd ccache git
+
+              echo "=== Compiling linux-lottus & linux-lottus-headers with MAKEFLAGS=-j$(nproc) ==="
+              NPROC="$(nproc)"
+              su - builder -c "
+                set -euo pipefail
+                cd /build
+                export CCACHE_DIR=/ccache
+                export CCACHE_MAXSIZE=4G
+                export MAKEFLAGS=-j${NPROC}
+                export PKGEXT=.pkg.tar.zst
+                export LOTTUS_ENABLE_BORE=${ENABLE_BORE}
+                makepkg --noconfirm
+                ccache -s || true
+              "
+
+              cp /build/linux-lottus-*.pkg.tar.zst /work/dist/kernel/
+              (
+                cd /work/dist/kernel
+                repo-add lottus-repo.db.tar.zst linux-lottus-*.pkg.tar.zst
+                find . -maxdepth 1 -type f \( -name "*.pkg.tar.zst" -o -name "lottus-repo.*" \) \
+                  | sed "s|^\./||" | LC_ALL=C sort | xargs sha256sum > SHA256SUMS
+              )
+              ls -lh /work/dist/kernel/
+            '
+
+      - name: Upload validation or compiled kernel artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: linux-lottus-${{ env.EFFECTIVE_MODE }}-${{ github.run_number }}
+          path: dist/kernel/
+          if-no-files-found: error
+          retention-days: 30

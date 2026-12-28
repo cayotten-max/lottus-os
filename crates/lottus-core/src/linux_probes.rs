@@ -7,6 +7,8 @@
 use std::fs;
 use std::path::Path;
 
+use serde::{Deserialize, Serialize};
+
 use crate::error::{CoreResult, PlatformError};
 use crate::traits::{ColorSpace, DisplayInfo, HdrStatus, PackageInfo, PackageSource, SyncFeatures};
 
@@ -372,6 +374,184 @@ pub fn read_drm_displays(sys_root: &Path, wayland_display: Option<&str>) -> Vec<
     displays
 }
 
+/// Official Rule 4 guardrail notice stating that `gpu-unlock` stays deferred until Phase 7.
+pub const GPU_UNLOCK_PHASE7_NOTICE: &str =
+    "Reservado para Fase 7 (após boot real Linux — Regra 4 do AI_ROADMAP.md)";
+
+/// Kernel preemption model detected from `/proc/cmdline` and `/proc/version`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KernelPreemptMode {
+    /// Full low-latency preemption (`PREEMPT` / `preempt=full`).
+    Full,
+    /// Dynamic runtime-selectable preemption (`PREEMPT_DYNAMIC`).
+    Dynamic,
+    /// Voluntary preemption (`PREEMPT_VOLUNTARY` / `preempt=voluntary`).
+    Voluntary,
+    /// Server / non-preemptible (`PREEMPT_NONE` / `preempt=none`).
+    None,
+    /// Preemption model could not be determined (e.g., Windows Dev host).
+    Unknown,
+}
+
+impl KernelPreemptMode {
+    /// Human-readable label shown in `lottus kernel` and `lottus status`.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Full => "PREEMPT (Full)",
+            Self::Dynamic => "PREEMPT_DYNAMIC",
+            Self::Voluntary => "PREEMPT_VOLUNTARY",
+            Self::None => "PREEMPT_NONE",
+            Self::Unknown => "Desconhecido",
+        }
+    }
+}
+
+/// Structured Linux kernel diagnostic snapshot parsed from `/proc`, `/sys`, and `/dev/ntsync`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct KernelInfo {
+    /// Kernel release string (`/proc/sys/kernel/osrelease`, e.g., `6.14.11-1-lottus`).
+    pub os_release: String,
+    /// Full kernel version banner (`/proc/version`).
+    pub version_string: String,
+    /// Active kernel boot command line (`/proc/cmdline`).
+    pub cmdline: String,
+    /// `true` when running the custom `linux-lottus` kernel.
+    pub is_lottus_kernel: bool,
+    /// Detected preemption model (`PREEMPT_DYNAMIC`, `PREEMPT`, etc.).
+    pub preempt_mode: KernelPreemptMode,
+    /// Active CPU scheduler identifier (`scx_lavd`, `scx_rusty`, `BORE`, `EEVDF (Linux)`).
+    pub active_scheduler: String,
+    /// `true` when `sched_ext` sysfs interface (`/sys/kernel/sched_ext/state`) is present.
+    pub sched_ext_available: bool,
+    /// `BORE` scheduler procfs state (`Some(true)` = enabled, `Some(false)` = disabled, `None` = absent).
+    pub bore_enabled: Option<bool>,
+    /// `true` when kernel `NTSYNC` device node (`/dev/ntsync`) exists.
+    pub ntsync_available: bool,
+    /// Explicit Rule 4 reminder that `gpu-unlock` is reserved for Phase 7.
+    pub gpu_unlock_status: String,
+}
+
+impl KernelInfo {
+    /// Formats a concise one-line Portuguese kernel summary for `lottus status`.
+    pub fn summary_line(&self) -> String {
+        let flavor = if self.is_lottus_kernel {
+            "linux-lottus"
+        } else if self.os_release.starts_with("Windows") {
+            "Windows Dev"
+        } else {
+            "Linux Genérico"
+        };
+        let ntsync = if self.ntsync_available {
+            "NTSYNC OK"
+        } else {
+            "NTSYNC ausente"
+        };
+        format!(
+            "{} [{}] • {} • {} • {ntsync}",
+            self.os_release,
+            flavor,
+            self.preempt_mode.label(),
+            self.active_scheduler
+        )
+    }
+}
+
+/// Probes Linux kernel identity, preemption, `sched_ext`, `BORE`, and `/dev/ntsync` from an
+/// injectable filesystem `root` (e.g., `Path::new("/")` on Linux or a temp directory in tests).
+pub fn probe_kernel_info_from_root(root: &Path) -> KernelInfo {
+    let proc_root = root.join("proc");
+    let sys_root = root.join("sys");
+    let dev_ntsync = root.join("dev").join("ntsync");
+
+    let os_release = fs::read_to_string(proc_root.join("sys").join("kernel").join("osrelease"))
+        .map_or_else(|_| "unknown".to_owned(), |s| s.trim().to_owned());
+    let version_string = fs::read_to_string(proc_root.join("version"))
+        .map_or_else(|_| String::new(), |s| s.trim().to_owned());
+    let cmdline = fs::read_to_string(proc_root.join("cmdline"))
+        .map_or_else(|_| String::new(), |s| s.trim().to_owned());
+
+    let sched = read_scheduler_sysfs(&sys_root, &proc_root);
+    let sched_ext_available = sys_root
+        .join("kernel")
+        .join("sched_ext")
+        .join("state")
+        .exists()
+        || sched.sched_ext_enabled;
+    let ntsync_available = dev_ntsync.exists();
+
+    let is_lottus_kernel = os_release.to_ascii_lowercase().contains("lottus")
+        || version_string.to_ascii_lowercase().contains("lottus");
+    let preempt_mode = detect_preempt_mode(&version_string, &cmdline);
+
+    KernelInfo {
+        os_release,
+        version_string,
+        cmdline,
+        is_lottus_kernel,
+        preempt_mode,
+        active_scheduler: sched.active_scheduler,
+        sched_ext_available,
+        bore_enabled: sched.bore_enabled,
+        ntsync_available,
+        gpu_unlock_status: GPU_UNLOCK_PHASE7_NOTICE.to_owned(),
+    }
+}
+
+/// Probes the current host kernel cleanly across platforms.
+///
+/// - On **Linux**, inspects real `/proc`, `/sys`, and `/dev/ntsync`.
+/// - On **Windows**, returns a structured Windows development host descriptor without panicking.
+pub fn probe_host_kernel_info() -> KernelInfo {
+    #[cfg(target_os = "linux")]
+    {
+        probe_kernel_info_from_root(Path::new("/"))
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        KernelInfo {
+            os_release: "Windows Dev Host (alvo: linux-lottus 6.14.11)".to_owned(),
+            version_string: "Ambiente de desenvolvimento Windows Nativo (sem kernel Linux ativo)"
+                .to_owned(),
+            cmdline: String::new(),
+            is_lottus_kernel: false,
+            preempt_mode: KernelPreemptMode::Unknown,
+            active_scheduler: "Simulado (Windows Dev)".to_owned(),
+            sched_ext_available: false,
+            bore_enabled: None,
+            ntsync_available: false,
+            gpu_unlock_status: GPU_UNLOCK_PHASE7_NOTICE.to_owned(),
+        }
+    }
+}
+
+fn detect_preempt_mode(version_string: &str, cmdline: &str) -> KernelPreemptMode {
+    for token in cmdline.split_whitespace() {
+        if let Some(val) = token.strip_prefix("preempt=") {
+            return match val.to_ascii_lowercase().as_str() {
+                "full" => KernelPreemptMode::Full,
+                "voluntary" => KernelPreemptMode::Voluntary,
+                "none" => KernelPreemptMode::None,
+                _ => KernelPreemptMode::Dynamic,
+            };
+        }
+    }
+
+    let upper = version_string.to_ascii_uppercase();
+    if upper.contains("PREEMPT_DYNAMIC") {
+        KernelPreemptMode::Dynamic
+    } else if upper.contains("PREEMPT_VOLUNTARY") {
+        KernelPreemptMode::Voluntary
+    } else if upper.contains("PREEMPT_NONE") {
+        KernelPreemptMode::None
+    } else if upper.contains("PREEMPT") {
+        KernelPreemptMode::Full
+    } else {
+        KernelPreemptMode::Unknown
+    }
+}
+
 /// Checks safely whether the current Linux process has effective UID `0` by reading `/proc/self/status`
 /// (pure Rust, zero `unsafe` FFI).
 pub fn is_effective_root_from_proc(proc_root: &Path) -> bool {
@@ -528,5 +708,164 @@ mod tests {
         assert!(matches!(displays[1].hdr, HdrStatus::SupportedDisabled));
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn kernel_probe_identifies_linux_lottus_versus_generic_linux_from_synthetic_proc() {
+        // 1. Custom linux-lottus kernel with PREEMPT_DYNAMIC, sched_ext, BORE, and /dev/ntsync
+        let lottus_root = temp_probe_dir("kernel_lottus");
+        fs::create_dir_all(lottus_root.join("proc/sys/kernel")).expect("mkdir proc");
+        fs::create_dir_all(lottus_root.join("sys/kernel/sched_ext/root")).expect("mkdir scx");
+        fs::create_dir_all(lottus_root.join("dev")).expect("mkdir dev");
+
+        fs::write(
+            lottus_root.join("proc/sys/kernel/osrelease"),
+            "6.14.11-1-lottus\n",
+        )
+        .expect("osrelease");
+        fs::write(
+            lottus_root.join("proc/version"),
+            "Linux version 6.14.11-1-lottus (lottus@lottus-os) #1 SMP PREEMPT_DYNAMIC\n",
+        )
+        .expect("version");
+        fs::write(
+            lottus_root.join("proc/cmdline"),
+            "root=UUID=1234 rw quiet splash preempt=full\n",
+        )
+        .expect("cmdline");
+        fs::write(lottus_root.join("proc/sys/kernel/sched_bore"), "1\n").expect("bore");
+        fs::write(lottus_root.join("sys/kernel/sched_ext/state"), "enabled\n").expect("scx state");
+        fs::write(
+            lottus_root.join("sys/kernel/sched_ext/root/ops"),
+            "scx_lavd\n",
+        )
+        .expect("scx ops");
+        fs::write(lottus_root.join("dev/ntsync"), "").expect("ntsync");
+
+        let info = probe_kernel_info_from_root(&lottus_root);
+        assert!(info.is_lottus_kernel);
+        assert_eq!(info.os_release, "6.14.11-1-lottus");
+        assert_eq!(info.preempt_mode, KernelPreemptMode::Full);
+        assert!(info.sched_ext_available);
+        assert_eq!(info.bore_enabled, Some(true));
+        assert!(info.ntsync_available);
+        assert_eq!(info.active_scheduler, "scx_lavd");
+        assert!(info.gpu_unlock_status.contains("Fase 7"));
+        assert!(info.summary_line().contains("linux-lottus"));
+        assert!(info.summary_line().contains("NTSYNC OK"));
+
+        // 2. Generic stock kernel without sched_ext, BORE, or /dev/ntsync
+        let generic_root = temp_probe_dir("kernel_generic");
+        fs::create_dir_all(generic_root.join("proc/sys/kernel")).expect("mkdir generic proc");
+        fs::write(
+            generic_root.join("proc/sys/kernel/osrelease"),
+            "6.12.10-arch1-1\n",
+        )
+        .expect("generic osrelease");
+        fs::write(
+            generic_root.join("proc/version"),
+            "Linux version 6.12.10-arch1-1 (archlinux) #1 SMP PREEMPT_DYNAMIC\n",
+        )
+        .expect("generic version");
+        fs::write(
+            generic_root.join("proc/cmdline"),
+            "root=/dev/nvme0n1p2 rw\n",
+        )
+        .expect("generic cmdline");
+
+        let generic = probe_kernel_info_from_root(&generic_root);
+        assert!(!generic.is_lottus_kernel);
+        assert_eq!(generic.preempt_mode, KernelPreemptMode::Dynamic);
+        assert!(!generic.sched_ext_available);
+        assert_eq!(generic.bore_enabled, None);
+        assert!(!generic.ntsync_available);
+        assert_eq!(generic.active_scheduler, "EEVDF (Linux)");
+        assert!(generic.summary_line().contains("Linux Genérico"));
+
+        let _ = fs::remove_dir_all(&lottus_root);
+        let _ = fs::remove_dir_all(&generic_root);
+    }
+
+    #[test]
+    fn shipped_linux_lottus_packaging_recipe_enforces_kconfig_headers_and_rule4() {
+        let pkg_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("..")
+            .join("packaging")
+            .join("kernel")
+            .join("linux-lottus");
+
+        let pkgbuild = fs::read_to_string(pkg_dir.join("PKGBUILD")).expect("read PKGBUILD");
+        let kconfig =
+            fs::read_to_string(pkg_dir.join("lottus.kconfig")).expect("read lottus.kconfig");
+        let udev = fs::read_to_string(pkg_dir.join("99-lottus-ntsync.rules"))
+            .expect("read 99-lottus-ntsync.rules");
+        let modules_load = fs::read_to_string(pkg_dir.join("lottus-ntsync.conf"))
+            .expect("read lottus-ntsync.conf");
+        let sysctl = fs::read_to_string(pkg_dir.join("99-lottus-performance.conf"))
+            .expect("read 99-lottus-performance.conf");
+        let preset = fs::read_to_string(pkg_dir.join("linux-lottus.preset"))
+            .expect("read linux-lottus.preset");
+
+        // Split package + DKMS headers + x86-64-v3 compiler flags + merge_config.sh
+        assert!(pkgbuild.contains("pkgname=('linux-lottus' 'linux-lottus-headers')"));
+        assert!(pkgbuild.contains("package_linux-lottus()"));
+        assert!(pkgbuild.contains("package_linux-lottus-headers()"));
+        assert!(pkgbuild.contains("-march=x86-64-v3"));
+        assert!(pkgbuild.contains("scripts/kconfig/merge_config.sh -m"));
+        assert!(pkgbuild.contains("olddefconfig"));
+
+        // Mandatory kconfig symbols
+        for required in [
+            "CONFIG_X86_64_VERSION=3",
+            "CONFIG_HZ_1000=y",
+            "CONFIG_PREEMPT=y",
+            "CONFIG_PREEMPT_DYNAMIC=y",
+            "CONFIG_TICK_CPU_ACCOUNTING=y",
+            "CONFIG_NO_HZ_FULL=y",
+            "CONFIG_SCHED_CLASS_EXT=y",
+            "CONFIG_NTSYNC=y",
+            "CONFIG_ZRAM=m",
+            "CONFIG_ZSTD_COMPRESS=y",
+            "CONFIG_TCP_CONG_BBR=y",
+            "CONFIG_DEFAULT_BBR=y",
+            "CONFIG_DRM_SIMPLEDRM=y",
+            "CONFIG_FB_EFI=y",
+        ] {
+            assert!(
+                kconfig.lines().any(|line| line.trim() == required),
+                "missing mandatory symbol `{required}` in packaging/kernel/linux-lottus/lottus.kconfig"
+            );
+        }
+
+        // System tuning & initramfs preset checks
+        assert!(udev.contains("KERNEL==\"ntsync\""));
+        assert!(udev.contains("MODE=\"0666\"") || udev.contains("TAG+=\"uaccess\""));
+        assert!(modules_load.lines().any(|line| line.trim() == "ntsync"));
+        assert!(sysctl.contains("vm.max_map_count = 2147483642"));
+        assert!(sysctl.contains("net.ipv4.tcp_congestion_control = bbr"));
+        assert!(sysctl.contains("net.core.default_qdisc = fq"));
+        assert!(sysctl.contains("vm.swappiness = 10"));
+        assert!(sysctl.contains("kernel.nmi_watchdog = 0"));
+        assert!(preset.contains("ALL_kver=\"/boot/vmlinuz-linux-lottus\""));
+        assert!(preset.contains("initramfs-linux-lottus.img"));
+
+        // Rule 4 audit: ZERO gpu-unlock references anywhere in packaging/kernel/linux-lottus/
+        for (name, content) in [
+            ("PKGBUILD", &pkgbuild),
+            ("lottus.kconfig", &kconfig),
+            ("99-lottus-ntsync.rules", &udev),
+            ("lottus-ntsync.conf", &modules_load),
+            ("99-lottus-performance.conf", &sysctl),
+            ("linux-lottus.preset", &preset),
+        ] {
+            let lower = content.to_ascii_lowercase();
+            assert!(
+                !lower.contains("gpu-unlock")
+                    && !lower.contains("gpu_unlock")
+                    && !lower.contains("gpu unlock"),
+                "Rule 4 violation: prohibited gpu-unlock reference in {name}"
+            );
+        }
     }
 }

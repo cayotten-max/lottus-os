@@ -23,8 +23,8 @@ pub use protocol::{
     DaemonStatus, DisplayProfileArg, DisplaySnapshot, FpsOverlaySnapshot, GameLaunchPlanSnapshot,
     GameLaunchResultSnapshot, GameStackComponentSnapshot, GameStackSnapshot, GameSummary,
     GpuSnapshot, IPC_PROTOCOL_VERSION, IpcErrorPayload, IpcRequest, IpcRequestEnvelope,
-    IpcResponse, IpcResponseEnvelope, MAX_NDJSON_LINE_BYTES, PackageActionReport, PackageSummary,
-    ProtonRuntimeSnapshot, SchedulerChoiceArg, SchedulerSnapshot, decode_ndjson_line,
-    encode_ndjson_line,
+    IpcResponse, IpcResponseEnvelope, KernelSnapshot, MAX_NDJSON_LINE_BYTES, PackageActionReport,
+    PackageSummary, ProtonRuntimeSnapshot, SchedulerChoiceArg, SchedulerSnapshot,
+    decode_ndjson_line, encode_ndjson_line,
 };
 pub use transport::{DEFAULT_CLIENT_TIMEOUT, IpcClient, IpcListener};

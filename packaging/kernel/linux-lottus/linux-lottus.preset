@@ -1,0 +1,9 @@
+# mkinitcpio preset file for the 'linux-lottus' package
+
+ALL_kver="/boot/vmlinuz-linux-lottus"
+
+PRESETS=('default' 'fallback')
+
+default_image="/boot/initramfs-linux-lottus.img"
+fallback_image="/boot/initramfs-linux-lottus-fallback.img"
+fallback_options="-S autodetect"

@@ -44,11 +44,12 @@ async fn execute_cli(parsed: LottusCli) -> (String, bool) {
 #[cfg(test)]
 mod tests {
     use clap::Parser;
-    use lottus_core::GpuTelemetry;
+    use lottus_core::{GPU_UNLOCK_PHASE7_NOTICE, GpuTelemetry, KernelInfo, KernelPreemptMode};
     use lottus_ipc::{
         DaemonStatus, DisplayProfileArg, GameLaunchPlanSnapshot, GameLaunchResultSnapshot,
         GameStackComponentSnapshot, GameStackSnapshot, GpuSnapshot, IPC_PROTOCOL_VERSION, IpcError,
-        IpcRequest, IpcResponse, ProtonRuntimeSnapshot, SchedulerChoiceArg, unique_test_endpoint,
+        IpcRequest, IpcResponse, KernelSnapshot, ProtonRuntimeSnapshot, SchedulerChoiceArg,
+        unique_test_endpoint,
     };
 
     use super::*;
@@ -167,6 +168,8 @@ mod tests {
                     dry_run: false,
                 },
             ),
+            (&["lottus", "kernel"], IpcRequest::KernelInfo),
+            (&["lottus", "--json", "kernel"], IpcRequest::KernelInfo),
         ];
         for (argv, expected) in cases {
             let parsed = LottusCli::try_parse_from(*argv)
@@ -203,6 +206,9 @@ mod tests {
             scheduler_profile: "Equilibrado".to_owned(),
             fps_overlay_preset: "Standard".to_owned(),
             fps_overlay_backend: "Windows Preview Overlay".to_owned(),
+            kernel_summary:
+                "6.14.11-1-lottus [linux-lottus] • PREEMPT_DYNAMIC • scx_lavd • NTSYNC OK"
+                    .to_owned(),
         });
 
         let (human, is_err) = format_response(&status_resp, false);
@@ -311,6 +317,34 @@ mod tests {
         let launch_val: serde_json::Value =
             serde_json::from_str(&launch_json).expect("game launch --json must be valid JSON");
         assert_eq!(launch_val["kind"], "game_launch");
+
+        let kernel_resp = IpcResponse::Kernel(KernelSnapshot {
+            platform_os: "linux".to_owned(),
+            simulated: false,
+            summary: "6.14.11-1-lottus [linux-lottus] • PREEMPT_DYNAMIC • scx_lavd • NTSYNC OK"
+                .to_owned(),
+            info: KernelInfo {
+                os_release: "6.14.11-1-lottus".to_owned(),
+                version_string: "Linux version 6.14.11-1-lottus #1 SMP PREEMPT_DYNAMIC".to_owned(),
+                cmdline: "quiet splash".to_owned(),
+                is_lottus_kernel: true,
+                preempt_mode: KernelPreemptMode::Dynamic,
+                active_scheduler: "scx_lavd".to_owned(),
+                sched_ext_available: true,
+                bore_enabled: Some(true),
+                ntsync_available: true,
+                gpu_unlock_status: GPU_UNLOCK_PHASE7_NOTICE.to_owned(),
+            },
+        });
+        let (kernel_human, kernel_err) = format_response(&kernel_resp, false);
+        assert!(!kernel_err);
+        assert!(kernel_human.contains("linux-lottus (Oficial)"));
+        assert!(kernel_human.contains("Fase 7"));
+        let (kernel_json, _) = format_response(&kernel_resp, true);
+        let kernel_val: serde_json::Value =
+            serde_json::from_str(&kernel_json).expect("kernel --json must be valid JSON");
+        assert_eq!(kernel_val["kind"], "kernel");
+        assert_eq!(kernel_val["data"]["info"]["is_lottus_kernel"], true);
     }
 
     #[tokio::test]

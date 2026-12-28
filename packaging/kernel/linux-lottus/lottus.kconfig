@@ -1,0 +1,55 @@
+# ==============================================================================
+# LottusOS (Obsidian Lotus) — Kernel Configuration Fragment (lottus.kconfig)
+# Merged on top of official Arch Linux x86_64 kernel config via:
+#   ./scripts/kconfig/merge_config.sh -m .config ../lottus.kconfig
+#   make olddefconfig
+#
+# Hardware Target: Intel Xeon (x86-64-v3 / AVX2) + NVIDIA RTX 3060 (DKMS ready)
+# Compiler flags in PKGBUILD enforce: KCFLAGS="-march=x86-64-v3 -O2"
+# ==============================================================================
+
+# --- Kernel Identity & Runtime Config Inspection ---
+CONFIG_LOCALVERSION="-lottus"
+CONFIG_LOCALVERSION_AUTO=n
+CONFIG_IKCONFIG=y
+CONFIG_IKCONFIG_PROC=y
+
+# --- x86-64-v3 Microarchitecture Optimization (AVX2 / BMI2 / FMA for Intel Xeon) ---
+CONFIG_GENERIC_CPU=n
+CONFIG_X86_64_VERSION=3
+
+# --- 165Hz Responsiveness: 1000Hz Tick + Full Preemption + Tickless Full ---
+CONFIG_HZ_1000=y
+CONFIG_HZ=1000
+CONFIG_PREEMPT=y
+CONFIG_PREEMPT_DYNAMIC=y
+CONFIG_TICK_CPU_ACCOUNTING=y
+CONFIG_NO_HZ_FULL=y
+
+# --- Modern Schedulers: sched_ext (scx_lavd / scx_rusty) & BPF BTF Support ---
+CONFIG_SCHED_CLASS_EXT=y
+CONFIG_BPF_SYSCALL=y
+CONFIG_BPF_JIT=y
+CONFIG_BPF_JIT_ALWAYS_ON=y
+CONFIG_DEBUG_INFO_BTF=y
+
+# --- Gaming Synchronization: Native Kernel NTSYNC (/dev/ntsync) ---
+CONFIG_NTSYNC=y
+
+# --- Memory Compression: ZRAM + ZSTD ---
+CONFIG_ZRAM=m
+CONFIG_ZRAM_BACKEND_ZSTD=y
+CONFIG_ZRAM_DEF_COMP_ZSTD=y
+CONFIG_ZSTD_COMPRESS=y
+CONFIG_ZSTD_DECOMPRESS=y
+
+# --- Low-Latency Networking: TCP BBR + Fair Queueing ---
+CONFIG_TCP_CONG_BBR=y
+CONFIG_DEFAULT_BBR=y
+CONFIG_DEFAULT_TCP_CONG="bbr"
+CONFIG_NET_SCH_FQ=y
+
+# --- Clean UEFI Boot Graphics: Plymouth & Wayland SimpleDRM ---
+CONFIG_DRM_SIMPLEDRM=y
+CONFIG_FB_EFI=y
+CONFIG_SYSFB_SIMPLEFB=y
