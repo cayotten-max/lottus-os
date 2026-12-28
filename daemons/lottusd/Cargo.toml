@@ -17,5 +17,6 @@ lottus-core = { workspace = true }
 lottus-fps-core = { workspace = true }
 lottus-games-core = { workspace = true }
 lottus-ipc = { workspace = true }
+lottus-shell-core = { workspace = true }
 lottus-store-core = { workspace = true }
 tokio = { workspace = true }

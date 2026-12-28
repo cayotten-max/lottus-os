@@ -44,12 +44,15 @@ async fn execute_cli(parsed: LottusCli) -> (String, bool) {
 #[cfg(test)]
 mod tests {
     use clap::Parser;
-    use lottus_core::{GPU_UNLOCK_PHASE7_NOTICE, GpuTelemetry, KernelInfo, KernelPreemptMode};
+    use lottus_core::{
+        ColorSpace, DisplayInfo, GPU_UNLOCK_PHASE7_NOTICE, GpuTelemetry, HdrStatus, KernelInfo,
+        KernelPreemptMode, SyncFeatures,
+    };
     use lottus_ipc::{
         DaemonStatus, DisplayProfileArg, GameLaunchPlanSnapshot, GameLaunchResultSnapshot,
         GameStackComponentSnapshot, GameStackSnapshot, GpuSnapshot, IPC_PROTOCOL_VERSION, IpcError,
         IpcRequest, IpcResponse, KernelSnapshot, ProtonRuntimeSnapshot, SchedulerChoiceArg,
-        unique_test_endpoint,
+        ShellStatusSnapshot, unique_test_endpoint,
     };
 
     use super::*;
@@ -170,6 +173,11 @@ mod tests {
             ),
             (&["lottus", "kernel"], IpcRequest::KernelInfo),
             (&["lottus", "--json", "kernel"], IpcRequest::KernelInfo),
+            (&["lottus", "shell", "status"], IpcRequest::ShellStatus),
+            (
+                &["lottus", "--json", "shell", "status"],
+                IpcRequest::ShellStatus,
+            ),
         ];
         for (argv, expected) in cases {
             let parsed = LottusCli::try_parse_from(*argv)
@@ -345,6 +353,51 @@ mod tests {
             serde_json::from_str(&kernel_json).expect("kernel --json must be valid JSON");
         assert_eq!(kernel_val["kind"], "kernel");
         assert_eq!(kernel_val["data"]["info"]["is_lottus_kernel"], true);
+    }
+
+    #[test]
+    fn shell_status_formatter_produces_valid_human_and_json_output() {
+        let resp = IpcResponse::ShellStatus(ShellStatusSnapshot {
+            platform_os: "linux".to_owned(),
+            wayland_session_active: true,
+            wayland_display: Some("wayland-0".to_owned()),
+            target_compositor: "niri (Rust/Smithay Wayland)".to_owned(),
+            detected_compositors: vec!["niri".to_owned()],
+            shell_binary_available: true,
+            hdr_profile_label: "4K HDR10 • 165Hz".to_owned(),
+            target_refresh_hz: 165,
+            displays: vec![DisplayInfo {
+                id: "DP-1".to_owned(),
+                name: "Monitor 1 — 4K HDR".to_owned(),
+                width_px: 3840,
+                height_px: 2160,
+                refresh_rate_hz: 165,
+                scale_percent: 150,
+                vrr_enabled: true,
+                sdr_brightness_nits: 280,
+                position_x: 0,
+                position_y: 0,
+                color_space: ColorSpace::Bt2020Pq,
+                hdr: HdrStatus::Enabled {
+                    max_luminance_nits: 1000,
+                },
+                sync: SyncFeatures {
+                    explicit_sync: true,
+                    direct_scanout: true,
+                },
+                is_primary: true,
+            }],
+            wayland_env: vec![("ENABLE_HDR_WSI".to_owned(), "1".to_owned())],
+            note: "Sessão Wayland ativa.".to_owned(),
+        });
+        let (human, is_err) = format_response(&resp, false);
+        assert!(!is_err);
+        assert!(human.contains("wayland-0"));
+        assert!(human.contains("4K HDR10"));
+        let (json_out, _) = format_response(&resp, true);
+        let parsed: serde_json::Value =
+            serde_json::from_str(&json_out).expect("shell status --json must be valid JSON");
+        assert_eq!(parsed["kind"], "shell_status");
     }
 
     #[tokio::test]

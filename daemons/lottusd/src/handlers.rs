@@ -14,8 +14,9 @@ use lottus_ipc::{
     GameLaunchResultSnapshot, GameStackComponentSnapshot, GameStackSnapshot, GameSummary,
     GpuSnapshot, IPC_PROTOCOL_VERSION, IpcErrorPayload, IpcRequest, IpcResponse, KernelSnapshot,
     PackageActionReport, PackageSummary, ProtonRuntimeSnapshot, SchedulerChoiceArg,
-    SchedulerSnapshot,
+    SchedulerSnapshot, ShellStatusSnapshot,
 };
+use lottus_shell_core::{build_wayland_session_plan, probe_host_wayland_session};
 use lottus_store_core::{PackageAction, UnifiedApp};
 
 use crate::DaemonState;
@@ -50,6 +51,7 @@ pub(crate) async fn dispatch(state: Arc<DaemonState>, request: IpcRequest) -> Ip
         IpcRequest::GameLaunch { id, dry_run } => handle_game_launch(&state, &id, dry_run).await,
         IpcRequest::FpsOverlayStatus => handle_fps_overlay_status(&state),
         IpcRequest::KernelInfo => handle_kernel_info().await,
+        IpcRequest::ShellStatus => handle_shell_status(&state).await,
     }
 }
 
@@ -458,6 +460,40 @@ async fn handle_kernel_info() -> IpcResponse {
         simulated: cfg!(target_os = "windows"),
         summary: info.summary_line(),
         info,
+    })
+}
+
+async fn handle_shell_status(state: &DaemonState) -> IpcResponse {
+    let displays = {
+        let ctrl = state.displays.lock().await;
+        ctrl.displays().unwrap_or_default()
+    };
+
+    let displays_for_probe = displays.clone();
+    let probe_res = tokio::task::spawn_blocking(move || {
+        let status = probe_host_wayland_session(&displays_for_probe);
+        let plan = build_wayland_session_plan(status.target_compositor, &displays_for_probe);
+        (status, plan)
+    })
+    .await;
+
+    let (status, plan) = match probe_res {
+        Ok(pair) => pair,
+        Err(err) => return err_response("shell_probe_error", err.to_string()),
+    };
+
+    IpcResponse::ShellStatus(ShellStatusSnapshot {
+        platform_os: status.platform_os,
+        wayland_session_active: status.wayland_session_active,
+        wayland_display: status.wayland_display,
+        target_compositor: status.target_compositor.label().to_owned(),
+        detected_compositors: status.detected_compositors,
+        shell_binary_available: status.shell_binary_available,
+        hdr_profile_label: status.hdr_profile_label,
+        target_refresh_hz: status.target_refresh_hz,
+        displays,
+        wayland_env: plan.env,
+        note: status.note,
     })
 }
 

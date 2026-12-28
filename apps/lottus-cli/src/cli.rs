@@ -60,6 +60,12 @@ pub enum Command {
     Fps,
     /// Diagnóstico do kernel (`linux-lottus`, `PREEMPT_DYNAMIC`, `sched_ext`, `BORE` e `NTSYNC`).
     Kernel,
+    /// Diagnóstico da sessão `Wayland`, compositor Rust e `lottus-shell` (2 monitores + 4K HDR).
+    Shell {
+        /// Ação do desktop shell.
+        #[command(subcommand)]
+        action: ShellCommand,
+    },
     /// Controle e diagnóstico de conectividade do daemon `lottusd`.
     Daemon {
         /// Ação do daemon.
@@ -186,6 +192,13 @@ pub enum GameCommand {
     },
 }
 
+/// Subcommands under `lottus shell`.
+#[derive(Debug, Subcommand)]
+pub enum ShellCommand {
+    /// Exibe o status da sessão `Wayland`, compositor alvo, monitores, HDR/165Hz e `lottus-shell`.
+    Status,
+}
+
 /// Subcommands under `lottus daemon`.
 #[derive(Debug, Subcommand)]
 pub enum DaemonCommand {
@@ -227,6 +240,9 @@ impl Command {
             },
             Self::Fps => IpcRequest::FpsOverlayStatus,
             Self::Kernel => IpcRequest::KernelInfo,
+            Self::Shell { action } => match action {
+                ShellCommand::Status => IpcRequest::ShellStatus,
+            },
             Self::Daemon { action } => match action {
                 DaemonCommand::Ping => IpcRequest::Ping,
                 DaemonCommand::Stop => IpcRequest::DaemonStop,

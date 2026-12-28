@@ -65,7 +65,7 @@ jobs:
           restore-keys: |
             arch-linux-release-
 
-      - name: Build all 9 LottusOS Linux release binaries
+      - name: Build all 10 LottusOS Linux release binaries
         run: |
           cargo build --release \
             -p lottusd \
@@ -76,7 +76,8 @@ jobs:
             -p lottus-control \
             -p lottus-store \
             -p lottus-games \
-            -p lottus-fps
+            -p lottus-fps \
+            -p lottus-shell
 
       - name: Stage bundle, wallpapers, SHA256SUMS, and .tar.zst archive
         shell: bash
@@ -88,7 +89,7 @@ jobs:
           BUNDLE_NAME="lottus-os-linux-x86_64-${SAFE_VERSION}"
           STAGE_DIR="dist/${BUNDLE_NAME}"
 
-          mkdir -p "${STAGE_DIR}/bin" "${STAGE_DIR}/assets/wallpapers" "${STAGE_DIR}/packaging/systemd" "${STAGE_DIR}/packaging/vulkan"
+          mkdir -p "${STAGE_DIR}/bin" "${STAGE_DIR}/assets/wallpapers" "${STAGE_DIR}/packaging/systemd" "${STAGE_DIR}/packaging/vulkan" "${STAGE_DIR}/packaging/wayland"
 
           BINARIES=(
             lottusd
@@ -100,6 +101,7 @@ jobs:
             lottus-store
             lottus-games
             lottus-fps
+            lottus-shell
           )
 
           for bin in "${BINARIES[@]}"; do
@@ -113,11 +115,15 @@ jobs:
           cp -a assets/wallpapers/. "${STAGE_DIR}/assets/wallpapers/"
           install -m 0644 packaging/systemd/lottusd.service "${STAGE_DIR}/packaging/systemd/lottusd.service"
           install -m 0644 packaging/systemd/lottusd-user.service "${STAGE_DIR}/packaging/systemd/lottusd-user.service"
+          install -m 0644 packaging/systemd/lottus-shell.service "${STAGE_DIR}/packaging/systemd/lottus-shell.service"
           install -m 0644 packaging/vulkan/lottus_fps_layer.json "${STAGE_DIR}/packaging/vulkan/lottus_fps_layer.json"
+          install -m 0644 packaging/wayland/lottus.desktop "${STAGE_DIR}/packaging/wayland/lottus.desktop"
+          install -m 0755 packaging/wayland/lottus-session "${STAGE_DIR}/packaging/wayland/lottus-session"
+          install -m 0644 packaging/wayland/lottus-compositor.kdl "${STAGE_DIR}/packaging/wayland/lottus-compositor.kdl"
 
           (
             cd "${STAGE_DIR}"
-            find bin assets/wallpapers packaging/systemd packaging/vulkan -type f | LC_ALL=C sort | xargs sha256sum > SHA256SUMS
+            find bin assets/wallpapers packaging/systemd packaging/vulkan packaging/wayland -type f | LC_ALL=C sort | xargs sha256sum > SHA256SUMS
           )
 
           tar --zstd -cf "dist/${BUNDLE_NAME}.tar.zst" -C dist "${BUNDLE_NAME}"

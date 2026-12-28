@@ -186,6 +186,8 @@ pub enum IpcRequest {
     FpsOverlayStatus,
     /// Queries runtime kernel diagnostics (`linux-lottus`, preemption, `sched_ext`, `BORE`, `NTSYNC`).
     KernelInfo,
+    /// Queries `lottus-shell` Wayland session, compositor, 2-monitor layout, and 4K HDR/165Hz status.
+    ShellStatus,
 }
 
 /// Structured remote error returned inside [`IpcResponse::Error`].
@@ -499,6 +501,33 @@ pub struct KernelSnapshot {
     pub info: KernelInfo,
 }
 
+/// Live `lottus-shell` `Wayland` session, compositor, and 2-monitor 4K HDR snapshot (`lottus shell status`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ShellStatusSnapshot {
+    /// Active OS identifier (`"linux"` or `"windows"`).
+    pub platform_os: String,
+    /// `true` when running inside an active Linux `Wayland` session.
+    pub wayland_session_active: bool,
+    /// Value of `WAYLAND_DISPLAY`, if active.
+    pub wayland_display: Option<String>,
+    /// Target Rust `Wayland` compositor (`niri`, `cosmic-comp`, or fallback).
+    pub target_compositor: String,
+    /// Detected `Wayland` compositors installed on `$PATH`.
+    pub detected_compositors: Vec<String>,
+    /// `true` when the `lottus-shell` binary was detected locally.
+    pub shell_binary_available: bool,
+    /// Concise HDR + refresh profile label (e.g., `4K HDR10 • 165Hz`).
+    pub hdr_profile_label: String,
+    /// Peak refresh rate across configured displays.
+    pub target_refresh_hz: u32,
+    /// Configured multi-monitor outputs.
+    pub displays: Vec<DisplayInfo>,
+    /// Generated NVIDIA `Wayland` + 4K HDR environment variables.
+    pub wayland_env: Vec<(String, String)>,
+    /// Actionable Portuguese session status note.
+    pub note: String,
+}
+
 /// Structured responses sent by `lottusd` to `lottus` CLI and native apps.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "data", rename_all = "snake_case")]
@@ -553,6 +582,8 @@ pub enum IpcResponse {
     FpsOverlay(FpsOverlaySnapshot),
     /// Reply to [`IpcRequest::KernelInfo`].
     Kernel(KernelSnapshot),
+    /// Reply to [`IpcRequest::ShellStatus`].
+    ShellStatus(ShellStatusSnapshot),
     /// Structured domain/protocol error returned by `lottusd`.
     Error(IpcErrorPayload),
 }

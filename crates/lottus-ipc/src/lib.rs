@@ -25,6 +25,6 @@ pub use protocol::{
     GpuSnapshot, IPC_PROTOCOL_VERSION, IpcErrorPayload, IpcRequest, IpcRequestEnvelope,
     IpcResponse, IpcResponseEnvelope, KernelSnapshot, MAX_NDJSON_LINE_BYTES, PackageActionReport,
     PackageSummary, ProtonRuntimeSnapshot, SchedulerChoiceArg, SchedulerSnapshot,
-    decode_ndjson_line, encode_ndjson_line,
+    ShellStatusSnapshot, decode_ndjson_line, encode_ndjson_line,
 };
 pub use transport::{DEFAULT_CLIENT_TIMEOUT, IpcClient, IpcListener};

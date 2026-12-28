@@ -1,0 +1,17 @@
+[package]
+name = "lottus-shell-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Core 165Hz desktop shell engine for LottusOS: magnetic Dock physics, dual-monitor HDR workspaces, Spotlight + XDG .desktop parser, top bar/Quick Settings state, and NVIDIA Wayland 4K HDR session generator."
+
+[lints]
+workspace = true
+
+[dependencies]
+lottus-control-core = { workspace = true }
+lottus-core = { workspace = true }
+lottus-motion = { workspace = true }
+serde = { workspace = true }

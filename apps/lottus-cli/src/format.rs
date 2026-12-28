@@ -6,7 +6,7 @@ use lottus_core::HdrStatus;
 use lottus_ipc::{
     DaemonStatus, DisplaySnapshot, FpsOverlaySnapshot, GameLaunchPlanSnapshot,
     GameLaunchResultSnapshot, GameStackSnapshot, GameSummary, GpuSnapshot, IpcError, IpcResponse,
-    KernelSnapshot, PackageActionReport, PackageSummary, SchedulerSnapshot,
+    KernelSnapshot, PackageActionReport, PackageSummary, SchedulerSnapshot, ShellStatusSnapshot,
 };
 use serde::Serialize;
 
@@ -61,6 +61,7 @@ pub fn format_response(response: &IpcResponse, as_json: bool) -> (String, bool) 
         IpcResponse::GameLaunch(res) => format_game_launch(res),
         IpcResponse::FpsOverlay(fps) => format_fps_overlay(fps),
         IpcResponse::Kernel(kernel) => format_kernel(kernel),
+        IpcResponse::ShellStatus(shell) => format_shell_status(shell),
         IpcResponse::Error(err) => format!("Erro [{}]: {}", err.code, err.message),
     };
 
@@ -463,4 +464,60 @@ fn format_kernel(k: &KernelSnapshot) -> String {
         let _ = writeln!(out, "  Cmdline:     {}", k.info.cmdline);
     }
     out.trim_end().to_owned()
+}
+
+fn format_shell_status(s: &ShellStatusSnapshot) -> String {
+    let mut out = String::new();
+    let wayland_state = if s.wayland_session_active {
+        format!(
+            "Ativa ({})",
+            s.wayland_display.as_deref().unwrap_or("wayland-0")
+        )
+    } else {
+        "Inativa / Prévia".to_owned()
+    };
+    let _ = writeln!(
+        out,
+        "LottusOS Shell ({}) — Sessão Wayland: {wayland_state}",
+        s.platform_os
+    );
+    let _ = writeln!(out, "  Compositor:   {}", s.target_compositor);
+    let _ = writeln!(
+        out,
+        "  lottus-shell: {}",
+        if s.shell_binary_available {
+            "Binário pronto"
+        } else {
+            "Não encontrado no PATH"
+        }
+    );
+    let _ = writeln!(
+        out,
+        "  Perfil HDR:   {} • Monitores: {} • Alvo: {}Hz",
+        s.hdr_profile_label,
+        s.displays.len(),
+        s.target_refresh_hz
+    );
+    for disp in &s.displays {
+        let hdr = match disp.hdr {
+            HdrStatus::Enabled { max_luminance_nits } => {
+                format!("HDR10 ({max_luminance_nits} nits)")
+            }
+            HdrStatus::SupportedDisabled => "HDR OFF".to_owned(),
+            HdrStatus::Unsupported => "SDR".to_owned(),
+        };
+        let _ = writeln!(
+            out,
+            "    • {} ({}) — {}x{} @ {}Hz | Escala {}% | {}",
+            disp.id,
+            disp.name,
+            disp.width_px,
+            disp.height_px,
+            disp.refresh_rate_hz,
+            disp.scale_percent,
+            hdr
+        );
+    }
+    let _ = write!(out, "  Nota:         {}", s.note);
+    out
 }

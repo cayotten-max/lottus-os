@@ -117,6 +117,23 @@ jobs:
           grep -Fq "pkgname = linux-lottus-headers" "${TMP_KBUILD}/.SRCINFO"
           rm -rf "${TMP_KBUILD}"
 
+      - name: Validate Wayland session packaging (lottus-session, lottus.desktop, KDL)
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n packaging/wayland/lottus-session
+          grep -Fq "[Desktop Entry]" packaging/wayland/lottus.desktop
+          grep -Fq "Name=LottusOS (Wayland 4K HDR)" packaging/wayland/lottus.desktop
+          grep -Fq "Exec=/usr/bin/lottus-session" packaging/wayland/lottus.desktop
+          grep -Fq "ENABLE_HDR_WSI=1" packaging/wayland/lottus-session
+          grep -Fq "GBM_BACKEND=nvidia-drm" packaging/wayland/lottus-session
+          grep -Fq 'output "DP-1"' packaging/wayland/lottus-compositor.kdl
+          grep -Fq "PartOf=graphical-session.target" packaging/systemd/lottus-shell.service
+          if grep -RniE "gpu[-_ ]?unlock" packaging/wayland packaging/systemd/lottus-shell.service; then
+            echo "ERROR: Prohibited gpu-unlock reference in Wayland packaging!" >&2
+            exit 1
+          fi
+
       - name: Check workspace targets (x86_64-unknown-linux-gnu)
         run: cargo check --workspace --all-targets
 

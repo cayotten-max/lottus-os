@@ -1,0 +1,21 @@
+[package]
+name = "lottus-shell"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "LottusOS 165Hz Wayland Desktop Shell (Big Sur Purple Top Bar, Magnetic Dock, Spotlight, Quick Settings, and 2-Monitor 4K HDR Workspace Stage)."
+
+[lints]
+workspace = true
+
+[dependencies]
+iced = { workspace = true }
+lottus-control-core = { workspace = true }
+lottus-core = { workspace = true }
+lottus-ipc = { workspace = true }
+lottus-motion = { workspace = true }
+lottus-shell-core = { workspace = true }
+lottus-ui-kit = { workspace = true }
+tokio = { workspace = true }

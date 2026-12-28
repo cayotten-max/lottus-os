@@ -1,0 +1,79 @@
+#!/usr/bin/env bash
+# LottusOS (Obsidian Lotus) — Official Wayland 4K HDR + Dual Monitor Session Launcher
+# Installed to /usr/bin/lottus-session and invoked by SDDM / greetd via lottus.desktop.
+
+set -euo pipefail
+
+# --- 1. Canonical NVIDIA + Wayland + 4K HDR Environment ---
+export XDG_SESSION_TYPE=wayland
+export XDG_CURRENT_DESKTOP=Lottus
+export XDG_SESSION_DESKTOP=lottus
+export GBM_BACKEND=nvidia-drm
+export __GLX_VENDOR_LIBRARY_NAME=nvidia
+export ENABLE_HDR_WSI=1
+export DXVK_HDR=1
+export WLR_RENDERER=vulkan
+export ELECTRON_OZONE_PLATFORM_HINT=auto
+export QT_QPA_PLATFORM=wayland
+export MOZ_ENABLE_WAYLAND=1
+
+# --- 2. Structured Session Logging ---
+LOTTUS_STATE_DIR="${XDG_STATE_HOME:-${HOME}/.local/state}/lottus"
+mkdir -p "${LOTTUS_STATE_DIR}"
+LOTTUS_LOG="${LOTTUS_STATE_DIR}/session.log"
+
+log_session() {
+  printf '[%s] [lottus-session] %s\n' "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" "$*" | tee -a "${LOTTUS_LOG}"
+}
+
+log_session "Starting LottusOS Wayland 4K HDR session (user=${USER:-unknown})"
+
+# --- 3. Propagate Wayland Environment to D-Bus & systemd --user ---
+ENV_VARS=(
+  XDG_SESSION_TYPE
+  XDG_CURRENT_DESKTOP
+  XDG_SESSION_DESKTOP
+  GBM_BACKEND
+  __GLX_VENDOR_LIBRARY_NAME
+  ENABLE_HDR_WSI
+  DXVK_HDR
+  WLR_RENDERER
+  ELECTRON_OZONE_PLATFORM_HINT
+  QT_QPA_PLATFORM
+  MOZ_ENABLE_WAYLAND
+)
+
+if command -v dbus-update-activation-environment >/dev/null 2>&1; then
+  dbus-update-activation-environment --systemd "${ENV_VARS[@]}" 2>>"${LOTTUS_LOG}" || true
+fi
+
+if command -v systemctl >/dev/null 2>&1; then
+  systemctl --user import-environment "${ENV_VARS[@]}" 2>>"${LOTTUS_LOG}" || true
+  log_session "Starting lottusd-user.service..."
+  systemctl --user start lottusd-user.service 2>>"${LOTTUS_LOG}" || true
+fi
+
+# --- 4. Resolve Dual-Monitor Compositor Configuration ---
+COMPOSITOR_CFG="${XDG_CONFIG_HOME:-${HOME}/.config}/lottus/lottus-compositor.kdl"
+if [[ ! -f "${COMPOSITOR_CFG}" ]] && [[ -f /etc/lottus/lottus-compositor.kdl ]]; then
+  COMPOSITOR_CFG="/etc/lottus/lottus-compositor.kdl"
+fi
+
+# --- 5. Launch Mature Rust Wayland Compositor (niri -> cosmic-comp -> safe fallback) ---
+if command -v niri >/dev/null 2>&1; then
+  log_session "Launching Rust Wayland compositor: niri (config=${COMPOSITOR_CFG})"
+  if [[ -f "${COMPOSITOR_CFG}" ]]; then
+    exec niri -c "${COMPOSITOR_CFG}" --session >>"${LOTTUS_LOG}" 2>&1
+  else
+    exec niri --session >>"${LOTTUS_LOG}" 2>&1
+  fi
+elif command -v cosmic-comp >/dev/null 2>&1; then
+  log_session "Launching Rust Wayland compositor: cosmic-comp"
+  exec cosmic-comp /usr/bin/lottus-shell >>"${LOTTUS_LOG}" 2>&1
+elif [[ -n "${WAYLAND_DISPLAY:-}" ]] && command -v lottus-shell >/dev/null 2>&1; then
+  log_session "Existing Wayland display (${WAYLAND_DISPLAY}) detected; launching lottus-shell directly"
+  exec lottus-shell >>"${LOTTUS_LOG}" 2>&1
+else
+  log_session "ERROR: Neither niri, cosmic-comp, nor an active Wayland display was found."
+  exit 1
+fi

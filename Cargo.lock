@@ -2663,6 +2663,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "lottus-shell"
+version = "0.1.0"
+dependencies = [
+ "iced",
+ "lottus-control-core",
+ "lottus-core",
+ "lottus-ipc",
+ "lottus-motion",
+ "lottus-shell-core",
+ "lottus-ui-kit",
+ "tokio",
+]
+
+[[package]]
+name = "lottus-shell-core"
+version = "0.1.0"
+dependencies = [
+ "lottus-control-core",
+ "lottus-core",
+ "lottus-motion",
+ "serde",
+]
+
+[[package]]
 name = "lottus-store"
 version = "0.1.0"
 dependencies = [
@@ -2741,6 +2765,7 @@ dependencies = [
  "lottus-fps-core",
  "lottus-games-core",
  "lottus-ipc",
+ "lottus-shell-core",
  "lottus-store-core",
  "tokio",
 ]

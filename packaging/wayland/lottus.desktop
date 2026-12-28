@@ -1,0 +1,7 @@
+[Desktop Entry]
+Name=LottusOS (Wayland 4K HDR)
+Comment=LottusOS Obsidian Lotus 165Hz Wayland Desktop Session (NVIDIA 4K HDR + 2 Monitores)
+Exec=/usr/bin/lottus-session
+TryExec=/usr/bin/lottus-session
+Type=Application
+DesktopNames=Lottus

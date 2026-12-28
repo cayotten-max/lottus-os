@@ -296,6 +296,29 @@ async fn end_to_end_ipc_daemon_handles_gaming_stack_and_dry_run_launch() {
         other => panic!("unexpected kernel response: {other:?}"),
     }
 
+    match client
+        .send(IpcRequest::ShellStatus)
+        .await
+        .expect("shell status")
+    {
+        IpcResponse::ShellStatus(s) => {
+            assert!(s.displays.len() >= 2);
+            assert_ne!(s.target_compositor, "");
+            assert_ne!(s.hdr_profile_label, "");
+            assert!(
+                s.wayland_env
+                    .iter()
+                    .any(|(k, v)| k == "ENABLE_HDR_WSI" && v == "1")
+            );
+            assert!(
+                s.wayland_env
+                    .iter()
+                    .any(|(k, v)| k == "GBM_BACKEND" && v == "nvidia-drm")
+            );
+        }
+        other => panic!("unexpected shell status response: {other:?}"),
+    }
+
     let stop = client.send(IpcRequest::DaemonStop).await.expect("stop");
     assert!(matches!(stop, IpcResponse::ShuttingDown { .. }));
     daemon.wait().await.expect("clean daemon shutdown");

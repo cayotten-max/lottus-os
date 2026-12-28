@@ -1,0 +1,19 @@
+[Unit]
+Description=LottusOS 165Hz Wayland Desktop Shell (lottus-shell)
+Documentation=https://github.com/cayotten-max/lottus-os
+PartOf=graphical-session.target
+After=graphical-session.target lottusd-user.service
+Wants=lottusd-user.service
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/lottus-shell
+Environment=XDG_SESSION_TYPE=wayland
+Environment=XDG_CURRENT_DESKTOP=Lottus
+Environment=ENABLE_HDR_WSI=1
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=10
+
+[Install]
+WantedBy=graphical-session.target

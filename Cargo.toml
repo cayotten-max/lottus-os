@@ -9,6 +9,7 @@ members = [
     "crates/lottus-ipc",
     "crates/lottus-motion",
     "crates/lottus-music-core",
+    "crates/lottus-shell-core",
     "crates/lottus-store-core",
     "crates/lottus-ui-kit",
     "crates/lottus-view-core",
@@ -18,6 +19,7 @@ members = [
     "apps/lottus-fps",
     "apps/lottus-games",
     "apps/lottus-music",
+    "apps/lottus-shell",
     "apps/lottus-store",
     "apps/lottus-ui-demo",
     "apps/lottus-view",
@@ -45,6 +47,7 @@ lottus-games-core = { path = "crates/lottus-games-core" }
 lottus-ipc = { path = "crates/lottus-ipc" }
 lottus-motion = { path = "crates/lottus-motion" }
 lottus-music-core = { path = "crates/lottus-music-core" }
+lottus-shell-core = { path = "crates/lottus-shell-core" }
 lottus-store-core = { path = "crates/lottus-store-core" }
 lottus-ui-kit = { path = "crates/lottus-ui-kit" }
 lottus-view-core = { path = "crates/lottus-view-core" }
