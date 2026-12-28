@@ -10,6 +10,7 @@
 
 pub mod error;
 pub mod identity;
+pub mod linux_probes;
 pub mod paths;
 pub mod platform;
 pub mod traits;
@@ -18,6 +19,12 @@ pub use error::{CoreResult, PlatformError};
 pub use identity::{
     CoreThemePalette, FRAME_BUDGET_165HZ, FrameBudget, OS_CODENAME, OS_NAME, RgbaColor,
     TARGET_REFRESH_RATE_HZ, ThemeMode, palette,
+};
+pub use linux_probes::{
+    DEFAULT_PACMAN_DB_ROOT, DEFAULT_PROCFS_ROOT, DEFAULT_SYSFS_ROOT, DrmConnectorMode,
+    PacmanLocalPackage, SchedSysfsSnapshot, is_effective_root_from_proc, is_pacman_db_locked,
+    parse_drm_mode_line, parse_pacman_desc, read_drm_displays, read_pacman_local_db,
+    read_scheduler_sysfs, validate_package_id,
 };
 pub use paths::LottusPaths;
 pub use platform::{ActivePlatform, active_platform, active_platform_boxed};

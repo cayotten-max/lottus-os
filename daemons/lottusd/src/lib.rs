@@ -190,6 +190,12 @@ pub fn start_daemon(config: &DaemonConfig) -> IpcResult<RunningDaemon> {
     });
 
     let tx_for_server = shutdown_tx.clone();
+    if !config.in_memory_db {
+        let store_sync = state.store.clone();
+        tokio::spawn(async move {
+            let _ = store_sync.sync_installed_from_system_async().await;
+        });
+    }
     let server_task = tokio::spawn(listener.serve(handler, tx_for_server, shutdown_rx));
 
     Ok(RunningDaemon {

@@ -26,12 +26,19 @@ pub fn default_ipc_endpoint() -> String {
     }
 }
 
-/// Resolves an explicit CLI `--endpoint` override or falls back to [`default_ipc_endpoint`].
+/// Resolves an explicit CLI `--endpoint` override, then `LOTTUS_IPC_ENDPOINT` env var
+/// (used by `systemd` units such as `/run/lottus/lottusd.sock`), or [`default_ipc_endpoint`].
 pub fn resolve_endpoint(override_endpoint: Option<&str>) -> String {
-    override_endpoint
-        .map(str::trim)
-        .filter(|ep| !ep.is_empty())
-        .map_or_else(default_ipc_endpoint, str::to_owned)
+    if let Some(ep) = override_endpoint.map(str::trim).filter(|ep| !ep.is_empty()) {
+        return ep.to_owned();
+    }
+    if let Ok(env_ep) = std::env::var("LOTTUS_IPC_ENDPOINT") {
+        let trimmed = env_ep.trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_owned();
+        }
+    }
+    default_ipc_endpoint()
 }
 
 /// Generates a collision-free local IPC endpoint for parallel automated tests.

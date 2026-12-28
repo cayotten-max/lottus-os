@@ -20,13 +20,16 @@ pub mod queue;
 pub mod tags;
 pub mod track;
 
-pub use controls::{MediaControlState, MediaControlsBackend, default_media_controls};
+pub use controls::{
+    MPRIS2_BUS_NAME, MPRIS2_OBJECT_PATH, MediaControlState, MediaControlsBackend, MprisCommand,
+    MprisMetadata, build_mpris_metadata, default_media_controls, mpris_playback_status,
+};
 pub use decoder::{SymphoniaTrackDecoder, adapt_pcm_to_output, generate_synthetic_wav_bytes};
 pub use engine::{AudioEngine, AudioSource, EngineSnapshot};
 pub use error::{MusicError, MusicResult};
 pub use output::{
     AudioOutputSink, NullOutputSink, OutputStreamConfig, OutputStreamHandle, StreamAtomics,
-    default_output_sink,
+    default_output_sink, negotiate_bit_perfect_rate,
 };
 pub use queue::{PlayQueue, RepeatMode};
 pub use tags::{

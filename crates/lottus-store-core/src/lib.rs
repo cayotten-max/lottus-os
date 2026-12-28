@@ -17,6 +17,7 @@ pub mod clients;
 pub mod db;
 pub mod dedup;
 pub mod error;
+pub mod linux_pkg;
 pub mod model;
 pub mod ops;
 
@@ -28,6 +29,10 @@ pub use clients::{
 pub use db::StoreDatabase;
 pub use dedup::{canonical_app_key, deduplicate_packages};
 pub use error::{StoreError, StoreResult};
+pub use linux_pkg::{
+    LinuxPackageCommand, build_linux_package_command, pacman_local_to_source_package,
+    parse_flatpak_list_tsv,
+};
 pub use model::{
     AppCategory, InstallState, PackageAction, SourceFilter, SourcePackage, UnifiedApp,
     UnifiedSearchResult,

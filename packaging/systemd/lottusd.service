@@ -1,0 +1,32 @@
+[Unit]
+Description=LottusOS System Daemon (lottusd)
+Documentation=https://github.com/cayotten-max/lottus-os
+After=local-fs.target systemd-udevd.service
+Wants=local-fs.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/lottusd --endpoint /run/lottus/lottusd.sock
+Environment=LOTTUS_IPC_ENDPOINT=/run/lottus/lottusd.sock
+RuntimeDirectory=lottus
+RuntimeDirectoryMode=0755
+StateDirectory=lottus
+StateDirectoryMode=0755
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=10
+KillSignal=SIGINT
+
+# Hardening (compatible with Arch pacman DB read, sysfs sched_ext/DRM, and NVML)
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ProtectKernelTunables=no
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+LockPersonality=yes
+ReadWritePaths=/run/lottus /var/lib/lottus
+
+[Install]
+WantedBy=multi-user.target

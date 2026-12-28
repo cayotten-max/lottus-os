@@ -38,7 +38,7 @@ impl SchedulerEngine {
     /// Parses a backend scheduler string into [`SchedulerEngine`].
     pub fn from_id(id: &str) -> Self {
         match id.trim().to_ascii_lowercase().as_str() {
-            "scx_rusty" => Self::ScxRusty,
+            "scx_rusty" | "rusty" => Self::ScxRusty,
             "bore" => Self::Bore,
             _ => Self::ScxLavd,
         }

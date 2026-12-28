@@ -59,13 +59,16 @@ impl Default for DisplayController {
 }
 
 impl DisplayController {
-    /// Initializes a controller backed by `lottus_core::active_platform_boxed()` when available
-    /// (falling back cleanly to stateful dual-monitor simulation on Linux until Stage 5.2 Wayland).
+    /// Initializes a controller backed by `lottus_core::active_platform_boxed()` when physical
+    /// or host displays are reported, falling back cleanly to the dual-monitor simulated profile
+    /// when running in headless Linux containers without `/sys/class/drm` connectors.
     pub fn new() -> Self {
         let platform = active_platform_boxed().ok();
-        let using_platform_backend = platform
-            .as_ref()
-            .is_some_and(|ctx| ctx.display().list_displays().is_ok());
+        let using_platform_backend = platform.as_ref().is_some_and(|ctx| {
+            ctx.display()
+                .list_displays()
+                .is_ok_and(|list| !list.is_empty())
+        });
 
         Self {
             platform,

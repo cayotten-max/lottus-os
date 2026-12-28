@@ -166,12 +166,29 @@ pub struct LottusControlApp {
 
 impl LottusControlApp {
     fn boot() -> (Self, Task<Message>) {
-        Self::boot_with_collector(TelemetryCollector::detect())
+        Self::boot_with_controllers(
+            TelemetryCollector::detect(),
+            DisplayController::new(),
+            SchedulerController::new(),
+        )
     }
 
-    /// Initializes **`Lottus Control`** with an explicit [`TelemetryCollector`] (used by tests).
+    /// Initializes **`Lottus Control`** with an explicit [`TelemetryCollector`] and isolated
+    /// simulated display/scheduler controllers (used by deterministic headless tests).
     pub fn boot_with_collector(collector: TelemetryCollector) -> (Self, Task<Message>) {
-        let display_ctrl = DisplayController::new();
+        Self::boot_with_controllers(
+            collector,
+            DisplayController::simulated(),
+            SchedulerController::simulated(),
+        )
+    }
+
+    /// Initializes **`Lottus Control`** with explicit telemetry, display, and scheduler controllers.
+    pub fn boot_with_controllers(
+        collector: TelemetryCollector,
+        display_ctrl: DisplayController,
+        scheduler_ctrl: SchedulerController,
+    ) -> (Self, Task<Message>) {
         let displays = display_ctrl.displays().unwrap_or_default();
         let selected_display_id = displays
             .first()
@@ -188,7 +205,7 @@ impl LottusControlApp {
             display_ctrl,
             displays,
             selected_display_id,
-            scheduler_ctrl: SchedulerController::new(),
+            scheduler_ctrl,
             ai_hub: AiConfigManager::new(),
             theme: AnimatedTheme::new(ThemeMode::Dark),
             wallpapers: WallpaperCatalog::bundled(),

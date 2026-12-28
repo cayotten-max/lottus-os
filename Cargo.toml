@@ -58,8 +58,9 @@ serde_json = "1"
 symphonia = { version = "0.6", features = ["all", "opt-simd"] }
 sysinfo = { version = "0.33", default-features = false, features = ["system"] }
 thiserror = "2"
-tokio = { version = "1", features = ["rt-multi-thread", "sync", "fs", "macros", "time", "io-util", "net", "signal"] }
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "fs", "macros", "time", "io-util", "net", "signal", "process"] }
 trash = "5"
+zbus = { version = "5", default-features = false, features = ["tokio"] }
 zune-core = "0.5"
 zune-image = { version = "0.5", default-features = false, features = ["std", "simd", "jpeg", "png", "bmp", "qoi", "ppm", "metadata"] }
 

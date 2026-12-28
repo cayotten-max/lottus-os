@@ -86,7 +86,29 @@ pub trait AudioOutputSink: AudioBackend + Send + Sync {
     ) -> MusicResult<OutputStreamHandle>;
 }
 
-/// Creates the platform-native [`AudioOutputSink`] (`WASAPI` on Windows, `PipeWire` stub on Linux).
+/// Negotiates a Bit-Perfect target sample rate from hardware `(min_hz, max_hz)` ranges.
+///
+/// Prefers an exact match for `preferred_hz`, falling back to `48_000 Hz`, then `44_100 Hz`,
+/// then the highest supported range ceiling.
+pub fn negotiate_bit_perfect_rate(preferred_hz: u32, ranges: &[(u32, u32)]) -> Option<u32> {
+    if ranges.is_empty() {
+        return None;
+    }
+
+    for candidate in [preferred_hz, 48_000, 44_100] {
+        if candidate > 0
+            && ranges
+                .iter()
+                .any(|&(min_hz, max_hz)| min_hz <= candidate && candidate <= max_hz)
+        {
+            return Some(candidate);
+        }
+    }
+
+    ranges.iter().map(|&(_, max_hz)| max_hz).max()
+}
+
+/// Creates the platform-native [`AudioOutputSink`] (`WASAPI` on Windows, `PipeWire`/`ALSA` on Linux).
 pub fn default_output_sink() -> Box<dyn AudioOutputSink> {
     #[cfg(target_os = "windows")]
     {
@@ -190,5 +212,27 @@ impl AudioOutputSink for NullOutputSink {
             },
             Box::new(NullDrainGuard { stop, handle }),
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bit_perfect_rate_negotiation_prefers_exact_native_rate() {
+        let hi_res_dac = [(44_100, 192_000)];
+        assert_eq!(
+            negotiate_bit_perfect_rate(96_000, &hi_res_dac),
+            Some(96_000)
+        );
+        assert_eq!(
+            negotiate_bit_perfect_rate(44_100, &hi_res_dac),
+            Some(44_100)
+        );
+
+        let fixed_48k = [(48_000, 48_000)];
+        assert_eq!(negotiate_bit_perfect_rate(96_000, &fixed_48k), Some(48_000));
+        assert_eq!(negotiate_bit_perfect_rate(48_000, &[]), None);
     }
 }

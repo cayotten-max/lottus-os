@@ -1,0 +1,17 @@
+[Unit]
+Description=LottusOS User Session Daemon (lottusd)
+Documentation=https://github.com/cayotten-max/lottus-os
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/lottusd --endpoint %t/lottus/lottusd.sock
+Environment=LOTTUS_IPC_ENDPOINT=%t/lottus/lottusd.sock
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=10
+KillSignal=SIGINT
+
+[Install]
+WantedBy=default.target

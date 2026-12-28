@@ -47,6 +47,10 @@ pub enum StoreError {
         planned_phase: &'static str,
     },
 
+    /// Native Linux/Windows package transaction backend failure.
+    #[error("package backend error: {0}")]
+    Backend(String),
+
     /// Background `tokio::task::spawn_blocking` worker failed.
     #[error("store worker error: {0}")]
     Worker(String),

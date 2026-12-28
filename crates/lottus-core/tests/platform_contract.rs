@@ -166,9 +166,9 @@ fn windows_dev_backends_satisfy_full_contract() {
 
 #[cfg(target_os = "linux")]
 #[test]
-fn linux_backends_expose_expected_kinds_and_deferred_phase_errors() {
+fn linux_backends_expose_expected_kinds_and_real_headless_probes() {
     use lottus_core::{
-        AudioBackendKind, DisplayBackendKind, GpuBackendKind, PackageBackendKind, PlatformError,
+        AudioBackendKind, DisplayBackendKind, GpuBackendKind, PackageBackendKind,
         SchedulerBackendKind,
     };
 
@@ -189,12 +189,22 @@ fn linux_backends_expose_expected_kinds_and_deferred_phase_errors() {
         SchedulerBackendKind::SchedExt
     );
 
-    assert!(matches!(
-        platform.audio().list_output_devices(),
-        Err(PlatformError::NotImplemented { .. })
-    ));
-    assert!(matches!(
-        platform.scheduler().status(),
-        Err(PlatformError::NotImplemented { .. })
-    ));
+    // Stage 4.2 real probes must succeed cleanly even in headless Arch Linux CI containers.
+    let _audio = platform
+        .audio()
+        .list_output_devices()
+        .expect("Linux audio probe must not error");
+    let _displays = platform
+        .display()
+        .list_displays()
+        .expect("Linux DRM display probe must not error");
+    let _pkgs = platform
+        .packages()
+        .list_installed()
+        .expect("Linux pacman local DB read must succeed");
+    let sched = platform
+        .scheduler()
+        .status()
+        .expect("Linux sysfs/procfs scheduler status must succeed");
+    assert_ne!(sched.active_scheduler, "");
 }

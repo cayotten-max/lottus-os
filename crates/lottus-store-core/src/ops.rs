@@ -35,6 +35,11 @@ pub trait StoreTransactionBackend: Send + Sync {
     /// Returns `true` if native package database lock (`db.lck`) is currently held.
     fn is_database_locked(&self) -> StoreResult<bool>;
 
+    /// Returns `true` when this backend executes real Linux `pacman`/`paru`/`flatpak` commands.
+    fn uses_real_linux_cli(&self) -> bool {
+        false
+    }
+
     /// Executes the OS-level install, update, or removal action synchronously (called off UI thread).
     fn execute_sync(
         &self,
@@ -98,7 +103,8 @@ impl StoreTransactionBackend for WindowsStoreTransactions {
     }
 }
 
-/// Linux production stub protecting `/var/lib/pacman/db.lck` and ready for Stage 4.2 (`libalpm` + `libflatpak`).
+/// Linux production backend executing real `pacman` / `paru` / `flatpak` commands with active
+/// `/var/lib/pacman/db.lck` protection and `pkexec` elevation when non-root.
 #[cfg(target_os = "linux")]
 pub struct LinuxStoreTransactions {
     platform: Option<Box<dyn PlatformContext>>,
@@ -124,36 +130,60 @@ impl Default for LinuxStoreTransactions {
 #[cfg(target_os = "linux")]
 impl StoreTransactionBackend for LinuxStoreTransactions {
     fn backend_label(&self) -> &'static str {
-        "Linux libalpm + libflatpak (Stub Etapa 4.2)"
+        "Arch Linux (pacman + paru + Flatpak)"
     }
 
     fn is_database_locked(&self) -> StoreResult<bool> {
         if let Some(ctx) = self.platform.as_deref() {
             return Ok(ctx.packages().is_database_locked()?);
         }
-        Ok(std::path::Path::new("/var/lib/pacman/db.lck").exists())
+        Ok(lottus_core::is_pacman_db_locked(std::path::Path::new(
+            lottus_core::DEFAULT_PACMAN_DB_ROOT,
+        )))
+    }
+
+    fn uses_real_linux_cli(&self) -> bool {
+        true
     }
 
     fn execute_sync(
         &self,
         action: PackageAction,
-        _package_id: &str,
-        _source: PackageSource,
+        package_id: &str,
+        source: PackageSource,
     ) -> StoreResult<()> {
-        if self.is_database_locked()? {
+        let is_root = lottus_core::is_effective_root_from_proc(std::path::Path::new(
+            lottus_core::DEFAULT_PROCFS_ROOT,
+        ));
+        let cmd =
+            crate::linux_pkg::build_linux_package_command(action, package_id, source, is_root)?;
+        if cmd.requires_pacman_lock_check && self.is_database_locked()? {
             return Err(StoreError::DatabaseLocked {
                 path: "/var/lib/pacman/db.lck".to_owned(),
             });
         }
-        let feature = match action {
-            PackageAction::Install => "libalpm-and-flatpak-install",
-            PackageAction::Update => "libalpm-and-flatpak-update",
-            PackageAction::Remove => "libalpm-and-flatpak-remove",
-        };
-        Err(StoreError::NotImplemented {
-            feature,
-            planned_phase: "Stage 4.2",
-        })
+
+        let output = std::process::Command::new(&cmd.program)
+            .args(&cmd.args)
+            .output()
+            .map_err(|err| {
+                StoreError::Backend(format!(
+                    "comando `{}` indisponível neste ambiente Linux: {err}",
+                    cmd.program
+                ))
+            })?;
+
+        if output.status.success() {
+            Ok(())
+        } else {
+            let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+            Err(StoreError::Backend(format!(
+                "`{} {}` falhou ({}): {stderr}",
+                cmd.program,
+                cmd.args.join(" "),
+                output.status
+            )))
+        }
     }
 }
 
@@ -307,6 +337,70 @@ impl StoreService {
         })
     }
 
+    /// Synchronizes real installed Arch (`pacman` local DB) and `Flatpak` packages into the local
+    /// SQLite index on Linux, leaving the Windows dev SQLite simulation untouched.
+    pub async fn sync_installed_from_system_async(&self) -> StoreResult<usize> {
+        #[cfg(target_os = "linux")]
+        {
+            if !self.tx_backend.uses_real_linux_cli() {
+                return Ok(0);
+            }
+
+            let mut discovered: Vec<SourcePackage> = tokio::task::spawn_blocking(|| {
+                let locals = lottus_core::read_pacman_local_db(std::path::Path::new(
+                    lottus_core::DEFAULT_PACMAN_DB_ROOT,
+                ))
+                .unwrap_or_default();
+                locals
+                    .iter()
+                    .map(crate::linux_pkg::pacman_local_to_source_package)
+                    .collect::<Vec<_>>()
+            })
+            .await
+            .map_err(|err| StoreError::Worker(err.to_string()))?;
+
+            if let Ok(output) = tokio::process::Command::new("flatpak")
+                .args([
+                    "list",
+                    "--app",
+                    "--columns=application,name,version,description",
+                ])
+                .output()
+                .await
+                && output.status.success()
+            {
+                let stdout = String::from_utf8_lossy(&output.stdout);
+                discovered.extend(crate::linux_pkg::parse_flatpak_list_tsv(&stdout));
+            }
+
+            let count = discovered.len();
+            if !discovered.is_empty() {
+                let db = self.db.clone();
+                tokio::task::spawn_blocking(move || -> StoreResult<()> {
+                    db.upsert_remote_packages_sync(&discovered)?;
+                    for pkg in &discovered {
+                        db.set_installed_state_sync(
+                            &pkg.package_id,
+                            pkg.source,
+                            true,
+                            Some(&pkg.version),
+                        )?;
+                    }
+                    Ok(())
+                })
+                .await
+                .map_err(|err| StoreError::Worker(err.to_string()))??;
+            }
+            Ok(count)
+        }
+
+        #[cfg(target_os = "windows")]
+        {
+            tokio::task::yield_now().await;
+            Ok(0)
+        }
+    }
+
     /// Executes an install, update, or remove transaction off the UI thread and updates SQLite.
     pub async fn execute_action_async(
         &self,
@@ -316,44 +410,96 @@ impl StoreService {
         let backend = std::sync::Arc::clone(&self.tx_backend);
         let db = self.db.clone();
 
-        tokio::task::spawn_blocking(move || {
-            backend.execute_sync(action, &offer.package_id, offer.source)?;
-
-            let now_installed = !matches!(action, PackageAction::Remove);
-            db.upsert_remote_packages_sync(std::slice::from_ref(&offer))?;
-            db.set_installed_state_sync(
+        #[cfg(target_os = "linux")]
+        if backend.uses_real_linux_cli() {
+            let is_root = lottus_core::is_effective_root_from_proc(std::path::Path::new(
+                lottus_core::DEFAULT_PROCFS_ROOT,
+            ));
+            let cmd = crate::linux_pkg::build_linux_package_command(
+                action,
                 &offer.package_id,
                 offer.source,
-                now_installed,
-                Some(&offer.version),
+                is_root,
             )?;
+            if cmd.requires_pacman_lock_check && backend.is_database_locked()? {
+                return Err(StoreError::DatabaseLocked {
+                    path: "/var/lib/pacman/db.lck".to_owned(),
+                });
+            }
 
-            let terminal_command = match action {
-                PackageAction::Remove => offer.remove_command(),
-                PackageAction::Install | PackageAction::Update => offer.install_command(),
-            };
+            let output = tokio::process::Command::new(&cmd.program)
+                .args(&cmd.args)
+                .output()
+                .await
+                .map_err(|err| {
+                    StoreError::Backend(format!(
+                        "comando `{}` indisponível neste ambiente Linux: {err}",
+                        cmd.program
+                    ))
+                })?;
 
-            let verb = match action {
-                PackageAction::Install => "instalado",
-                PackageAction::Update => "atualizado",
-                PackageAction::Remove => "removido",
-            };
+            if !output.status.success() {
+                let stderr = String::from_utf8_lossy(&output.stderr).trim().to_owned();
+                return Err(StoreError::Backend(format!(
+                    "`{} {}` falhou ({}): {stderr}",
+                    cmd.program,
+                    cmd.args.join(" "),
+                    output.status
+                )));
+            }
 
-            Ok(TransactionOutcome {
-                package_id: offer.package_id,
-                source: offer.source,
-                action,
-                terminal_command,
-                summary: format!(
-                    "{} ({}) {verb} com sucesso.",
-                    offer.name,
-                    offer.source.label()
-                ),
+            return tokio::task::spawn_blocking(move || {
+                commit_transaction_to_sqlite(&db, action, offer)
             })
+            .await
+            .map_err(|err| StoreError::Worker(err.to_string()))?;
+        }
+
+        tokio::task::spawn_blocking(move || {
+            backend.execute_sync(action, &offer.package_id, offer.source)?;
+            commit_transaction_to_sqlite(&db, action, offer)
         })
         .await
         .map_err(|err| StoreError::Worker(err.to_string()))?
     }
+}
+
+fn commit_transaction_to_sqlite(
+    db: &StoreDatabase,
+    action: PackageAction,
+    offer: SourcePackage,
+) -> StoreResult<TransactionOutcome> {
+    let now_installed = !matches!(action, PackageAction::Remove);
+    db.upsert_remote_packages_sync(std::slice::from_ref(&offer))?;
+    db.set_installed_state_sync(
+        &offer.package_id,
+        offer.source,
+        now_installed,
+        Some(&offer.version),
+    )?;
+
+    let terminal_command = match action {
+        PackageAction::Remove => offer.remove_command(),
+        PackageAction::Install | PackageAction::Update => offer.install_command(),
+    };
+
+    let verb = match action {
+        PackageAction::Install => "instalado",
+        PackageAction::Update => "atualizado",
+        PackageAction::Remove => "removido",
+    };
+
+    Ok(TransactionOutcome {
+        package_id: offer.package_id,
+        source: offer.source,
+        action,
+        terminal_command,
+        summary: format!(
+            "{} ({}) {verb} com sucesso.",
+            offer.name,
+            offer.source.label()
+        ),
+    })
 }
 
 #[cfg(test)]
