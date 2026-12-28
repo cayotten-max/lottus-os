@@ -1,0 +1,20 @@
+[package]
+name = "lottus-games-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Unified SQLite game library, per-game Proton/DXVK/lsfg-vk/OptiScaler profiles, Online Safe Mode anti-cheat guardrails, umu-launcher command planner, and SteamGridDB v2 artwork client."
+
+[lints]
+workspace = true
+
+[dependencies]
+lottus-core = { workspace = true }
+reqwest = { workspace = true }
+rusqlite = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }

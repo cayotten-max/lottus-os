@@ -1,0 +1,29 @@
+//! # `lottus-core`
+//!
+//! Cross-platform foundation crate for **`LottusOS` (*Obsidian Lotus*)**.
+//!
+//! All operating-system-dependent capabilities (`WASAPI` vs `PipeWire`, `Win32` dev mocks
+//! vs `Wayland`, `libalpm` + `libflatpak`, `sched_ext`, and `NVML` telemetry) live behind
+//! traits isolated via `#[cfg(target_os = "windows")]` and `#[cfg(target_os = "linux")]`.
+
+#![forbid(unsafe_code)]
+
+pub mod error;
+pub mod identity;
+pub mod paths;
+pub mod platform;
+pub mod traits;
+
+pub use error::{CoreResult, PlatformError};
+pub use identity::{
+    CoreThemePalette, FRAME_BUDGET_165HZ, FrameBudget, OS_CODENAME, OS_NAME, RgbaColor,
+    TARGET_REFRESH_RATE_HZ, ThemeMode, palette,
+};
+pub use paths::LottusPaths;
+pub use platform::{ActivePlatform, active_platform, active_platform_boxed};
+pub use traits::{
+    AudioBackend, AudioBackendKind, AudioDevice, ColorSpace, DisplayBackend, DisplayBackendKind,
+    DisplayInfo, GpuBackend, GpuBackendKind, GpuTelemetry, HdrStatus, MediaPlaybackState,
+    PackageBackend, PackageBackendKind, PackageInfo, PackageSource, PlatformContext, PlatformKind,
+    SchedulerBackend, SchedulerBackendKind, SchedulerProfile, SchedulerStatus, SyncFeatures,
+};

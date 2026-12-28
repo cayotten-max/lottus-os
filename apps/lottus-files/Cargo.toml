@@ -1,0 +1,20 @@
+[package]
+name = "lottus-files"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Lottus Files — Big Sur Purple 165Hz file manager with Tabs, Miller Columns, Cancellable Search, and Lottus QuickLook."
+
+[lints]
+workspace = true
+
+[dependencies]
+iced = { workspace = true }
+lottus-core = { workspace = true }
+lottus-files-core = { workspace = true }
+lottus-motion = { workspace = true }
+lottus-ui-kit = { workspace = true }
+lottus-view-core = { workspace = true }
+tokio = { workspace = true }

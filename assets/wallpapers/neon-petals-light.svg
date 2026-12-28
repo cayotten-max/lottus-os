@@ -1,0 +1,35 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3840 2160" width="3840" height="2160">
+  <defs>
+    <linearGradient id="npBgL" x1="0%" y1="100%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#FFF5FD"/>
+      <stop offset="50%" stop-color="#F5EAFF"/>
+      <stop offset="100%" stop-color="#E2CEFF"/>
+    </linearGradient>
+    <radialGradient id="npGlowAL" cx="28%" cy="32%" r="44%">
+      <stop offset="0%" stop-color="#FF9EEB" stop-opacity="0.52"/>
+      <stop offset="55%" stop-color="#D8A7FF" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#FFF5FD" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="npGlowBL" cx="76%" cy="70%" r="46%">
+      <stop offset="0%" stop-color="#B197FC" stop-opacity="0.48"/>
+      <stop offset="55%" stop-color="#D0BFFF" stop-opacity="0.20"/>
+      <stop offset="100%" stop-color="#F5EAFF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="npRibbon1L" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FF8CE6" stop-opacity="0.52"/>
+      <stop offset="50%" stop-color="#C77DFF" stop-opacity="0.44"/>
+      <stop offset="100%" stop-color="#9D4EDD" stop-opacity="0.32"/>
+    </linearGradient>
+    <linearGradient id="npRibbon2L" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.80"/>
+      <stop offset="52%" stop-color="#D0A2FF" stop-opacity="0.50"/>
+      <stop offset="100%" stop-color="#9D4EDD" stop-opacity="0.38"/>
+    </linearGradient>
+  </defs>
+  <rect width="3840" height="2160" fill="url(#npBgL)"/>
+  <circle cx="1080" cy="680" r="1100" fill="url(#npGlowAL)"/>
+  <circle cx="2920" cy="1520" r="1180" fill="url(#npGlowBL)"/>
+  <path d="M-200,720 C680,140 1560,1180 2480,460 C3060,0 3520,260 4020,120 L4020,940 C3380,1280 2640,940 1840,1480 C1020,2040 340,1480 -200,1740 Z" fill="url(#npRibbon1L)" opacity="0.72"/>
+  <path d="M-200,1360 C540,860 1280,1620 2180,980 C2940,440 3440,960 4020,640 L4020,1640 C3280,1920 2440,1460 1620,1980 C940,2400 220,1980 -200,2140 Z" fill="url(#npRibbon2L)" opacity="0.82"/>
+  <path d="M980,-120 C1680,460 2260,340 2960,1120 C3380,1580 3680,1740 4020,1780 L4020,2240 L2480,2240 C2080,1520 1440,1220 560,640 C260,440 120,140 980,-120 Z" fill="url(#npRibbon1L)" opacity="0.36"/>
+</svg>

@@ -1,0 +1,20 @@
+[package]
+name = "lottus-store-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Bundled SQLite catalog index, real Flathub API v2 & AUR RPC v5 clients, multi-source deduplicator, and OS-isolated package transactions for LottusStore."
+
+[lints]
+workspace = true
+
+[dependencies]
+lottus-core = { workspace = true }
+reqwest = { workspace = true }
+rusqlite = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }

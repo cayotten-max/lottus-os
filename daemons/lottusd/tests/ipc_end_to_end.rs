@@ -1,0 +1,227 @@
+//! End-to-end deterministic offline integration tests exercising `lottusd` over real local IPC
+//! (`Named Pipe` on Windows / `Unix Socket` on Linux) with unique per-test endpoints.
+
+#![forbid(unsafe_code)]
+
+use lottus_core::HdrStatus;
+use lottus_ipc::{
+    DisplayProfileArg, IPC_PROTOCOL_VERSION, IpcClient, IpcRequest, IpcResponse,
+    SchedulerChoiceArg, unique_test_endpoint,
+};
+use lottusd::{DaemonConfig, start_daemon};
+
+#[tokio::test]
+async fn end_to_end_ipc_daemon_handles_status_gpu_display_scheduler_fps_and_stop() {
+    let endpoint = unique_test_endpoint("e2e-hardware");
+    let daemon = start_daemon(&DaemonConfig::for_test(&endpoint)).expect("daemon must start");
+    let client = IpcClient::new(daemon.endpoint());
+
+    // 1. Ping
+    let pong = client.send(IpcRequest::Ping).await.expect("ping must work");
+    match pong {
+        IpcResponse::Pong {
+            protocol_version,
+            endpoint: ep,
+            ..
+        } => {
+            assert_eq!(protocol_version, IPC_PROTOCOL_VERSION);
+            assert_eq!(ep, endpoint);
+        }
+        other => panic!("unexpected ping response: {other:?}"),
+    }
+
+    // 2. System Status & GPU Telemetry
+    match client
+        .send(IpcRequest::SystemStatus)
+        .await
+        .expect("system status must work")
+    {
+        IpcResponse::Status(s) => {
+            assert_eq!(s.os_name, "LottusOS");
+            assert!(s.in_memory_db);
+            assert_eq!(s.gpu_source, "Modo Simulado");
+            assert_eq!(s.vram_total_mib, 12_288);
+            assert!(s.ram_total_mib > 0);
+        }
+        other => panic!("unexpected status response: {other:?}"),
+    }
+
+    match client
+        .send(IpcRequest::GpuTelemetry)
+        .await
+        .expect("gpu telemetry must work")
+    {
+        IpcResponse::Gpu(g) => {
+            assert_eq!(g.telemetry.vram_total_mib, 12_288);
+            assert!(!g.is_real_nvml);
+        }
+        other => panic!("unexpected gpu response: {other:?}"),
+    }
+
+    // 3. Display profiles (4k-hdr -> competitive)
+    match client
+        .send(IpcRequest::DisplaySetProfile {
+            profile: DisplayProfileArg::FourKHdr,
+        })
+        .await
+        .expect("set 4k-hdr profile")
+    {
+        IpcResponse::Displays(d) => {
+            assert_eq!(d.displays.len(), 2);
+            assert!(matches!(d.displays[0].hdr, HdrStatus::Enabled { .. }));
+        }
+        other => panic!("unexpected display response: {other:?}"),
+    }
+
+    match client
+        .send(IpcRequest::DisplaySetProfile {
+            profile: DisplayProfileArg::Competitive,
+        })
+        .await
+        .expect("set competitive profile")
+    {
+        IpcResponse::Displays(d) => {
+            assert!(matches!(d.displays[0].hdr, HdrStatus::SupportedDisabled));
+            assert_eq!(d.displays[0].refresh_rate_hz, 165);
+        }
+        other => panic!("unexpected display response: {other:?}"),
+    }
+
+    // 4. Scheduler switch (scx-rusty -> bore) & LottusFPS overlay status
+    match client
+        .send(IpcRequest::SchedulerSet {
+            engine: SchedulerChoiceArg::ScxRusty,
+        })
+        .await
+        .expect("set scx-rusty")
+    {
+        IpcResponse::Scheduler(s) => assert_eq!(s.status.active_scheduler, "scx_rusty"),
+        other => panic!("unexpected scheduler response: {other:?}"),
+    }
+
+    match client
+        .send(IpcRequest::SchedulerSet {
+            engine: SchedulerChoiceArg::Bore,
+        })
+        .await
+        .expect("set bore")
+    {
+        IpcResponse::Scheduler(s) => assert_eq!(s.status.active_scheduler, "BORE"),
+        other => panic!("unexpected scheduler response: {other:?}"),
+    }
+
+    match client
+        .send(IpcRequest::FpsOverlayStatus)
+        .await
+        .expect("fps overlay status")
+    {
+        IpcResponse::FpsOverlay(f) => {
+            assert!(f.shell_env_prefix.contains("LOTTUS_FPS_OVERLAY=1"));
+        }
+        other => panic!("unexpected fps response: {other:?}"),
+    }
+
+    // 5. Graceful IPC shutdown (`lottus daemon stop`)
+    let stop = client.send(IpcRequest::DaemonStop).await.expect("stop");
+    assert!(matches!(stop, IpcResponse::ShuttingDown { .. }));
+    daemon.wait().await.expect("clean daemon shutdown");
+}
+
+#[tokio::test]
+async fn end_to_end_ipc_daemon_handles_packages_and_game_plans_in_parallel() {
+    let endpoint = unique_test_endpoint("e2e-store-games");
+    let daemon = start_daemon(&DaemonConfig::for_test(&endpoint)).expect("daemon must start");
+    let client = IpcClient::new(daemon.endpoint());
+
+    // 1. Package search, install, list installed, remove
+    match client
+        .send(IpcRequest::PkgSearch {
+            query: "blender".to_owned(),
+        })
+        .await
+        .expect("pkg search")
+    {
+        IpcResponse::Packages { items, .. } => {
+            assert!(
+                items.iter().any(
+                    |p| p.canonical_key.contains("blender") || p.package_id.contains("blender")
+                )
+            );
+        }
+        other => panic!("unexpected pkg search response: {other:?}"),
+    }
+
+    match client
+        .send(IpcRequest::PkgInstall {
+            id: "blender".to_owned(),
+        })
+        .await
+        .expect("pkg install blender")
+    {
+        IpcResponse::PackageAction(r) => {
+            assert!(r.installed);
+            assert_eq!(r.action, "install");
+        }
+        other => panic!("unexpected pkg install response: {other:?}"),
+    }
+
+    match client
+        .send(IpcRequest::PkgListInstalled)
+        .await
+        .expect("pkg list")
+    {
+        IpcResponse::Packages { items, .. } => {
+            assert!(items.iter().any(|p| p.canonical_key == "blender"));
+        }
+        other => panic!("unexpected pkg list response: {other:?}"),
+    }
+
+    match client
+        .send(IpcRequest::PkgRemove {
+            id: "blender".to_owned(),
+        })
+        .await
+        .expect("pkg remove blender")
+    {
+        IpcResponse::PackageAction(r) => {
+            assert!(!r.installed);
+            assert_eq!(r.action, "remove");
+        }
+        other => panic!("unexpected pkg remove response: {other:?}"),
+    }
+
+    // 2. Games list & umu-launcher plan with Modo Seguro Online enforcement
+    let safe_game_id = match client.send(IpcRequest::GameList).await.expect("game list") {
+        IpcResponse::Games { items } => {
+            assert!(items.len() >= 2);
+            items
+                .iter()
+                .find(|g| g.online_safe_mode)
+                .map(|g| g.id.clone())
+                .expect("demo library must include at least one Online Safe Mode game")
+        }
+        other => panic!("unexpected games response: {other:?}"),
+    };
+
+    match client
+        .send(IpcRequest::GamePlan { id: safe_game_id })
+        .await
+        .expect("game plan")
+    {
+        IpcResponse::GamePlan(p) => {
+            assert!(p.online_safe_mode);
+            assert!(
+                p.env
+                    .iter()
+                    .all(|(k, _)| k != "OPTISCALER_ENABLE" && k != "LSFG_PROCESS")
+            );
+            assert_ne!(p.shell_preview, "");
+        }
+        other => panic!("unexpected game plan response: {other:?}"),
+    }
+
+    // 3. Clean IPC shutdown
+    let stop = client.send(IpcRequest::DaemonStop).await.expect("stop");
+    assert!(matches!(stop, IpcResponse::ShuttingDown { .. }));
+    daemon.wait().await.expect("clean daemon shutdown");
+}

@@ -1,0 +1,19 @@
+[package]
+name = "lottus-fps-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "165Hz frame pacing analytics (FPS, 1%/0.1% Low, circular frametime buffer), HUD presets, and OS-isolated overlay host engine for LottusFPS."
+
+[lints]
+workspace = true
+
+[dependencies]
+lottus-control-core = { workspace = true }
+lottus-core = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }

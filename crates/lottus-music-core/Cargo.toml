@@ -1,0 +1,24 @@
+[package]
+name = "lottus-music-core"
+description = "Reusable pure-Rust audio decoding (symphonia), tag/cover extraction (lofty), lock-free ring-buffer engine, and OS-isolated audio output for Lottus Music"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+image.workspace = true
+lofty.workspace = true
+lottus-core.workspace = true
+ringbuf.workspace = true
+serde.workspace = true
+symphonia.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+
+[target.'cfg(target_os = "windows")'.dependencies]
+cpal.workspace = true
+
+[lints]
+workspace = true

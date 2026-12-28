@@ -1,0 +1,221 @@
+//! Command-line argument definitions (`clap` derive) for the unified `lottus` binary.
+
+use clap::{Parser, Subcommand, ValueEnum};
+use lottus_ipc::{DisplayProfileArg, IpcRequest, SchedulerChoiceArg};
+
+/// Unified `LottusOS` command-line interface (`lottus`) talking to `lottusd` over local IPC.
+#[derive(Debug, Parser)]
+#[command(
+    name = "lottus",
+    version,
+    about = "CLI unificada do LottusOS (conversa com lottusd via IPC local).",
+    long_about = "CLI oficial do LottusOS (Obsidian Lotus) para inspecionar GPU RTX 3060, displays 4K HDR, sched_ext, pacotes LottusStore, planos de jogos umu-launcher e status do daemon lottusd."
+)]
+pub struct LottusCli {
+    /// Emite saída estruturada em JSON válido para scripts e automação.
+    #[arg(long, global = true)]
+    pub json: bool,
+
+    /// Sobrescreve o endpoint IPC (`\\.\pipe\lottusd` no Windows ou `lottusd.sock` no Linux).
+    #[arg(long, global = true, value_name = "CAMINHO")]
+    pub endpoint: Option<String>,
+
+    /// Subcomando a executar.
+    #[command(subcommand)]
+    pub command: Command,
+}
+
+/// Top-level subcommands of `lottus`.
+#[derive(Debug, Subcommand)]
+pub enum Command {
+    /// Resumo geral do `LottusOS` (versão, uptime, GPU, CPU/RAM e escalonador).
+    Status,
+    /// Telemetria detalhada da GPU (NVML Real vs Simulado, temp, VRAM, clocks, watts e fan).
+    Gpu,
+    /// Gerenciamento de monitores, 165Hz e perfis 4K HDR.
+    Display {
+        /// Ação de display.
+        #[command(subcommand)]
+        action: DisplayCommand,
+    },
+    /// Controle do escalonador de CPU (`sched_ext` / `BORE`).
+    Scheduler {
+        /// Ação do escalonador.
+        #[command(subcommand)]
+        action: SchedulerCommand,
+    },
+    /// Gerenciador de pacotes unificado (`LottusStore` / SQLite + `libalpm`/`libflatpak`).
+    Pkg {
+        /// Ação de pacotes.
+        #[command(subcommand)]
+        action: PkgCommand,
+    },
+    /// Biblioteca de jogos e gerador de plano `umu-launcher` (`LottusGame Center`).
+    Game {
+        /// Ação de jogos.
+        #[command(subcommand)]
+        action: GameCommand,
+    },
+    /// Status e plano de variáveis do overlay `LottusFPS`.
+    Fps,
+    /// Controle e diagnóstico de conectividade do daemon `lottusd`.
+    Daemon {
+        /// Ação do daemon.
+        #[command(subcommand)]
+        action: DaemonCommand,
+    },
+}
+
+/// Subcommands under `lottus display`.
+#[derive(Debug, Subcommand)]
+pub enum DisplayCommand {
+    /// Lista os monitores detectados/simulados e seu estado de HDR, VRR e escala.
+    List,
+    /// Aplica um perfil rápido multi-monitor (`4k-hdr`, `competitive`, `dual`).
+    Profile {
+        /// Perfil alvo.
+        #[arg(value_enum)]
+        profile: CliDisplayProfile,
+    },
+}
+
+/// Display preset values accepted by `lottus display profile`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum CliDisplayProfile {
+    /// 4K HDR10 (`BT.2020 PQ`) com 280 nits SDR e escala 150%.
+    #[value(name = "4k-hdr")]
+    FourKHdr,
+    /// 165Hz competitivo, VRR ON, HDR OFF e escala 100%.
+    #[value(name = "competitive")]
+    Competitive,
+    /// Dual equilibrado (165Hz principal + 4K HDR secundário).
+    #[value(name = "dual")]
+    Dual,
+}
+
+impl From<CliDisplayProfile> for DisplayProfileArg {
+    fn from(value: CliDisplayProfile) -> Self {
+        match value {
+            CliDisplayProfile::FourKHdr => Self::FourKHdr,
+            CliDisplayProfile::Competitive => Self::Competitive,
+            CliDisplayProfile::Dual => Self::Dual,
+        }
+    }
+}
+
+/// Subcommands under `lottus scheduler`.
+#[derive(Debug, Subcommand)]
+pub enum SchedulerCommand {
+    /// Exibe o escalonador e perfil atualmente ativos.
+    Status,
+    /// Altera o escalonador ativo (`scx-lavd`, `scx-rusty`, `bore`).
+    Set {
+        /// Escalonador alvo.
+        #[arg(value_enum)]
+        engine: CliSchedulerEngine,
+    },
+}
+
+/// Scheduler engines accepted by `lottus scheduler set`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum CliSchedulerEngine {
+    /// `scx_lavd` (latência ultrabaixa 165Hz).
+    #[value(name = "scx-lavd", alias = "scx_lavd")]
+    ScxLavd,
+    /// `scx_rusty` (escalabilidade multi-core Xeon).
+    #[value(name = "scx-rusty", alias = "scx_rusty")]
+    ScxRusty,
+    /// `BORE` (Burst-Oriented Response Enhancer).
+    #[value(name = "bore")]
+    Bore,
+}
+
+impl From<CliSchedulerEngine> for SchedulerChoiceArg {
+    fn from(value: CliSchedulerEngine) -> Self {
+        match value {
+            CliSchedulerEngine::ScxLavd => Self::ScxLavd,
+            CliSchedulerEngine::ScxRusty => Self::ScxRusty,
+            CliSchedulerEngine::Bore => Self::Bore,
+        }
+    }
+}
+
+/// Subcommands under `lottus pkg`.
+#[derive(Debug, Subcommand)]
+pub enum PkgCommand {
+    /// Busca pacotes no catálogo local unificado da `LottusStore`.
+    Search {
+        /// Termo de busca.
+        query: String,
+    },
+    /// Lista os pacotes atualmente instalados.
+    List,
+    /// Instala um pacote pelo ID ou nome canônico.
+    Install {
+        /// Identificador do pacote (ex.: `blender`, `firefox`, `obs-studio`).
+        id: String,
+    },
+    /// Remove um pacote instalado pelo ID ou nome canônico.
+    Remove {
+        /// Identificador do pacote.
+        id: String,
+    },
+}
+
+/// Subcommands under `lottus game`.
+#[derive(Debug, Subcommand)]
+pub enum GameCommand {
+    /// Lista todos os jogos cadastrados no `LottusGame Center`.
+    List,
+    /// Exibe o plano `umu-launcher` e o estado do Modo Seguro Online para um jogo.
+    Plan {
+        /// ID ou título do jogo (ex.: `cyberpunk-2077`, `apex-legends`).
+        id: String,
+    },
+}
+
+/// Subcommands under `lottus daemon`.
+#[derive(Debug, Subcommand)]
+pub enum DaemonCommand {
+    /// Verifica se o daemon `lottusd` está ativo e respondendo ao IPC.
+    Ping,
+    /// Solicita o encerramento seguro (graceful shutdown) do daemon `lottusd`.
+    Stop,
+}
+
+impl Command {
+    /// Translates the parsed CLI command into a versioned [`IpcRequest`].
+    pub fn into_ipc_request(self) -> IpcRequest {
+        match self {
+            Self::Status => IpcRequest::SystemStatus,
+            Self::Gpu => IpcRequest::GpuTelemetry,
+            Self::Display { action } => match action {
+                DisplayCommand::List => IpcRequest::DisplayList,
+                DisplayCommand::Profile { profile } => IpcRequest::DisplaySetProfile {
+                    profile: profile.into(),
+                },
+            },
+            Self::Scheduler { action } => match action {
+                SchedulerCommand::Status => IpcRequest::SchedulerStatus,
+                SchedulerCommand::Set { engine } => IpcRequest::SchedulerSet {
+                    engine: engine.into(),
+                },
+            },
+            Self::Pkg { action } => match action {
+                PkgCommand::Search { query } => IpcRequest::PkgSearch { query },
+                PkgCommand::List => IpcRequest::PkgListInstalled,
+                PkgCommand::Install { id } => IpcRequest::PkgInstall { id },
+                PkgCommand::Remove { id } => IpcRequest::PkgRemove { id },
+            },
+            Self::Game { action } => match action {
+                GameCommand::List => IpcRequest::GameList,
+                GameCommand::Plan { id } => IpcRequest::GamePlan { id },
+            },
+            Self::Fps => IpcRequest::FpsOverlayStatus,
+            Self::Daemon { action } => match action {
+                DaemonCommand::Ping => IpcRequest::Ping,
+                DaemonCommand::Stop => IpcRequest::DaemonStop,
+            },
+        }
+    }
+}

@@ -1,0 +1,19 @@
+[package]
+name = "lottus-view-core"
+description = "Reusable async SIMD image/GIF/WebP decoding, frame cache, and folder prefetch engine for Lottus View and QuickLook"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+image.workspace = true
+serde.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+zune-core.workspace = true
+zune-image.workspace = true
+
+[lints]
+workspace = true

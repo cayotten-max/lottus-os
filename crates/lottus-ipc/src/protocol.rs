@@ -1,0 +1,537 @@
+//! Versioned NDJSON request/response protocol and typed snapshots shared by `lottusd` and `lottus`.
+
+use lottus_core::{DisplayInfo, GpuTelemetry, SchedulerStatus};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+
+use crate::error::{IpcError, IpcResult};
+
+/// Current wire protocol version validated on every NDJSON envelope.
+pub const IPC_PROTOCOL_VERSION: u32 = 1;
+
+/// Maximum NDJSON message frame size (`1 MiB`) guarding against unbounded memory allocation.
+pub const MAX_NDJSON_LINE_BYTES: usize = 1_048_576;
+
+/// Versioned request envelope written as a single NDJSON line from client to `lottusd`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IpcRequestEnvelope {
+    /// Wire protocol version (`IPC_PROTOCOL_VERSION`).
+    pub protocol_version: u32,
+    /// Client-assigned correlation identifier echoed back in [`IpcResponseEnvelope`].
+    pub request_id: u64,
+    /// Requested operation payload.
+    pub request: IpcRequest,
+}
+
+impl IpcRequestEnvelope {
+    /// Wraps an [`IpcRequest`] using [`IPC_PROTOCOL_VERSION`].
+    pub const fn new(request_id: u64, request: IpcRequest) -> Self {
+        Self {
+            protocol_version: IPC_PROTOCOL_VERSION,
+            request_id,
+            request,
+        }
+    }
+}
+
+/// Versioned response envelope written as a single NDJSON line from `lottusd` to client.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct IpcResponseEnvelope {
+    /// Wire protocol version (`IPC_PROTOCOL_VERSION`).
+    pub protocol_version: u32,
+    /// Correlation identifier matching the initiating [`IpcRequestEnvelope`].
+    pub request_id: u64,
+    /// Structured daemon reply payload.
+    pub response: IpcResponse,
+}
+
+impl IpcResponseEnvelope {
+    /// Wraps an [`IpcResponse`] using [`IPC_PROTOCOL_VERSION`].
+    pub const fn new(request_id: u64, response: IpcResponse) -> Self {
+        Self {
+            protocol_version: IPC_PROTOCOL_VERSION,
+            request_id,
+            response,
+        }
+    }
+}
+
+/// Named multi-monitor display presets accepted by `lottus display profile`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DisplayProfileArg {
+    /// `4k-hdr`: 4K HDR10 (`BT.2020 PQ`) with 280 nits SDR brightness and 150% scale.
+    #[serde(rename = "4k-hdr")]
+    FourKHdr,
+    /// `competitive`: 165Hz, VRR ON, HDR OFF, 100% scale for lowest latency.
+    Competitive,
+    /// `dual`: balanced dual-monitor preset (165Hz SDR primary + 4K HDR secondary).
+    Dual,
+}
+
+impl DisplayProfileArg {
+    /// Canonical CLI slug.
+    pub const fn slug(self) -> &'static str {
+        match self {
+            Self::FourKHdr => "4k-hdr",
+            Self::Competitive => "competitive",
+            Self::Dual => "dual",
+        }
+    }
+
+    /// Parses a CLI slug cleanly.
+    pub fn from_slug(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "4k-hdr" | "4khdr" | "hdr" => Some(Self::FourKHdr),
+            "competitive" | "165hz" | "competitivo" => Some(Self::Competitive),
+            "dual" | "balanced" | "balanced-dual" => Some(Self::Dual),
+            _ => None,
+        }
+    }
+}
+
+/// Named CPU schedulers accepted by `lottus scheduler set`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum SchedulerChoiceArg {
+    /// `scx_lavd` (`sched_ext`) ultra-low latency scheduler.
+    ScxLavd,
+    /// `scx_rusty` (`sched_ext`) multi-core Intel Xeon scheduler.
+    ScxRusty,
+    /// `BORE` Burst-Oriented Response Enhancer kernel scheduler.
+    Bore,
+}
+
+impl SchedulerChoiceArg {
+    /// Canonical CLI slug.
+    pub const fn slug(self) -> &'static str {
+        match self {
+            Self::ScxLavd => "scx-lavd",
+            Self::ScxRusty => "scx-rusty",
+            Self::Bore => "bore",
+        }
+    }
+
+    /// Parses a CLI slug (`scx-lavd`, `scx_lavd`, `scx-rusty`, `bore`) cleanly.
+    pub fn from_slug(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "scx-lavd" | "scx_lavd" | "lavd" => Some(Self::ScxLavd),
+            "scx-rusty" | "scx_rusty" | "rusty" => Some(Self::ScxRusty),
+            "bore" => Some(Self::Bore),
+            _ => None,
+        }
+    }
+}
+
+/// Operations accepted by `lottusd` over local IPC.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "method", content = "params", rename_all = "snake_case")]
+pub enum IpcRequest {
+    /// Health check verifying `lottusd` connectivity and protocol version.
+    Ping,
+    /// Requests clean asynchronous shutdown of `lottusd`.
+    DaemonStop,
+    /// Returns overall `LottusOS` system, GPU, CPU/RAM, scheduler, and overlay summary.
+    SystemStatus,
+    /// Returns live or simulated RTX 3060 GPU telemetry.
+    GpuTelemetry,
+    /// Lists attached or simulated monitors and HDR/VRR settings.
+    DisplayList,
+    /// Applies one of the coordinated multi-monitor display presets.
+    DisplaySetProfile {
+        /// Target display preset.
+        profile: DisplayProfileArg,
+    },
+    /// Queries active CPU scheduler (`sched_ext` / `BORE`) status.
+    SchedulerStatus,
+    /// Switches the active CPU scheduler engine.
+    SchedulerSet {
+        /// Target scheduler engine.
+        engine: SchedulerChoiceArg,
+    },
+    /// Searches the local `LottusStore` SQLite package catalog.
+    PkgSearch {
+        /// Search term.
+        query: String,
+    },
+    /// Lists installed packages tracked in `LottusStore`.
+    PkgListInstalled,
+    /// Installs a package by ID/key via the active OS package backend.
+    PkgInstall {
+        /// Package identifier or canonical app key.
+        id: String,
+    },
+    /// Removes an installed package by ID/key via the active OS package backend.
+    PkgRemove {
+        /// Package identifier or canonical app key.
+        id: String,
+    },
+    /// Lists games registered in `LottusGame Center`.
+    GameList,
+    /// Computes the deterministic `umu-launcher` execution plan for a game ID.
+    GamePlan {
+        /// Game identifier (or case-insensitive title match).
+        id: String,
+    },
+    /// Queries `LottusFPS` overlay backend status and Linux/Vulkan layer env plan.
+    FpsOverlayStatus,
+}
+
+/// Structured remote error returned inside [`IpcResponse::Error`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct IpcErrorPayload {
+    /// Machine-readable error code (e.g., `not_found`, `invalid_request`, `backend_error`).
+    pub code: String,
+    /// Human-readable diagnostic message.
+    pub message: String,
+}
+
+/// Overall `LottusOS` daemon and hardware status summary (`lottus status`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DaemonStatus {
+    /// Official OS name (`LottusOS`).
+    pub os_name: String,
+    /// Release codename (`Obsidian Lotus`).
+    pub codename: String,
+    /// Daemon semantic version.
+    pub version: String,
+    /// Active IPC wire protocol version.
+    pub protocol_version: u32,
+    /// Active OS/backend identifier (`windows` vs `linux`).
+    pub platform_os: String,
+    /// Active platform context description.
+    pub platform_backend: String,
+    /// Active Named Pipe or Unix Socket path.
+    pub endpoint: String,
+    /// Daemon process uptime in seconds.
+    pub uptime_secs: u64,
+    /// Daemon process ID.
+    pub pid: u32,
+    /// Whether `lottusd` is running with isolated `:memory:` SQLite databases.
+    pub in_memory_db: bool,
+    /// Detected or simulated GPU model name.
+    pub gpu_model: String,
+    /// `"NVML Real"` vs `"Modo Simulado"`.
+    pub gpu_source: String,
+    /// Live GPU temperature in °C.
+    pub gpu_temp_c: u32,
+    /// Live GPU utilization percentage (`0..=100`).
+    pub gpu_util_percent: u32,
+    /// Used GPU VRAM in MiB.
+    pub vram_used_mib: u64,
+    /// Total GPU VRAM in MiB.
+    pub vram_total_mib: u64,
+    /// Host CPU brand string.
+    pub cpu_brand: String,
+    /// Host logical CPU threads.
+    pub logical_cores: usize,
+    /// Aggregate host CPU utilization percentage (`0.0..=100.0`).
+    pub cpu_usage_percent: f32,
+    /// Used host RAM in MiB.
+    pub ram_used_mib: u64,
+    /// Total host RAM in MiB.
+    pub ram_total_mib: u64,
+    /// Active CPU scheduler identifier (`scx_lavd`, `scx_rusty`, `BORE`).
+    pub active_scheduler: String,
+    /// Active scheduler profile label.
+    pub scheduler_profile: String,
+    /// Active `LottusFPS` overlay preset key.
+    pub fps_overlay_preset: String,
+    /// Active `LottusFPS` overlay host backend label.
+    pub fps_overlay_backend: String,
+}
+
+/// Detailed GPU telemetry snapshot (`lottus gpu`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GpuSnapshot {
+    /// Full GPU sensor metrics (`lottus_core::GpuTelemetry`).
+    pub telemetry: GpuTelemetry,
+    /// Concise source badge (`"NVML Real"` vs `"Modo Simulado"`).
+    pub source_label: String,
+    /// `true` when metrics come from physical NVIDIA `NVML`.
+    pub is_real_nvml: bool,
+    /// Optional fallback reason when `NVML` is unavailable.
+    pub fallback_reason: Option<String>,
+}
+
+/// Multi-monitor display & HDR state snapshot (`lottus display ...`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DisplaySnapshot {
+    /// Active display backend description.
+    pub backend_label: String,
+    /// `true` when simulated on Windows dev or Linux pre-Wayland.
+    pub simulated: bool,
+    /// Currently active named preset, if any.
+    pub active_preset: Option<String>,
+    /// Attached or simulated display outputs.
+    pub displays: Vec<DisplayInfo>,
+}
+
+/// Active CPU scheduler state snapshot (`lottus scheduler ...`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SchedulerSnapshot {
+    /// Active scheduler backend description.
+    pub backend_label: String,
+    /// `true` when simulated on Windows dev.
+    pub simulated: bool,
+    /// Current `lottus_core::SchedulerStatus`.
+    pub status: SchedulerStatus,
+}
+
+/// Concise package entry returned by `lottus pkg search` / `lottus pkg list`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PackageSummary {
+    /// Preferred repository package identifier.
+    pub package_id: String,
+    /// Canonical unified app key.
+    pub canonical_key: String,
+    /// Human-readable application name.
+    pub name: String,
+    /// Concise summary.
+    pub summary: String,
+    /// Latest available version.
+    pub version: String,
+    /// Installed version if present.
+    pub installed_version: Option<String>,
+    /// Store category label.
+    pub category: String,
+    /// Active preferred repository source label.
+    pub source: String,
+    /// All available deduplicated repository sources.
+    pub available_sources: Vec<String>,
+    /// Whether this app is installed.
+    pub installed: bool,
+    /// Equivalent native terminal command (`pacman -S ...` / `flatpak install ...`).
+    pub terminal_command: String,
+}
+
+/// Result of a package install or remove action (`lottus pkg install` / `remove`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PackageActionReport {
+    /// Package identifier acted upon.
+    pub package_id: String,
+    /// Action performed (`"install"` or `"remove"`).
+    pub action: String,
+    /// Repository source label.
+    pub source: String,
+    /// Equivalent terminal command.
+    pub terminal_command: String,
+    /// Human-readable completion summary.
+    pub summary: String,
+    /// Resulting installed state (`true` after install, `false` after remove).
+    pub installed: bool,
+}
+
+/// Concise game library entry returned by `lottus game list`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GameSummary {
+    /// Stable game slug ID.
+    pub id: String,
+    /// Display title.
+    pub title: String,
+    /// Platform label (`Steam`, `Heroic / Epic / GOG`, `.exe Personalizado`, etc.).
+    pub platform: String,
+    /// Configured runtime (`Proton-CachyOS`, `GE-Proton`, `Nativo Linux`, etc.).
+    pub runtime: String,
+    /// Whether **Modo Seguro Online** (Anti-Cheat Safe) is enabled.
+    pub online_safe_mode: bool,
+    /// Favorite indicator.
+    pub favorite: bool,
+    /// Configured executable path.
+    pub executable_path: String,
+    /// Recorded playtime in minutes.
+    pub playtime_minutes: u32,
+}
+
+/// Deterministic `umu-launcher` execution plan returned by `lottus game plan <id>`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GameLaunchPlanSnapshot {
+    /// Stable game slug ID.
+    pub id: String,
+    /// Display title.
+    pub title: String,
+    /// Platform label.
+    pub platform: String,
+    /// Configured runtime label.
+    pub runtime: String,
+    /// Whether **Modo Seguro Online** was enforced during planning.
+    pub online_safe_mode: bool,
+    /// Human-readable anti-cheat guardrail notice.
+    pub online_safe_notice: String,
+    /// Executable invoked (`umu-run` or direct binary).
+    pub program: String,
+    /// Ordered CLI arguments.
+    pub args: Vec<String>,
+    /// Ordered environment variables.
+    pub env: Vec<(String, String)>,
+    /// Injectors or unsafe flags stripped by **Modo Seguro Online**.
+    pub blocked_items: Vec<String>,
+    /// Copy-ready POSIX shell invocation preview.
+    pub shell_preview: String,
+}
+
+/// `LottusFPS` overlay status and Linux/Vulkan layer env plan snapshot.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FpsOverlaySnapshot {
+    /// Active overlay host backend label.
+    pub backend_label: String,
+    /// Active preset key (`compact`, `bar`, `standard`, `full`).
+    pub preset: String,
+    /// Active visual style key (`amoled`, `obsidian`).
+    pub style: String,
+    /// Active corner key (`top-left`, etc.).
+    pub corner: String,
+    /// Target Linux Wayland / Vulkan layer stack description.
+    pub layer_stack: String,
+    /// Ready-to-use `LOTTUS_FPS_OVERLAY=1 ...` environment prefix.
+    pub shell_env_prefix: String,
+    /// Structured environment key/value pairs.
+    pub env: Vec<(String, String)>,
+    /// Runtime backend note.
+    pub note: String,
+}
+
+/// Structured responses sent by `lottusd` to `lottus` CLI and native apps.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "data", rename_all = "snake_case")]
+pub enum IpcResponse {
+    /// Reply to [`IpcRequest::Ping`].
+    Pong {
+        /// Daemon semantic version.
+        version: String,
+        /// Active protocol version.
+        protocol_version: u32,
+        /// Daemon uptime in seconds.
+        uptime_secs: u64,
+        /// Active endpoint path.
+        endpoint: String,
+    },
+    /// Reply confirming clean daemon shutdown was scheduled.
+    ShuttingDown {
+        /// Human-readable confirmation message.
+        message: String,
+    },
+    /// Reply to [`IpcRequest::SystemStatus`].
+    Status(DaemonStatus),
+    /// Reply to [`IpcRequest::GpuTelemetry`].
+    Gpu(GpuSnapshot),
+    /// Reply to [`IpcRequest::DisplayList`] or [`IpcRequest::DisplaySetProfile`].
+    Displays(DisplaySnapshot),
+    /// Reply to [`IpcRequest::SchedulerStatus`] or [`IpcRequest::SchedulerSet`].
+    Scheduler(SchedulerSnapshot),
+    /// Reply to [`IpcRequest::PkgSearch`] or [`IpcRequest::PkgListInstalled`].
+    Packages {
+        /// Query used for search, or `None` when listing installed apps.
+        query: Option<String>,
+        /// Active package backend label.
+        backend_label: String,
+        /// Deduplicated package entries.
+        items: Vec<PackageSummary>,
+    },
+    /// Reply to [`IpcRequest::PkgInstall`] or [`IpcRequest::PkgRemove`].
+    PackageAction(PackageActionReport),
+    /// Reply to [`IpcRequest::GameList`].
+    Games {
+        /// Unified games library entries.
+        items: Vec<GameSummary>,
+    },
+    /// Reply to [`IpcRequest::GamePlan`].
+    GamePlan(GameLaunchPlanSnapshot),
+    /// Reply to [`IpcRequest::FpsOverlayStatus`].
+    FpsOverlay(FpsOverlaySnapshot),
+    /// Structured domain/protocol error returned by `lottusd`.
+    Error(IpcErrorPayload),
+}
+
+/// Serializes any protocol envelope into a single newline-delimited JSON line.
+pub fn encode_ndjson_line<T: Serialize>(value: &T) -> IpcResult<String> {
+    let mut line = serde_json::to_string(value)?;
+    if line.len() >= MAX_NDJSON_LINE_BYTES {
+        return Err(IpcError::Protocol(format!(
+            "encoded NDJSON frame exceeds {MAX_NDJSON_LINE_BYTES} bytes"
+        )));
+    }
+    line.push('\n');
+    Ok(line)
+}
+
+/// Parses one NDJSON line into a typed protocol envelope.
+pub fn decode_ndjson_line<T: DeserializeOwned>(raw: &str) -> IpcResult<T> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(IpcError::Protocol("empty NDJSON frame".to_owned()));
+    }
+    if trimmed.len() > MAX_NDJSON_LINE_BYTES {
+        return Err(IpcError::Protocol(format!(
+            "NDJSON frame exceeds {MAX_NDJSON_LINE_BYTES} bytes"
+        )));
+    }
+    Ok(serde_json::from_str(trimmed)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ndjson_envelope_roundtrips_requests_and_responses() {
+        let req = IpcRequestEnvelope::new(
+            42,
+            IpcRequest::DisplaySetProfile {
+                profile: DisplayProfileArg::FourKHdr,
+            },
+        );
+        let line = encode_ndjson_line(&req).expect("request must serialize");
+        assert!(line.ends_with('\n'));
+        assert_eq!(line.matches('\n').count(), 1);
+
+        let decoded: IpcRequestEnvelope =
+            decode_ndjson_line(&line).expect("request must deserialize");
+        assert_eq!(decoded, req);
+
+        let resp = IpcResponseEnvelope::new(
+            42,
+            IpcResponse::Pong {
+                version: "0.1.0".to_owned(),
+                protocol_version: IPC_PROTOCOL_VERSION,
+                uptime_secs: 12,
+                endpoint: r"\\.\pipe\lottusd".to_owned(),
+            },
+        );
+        let resp_line = encode_ndjson_line(&resp).expect("response must serialize");
+        let decoded_resp: IpcResponseEnvelope =
+            decode_ndjson_line(&resp_line).expect("response must deserialize");
+        assert_eq!(decoded_resp, resp);
+    }
+
+    #[test]
+    fn cli_slug_parsers_accept_canonical_names() {
+        assert_eq!(
+            DisplayProfileArg::from_slug("4k-hdr"),
+            Some(DisplayProfileArg::FourKHdr)
+        );
+        assert_eq!(
+            DisplayProfileArg::from_slug("competitive"),
+            Some(DisplayProfileArg::Competitive)
+        );
+        assert_eq!(
+            DisplayProfileArg::from_slug("dual"),
+            Some(DisplayProfileArg::Dual)
+        );
+        assert_eq!(DisplayProfileArg::from_slug("unknown"), None);
+
+        assert_eq!(
+            SchedulerChoiceArg::from_slug("scx-lavd"),
+            Some(SchedulerChoiceArg::ScxLavd)
+        );
+        assert_eq!(
+            SchedulerChoiceArg::from_slug("scx_rusty"),
+            Some(SchedulerChoiceArg::ScxRusty)
+        );
+        assert_eq!(
+            SchedulerChoiceArg::from_slug("BORE"),
+            Some(SchedulerChoiceArg::Bore)
+        );
+        assert_eq!(SchedulerChoiceArg::from_slug("invalid"), None);
+    }
+}

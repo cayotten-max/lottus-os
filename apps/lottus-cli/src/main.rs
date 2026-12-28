@@ -1,0 +1,264 @@
+//! **`lottus`** — Unified `LottusOS` command-line tool speaking to `lottusd` over local IPC.
+
+#![forbid(unsafe_code)]
+
+mod cli;
+mod format;
+
+use std::process::ExitCode;
+
+use clap::Parser;
+use lottus_ipc::{IpcClient, resolve_endpoint};
+
+use crate::cli::LottusCli;
+use crate::format::{format_ipc_error, format_response};
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    let parsed = LottusCli::parse();
+    let (output, success) = execute_cli(parsed).await;
+
+    if success {
+        println!("{output}");
+        ExitCode::SUCCESS
+    } else {
+        eprintln!("{output}");
+        ExitCode::FAILURE
+    }
+}
+
+async fn execute_cli(parsed: LottusCli) -> (String, bool) {
+    let endpoint = resolve_endpoint(parsed.endpoint.as_deref());
+    let client = IpcClient::new(endpoint);
+    let request = parsed.command.into_ipc_request();
+
+    match client.send(request).await {
+        Ok(resp) => {
+            let (rendered, is_err) = format_response(&resp, parsed.json);
+            (rendered, !is_err)
+        }
+        Err(err) => (format_ipc_error(&err, parsed.json), false),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::Parser;
+    use lottus_core::GpuTelemetry;
+    use lottus_ipc::{
+        DaemonStatus, DisplayProfileArg, GameLaunchPlanSnapshot, GpuSnapshot, IPC_PROTOCOL_VERSION,
+        IpcError, IpcRequest, IpcResponse, SchedulerChoiceArg, unique_test_endpoint,
+    };
+
+    use super::*;
+
+    #[test]
+    fn clap_parses_all_required_subcommands_and_global_flags() {
+        let cases: &[(&[&str], IpcRequest)] = &[
+            (&["lottus", "status"], IpcRequest::SystemStatus),
+            (&["lottus", "--json", "gpu"], IpcRequest::GpuTelemetry),
+            (&["lottus", "display", "list"], IpcRequest::DisplayList),
+            (
+                &["lottus", "display", "profile", "4k-hdr"],
+                IpcRequest::DisplaySetProfile {
+                    profile: DisplayProfileArg::FourKHdr,
+                },
+            ),
+            (
+                &["lottus", "display", "profile", "competitive"],
+                IpcRequest::DisplaySetProfile {
+                    profile: DisplayProfileArg::Competitive,
+                },
+            ),
+            (
+                &["lottus", "display", "profile", "dual"],
+                IpcRequest::DisplaySetProfile {
+                    profile: DisplayProfileArg::Dual,
+                },
+            ),
+            (
+                &["lottus", "scheduler", "status"],
+                IpcRequest::SchedulerStatus,
+            ),
+            (
+                &["lottus", "scheduler", "set", "scx-lavd"],
+                IpcRequest::SchedulerSet {
+                    engine: SchedulerChoiceArg::ScxLavd,
+                },
+            ),
+            (
+                &["lottus", "scheduler", "set", "scx-rusty"],
+                IpcRequest::SchedulerSet {
+                    engine: SchedulerChoiceArg::ScxRusty,
+                },
+            ),
+            (
+                &["lottus", "scheduler", "set", "bore"],
+                IpcRequest::SchedulerSet {
+                    engine: SchedulerChoiceArg::Bore,
+                },
+            ),
+            (
+                &["lottus", "pkg", "search", "obs"],
+                IpcRequest::PkgSearch {
+                    query: "obs".to_owned(),
+                },
+            ),
+            (&["lottus", "pkg", "list"], IpcRequest::PkgListInstalled),
+            (
+                &["lottus", "pkg", "install", "blender"],
+                IpcRequest::PkgInstall {
+                    id: "blender".to_owned(),
+                },
+            ),
+            (
+                &["lottus", "pkg", "remove", "blender"],
+                IpcRequest::PkgRemove {
+                    id: "blender".to_owned(),
+                },
+            ),
+            (&["lottus", "game", "list"], IpcRequest::GameList),
+            (
+                &["lottus", "game", "plan", "cyberpunk-2077"],
+                IpcRequest::GamePlan {
+                    id: "cyberpunk-2077".to_owned(),
+                },
+            ),
+            (&["lottus", "daemon", "ping"], IpcRequest::Ping),
+            (&["lottus", "daemon", "stop"], IpcRequest::DaemonStop),
+        ];
+
+        for (argv, expected) in cases {
+            let parsed = LottusCli::try_parse_from(*argv)
+                .unwrap_or_else(|e| panic!("failed to parse {argv:?}: {e}"));
+            assert_eq!(parsed.command.into_ipc_request(), *expected);
+        }
+
+        // Verify global --json and --endpoint work after subcommands too.
+        let trailing = LottusCli::try_parse_from([
+            "lottus",
+            "daemon",
+            "ping",
+            "--json",
+            "--endpoint",
+            r"\\.\pipe\custom",
+        ])
+        .expect("trailing global flags must parse");
+        assert!(trailing.json);
+        assert_eq!(trailing.endpoint.as_deref(), Some(r"\\.\pipe\custom"));
+    }
+
+    #[test]
+    fn human_and_json_formatters_produce_valid_output() {
+        let status_resp = IpcResponse::Status(DaemonStatus {
+            os_name: "LottusOS".to_owned(),
+            codename: "Obsidian Lotus".to_owned(),
+            version: "0.1.0".to_owned(),
+            protocol_version: IPC_PROTOCOL_VERSION,
+            platform_os: "windows".to_owned(),
+            platform_backend: "WindowsDev".to_owned(),
+            endpoint: r"\\.\pipe\lottusd".to_owned(),
+            uptime_secs: 42,
+            pid: 9999,
+            in_memory_db: true,
+            gpu_model: "NVIDIA GeForce RTX 3060".to_owned(),
+            gpu_source: "NVML Real".to_owned(),
+            gpu_temp_c: 52,
+            gpu_util_percent: 38,
+            vram_used_mib: 3_072,
+            vram_total_mib: 12_288,
+            cpu_brand: "Intel Xeon".to_owned(),
+            logical_cores: 16,
+            cpu_usage_percent: 14.5,
+            ram_used_mib: 8_192,
+            ram_total_mib: 32_768,
+            active_scheduler: "scx_lavd".to_owned(),
+            scheduler_profile: "Equilibrado".to_owned(),
+            fps_overlay_preset: "Standard".to_owned(),
+            fps_overlay_backend: "Windows Preview Overlay".to_owned(),
+        });
+
+        let (human, is_err) = format_response(&status_resp, false);
+        assert!(!is_err);
+        assert!(human.contains("LottusOS (Obsidian Lotus)"));
+        assert!(human.contains("RTX 3060"));
+        assert!(human.contains("scx_lavd"));
+
+        let (json_out, is_err_json) = format_response(&status_resp, true);
+        assert!(!is_err_json);
+        let parsed: serde_json::Value =
+            serde_json::from_str(&json_out).expect("--json output must be valid JSON");
+        assert_eq!(parsed["kind"], "status");
+        assert_eq!(parsed["data"]["gpu_source"], "NVML Real");
+
+        let gpu_resp = IpcResponse::Gpu(GpuSnapshot {
+            telemetry: GpuTelemetry {
+                name: "NVIDIA GeForce RTX 3060".to_owned(),
+                temperature_celsius: 49,
+                utilization_percent: 25,
+                vram_used_mib: 2_048,
+                vram_total_mib: 12_288,
+                graphics_clock_mhz: 1_890,
+                memory_clock_mhz: 7_500,
+                power_draw_mw: Some(68_000),
+                fan_speed_percent: Some(36),
+            },
+            source_label: "NVML Real".to_owned(),
+            is_real_nvml: true,
+            fallback_reason: None,
+        });
+        let (gpu_human, _) = format_response(&gpu_resp, false);
+        assert!(gpu_human.contains("68.0 W"));
+        assert!(gpu_human.contains("36%"));
+
+        let plan_resp = IpcResponse::GamePlan(GameLaunchPlanSnapshot {
+            id: "apex-legends".to_owned(),
+            title: "Apex Legends".to_owned(),
+            platform: "Steam".to_owned(),
+            runtime: "Proton-CachyOS".to_owned(),
+            online_safe_mode: true,
+            online_safe_notice: "Modo Seguro Online ativo".to_owned(),
+            program: "umu-run".to_owned(),
+            args: vec!["r5apex.exe".to_owned()],
+            env: vec![("PROTON_EAC_RUNTIME".to_owned(), "1".to_owned())],
+            blocked_items: vec!["OptiScaler".to_owned()],
+            shell_preview: "PROTON_EAC_RUNTIME=1 umu-run r5apex.exe".to_owned(),
+        });
+        let (plan_human, _) = format_response(&plan_resp, false);
+        assert!(plan_human.contains("ATIVO (Anti-Cheat Protegido)"));
+        assert!(plan_human.contains("umu-run"));
+    }
+
+    #[tokio::test]
+    async fn offline_daemon_produces_friendly_message_in_human_and_json_modes() {
+        let dead_endpoint = unique_test_endpoint("cli-offline");
+
+        let cli_human =
+            LottusCli::try_parse_from(["lottus", "--endpoint", &dead_endpoint, "daemon", "ping"])
+                .expect("parse offline human CLI");
+        let (msg, ok) = execute_cli(cli_human).await;
+        assert!(!ok);
+        assert!(msg.contains("cargo run -p lottusd"));
+        assert!(msg.contains("systemctl start lottusd"));
+
+        let cli_json =
+            LottusCli::try_parse_from(["lottus", "--json", "--endpoint", &dead_endpoint, "status"])
+                .expect("parse offline json CLI");
+        let (json_msg, ok_json) = execute_cli(cli_json).await;
+        assert!(!ok_json);
+        let val: serde_json::Value =
+            serde_json::from_str(&json_msg).expect("offline --json error must be valid JSON");
+        assert_eq!(val["ok"], false);
+        assert_eq!(val["error"], "daemon_unavailable");
+        assert_eq!(val["hint_windows"], "cargo run -p lottusd");
+
+        let direct = format_ipc_error(
+            &IpcError::DaemonUnavailable {
+                endpoint: dead_endpoint,
+                detail: "not found".to_owned(),
+            },
+            false,
+        );
+        assert!(direct.contains("lottusd"));
+    }
+}

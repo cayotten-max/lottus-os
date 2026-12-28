@@ -1,0 +1,84 @@
+[workspace]
+resolver = "3"
+members = [
+    "crates/lottus-control-core",
+    "crates/lottus-core",
+    "crates/lottus-files-core",
+    "crates/lottus-fps-core",
+    "crates/lottus-games-core",
+    "crates/lottus-ipc",
+    "crates/lottus-motion",
+    "crates/lottus-music-core",
+    "crates/lottus-store-core",
+    "crates/lottus-ui-kit",
+    "crates/lottus-view-core",
+    "apps/lottus-cli",
+    "apps/lottus-control",
+    "apps/lottus-files",
+    "apps/lottus-fps",
+    "apps/lottus-games",
+    "apps/lottus-music",
+    "apps/lottus-store",
+    "apps/lottus-ui-demo",
+    "apps/lottus-view",
+    "daemons/lottusd",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.88"
+license = "MIT OR Apache-2.0"
+authors = ["LottusOS Contributors"]
+
+[workspace.dependencies]
+clap = { version = "4", features = ["derive"] }
+cpal = "0.18"
+iced = { version = "0.14", default-features = false, features = ["wgpu", "crisp", "svg", "image", "canvas", "advanced", "tokio", "wayland", "x11"] }
+image = { version = "0.25", default-features = false, features = ["gif", "webp", "png", "jpeg", "bmp", "ico", "tga", "tiff"] }
+lofty = "0.24"
+lottus-control-core = { path = "crates/lottus-control-core" }
+lottus-core = { path = "crates/lottus-core" }
+lottus-files-core = { path = "crates/lottus-files-core" }
+lottus-fps-core = { path = "crates/lottus-fps-core" }
+lottus-games-core = { path = "crates/lottus-games-core" }
+lottus-ipc = { path = "crates/lottus-ipc" }
+lottus-motion = { path = "crates/lottus-motion" }
+lottus-music-core = { path = "crates/lottus-music-core" }
+lottus-store-core = { path = "crates/lottus-store-core" }
+lottus-ui-kit = { path = "crates/lottus-ui-kit" }
+lottus-view-core = { path = "crates/lottus-view-core" }
+nvml-wrapper = "0.11"
+reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls", "gzip"] }
+rfd = { version = "0.15", default-features = false, features = ["xdg-portal", "tokio"] }
+ringbuf = "0.6"
+rusqlite = { version = "0.35", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+symphonia = { version = "0.6", features = ["all", "opt-simd"] }
+sysinfo = { version = "0.33", default-features = false, features = ["system"] }
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "sync", "fs", "macros", "time", "io-util", "net", "signal"] }
+trash = "5"
+zune-core = "0.5"
+zune-image = { version = "0.5", default-features = false, features = ["std", "simd", "jpeg", "png", "bmp", "qoi", "ppm", "metadata"] }
+
+[workspace.lints.rust]
+unsafe_code = "warn"
+missing_docs = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+dbg_macro = "warn"
+todo = "warn"
+unwrap_used = "warn"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"

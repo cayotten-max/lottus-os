@@ -1,0 +1,19 @@
+[package]
+name = "lottus-store"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "LottusStore — 165Hz Big Sur Purple unified software store with bundled SQLite cache, live Flathub & AUR search, multi-source deduplication, and terminal transparency."
+
+[lints]
+workspace = true
+
+[dependencies]
+iced = { workspace = true }
+lottus-core = { workspace = true }
+lottus-motion = { workspace = true }
+lottus-store-core = { workspace = true }
+lottus-ui-kit = { workspace = true }
+tokio = { workspace = true }

@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3840 2160" width="3840" height="2160">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#090612"/>
+      <stop offset="42%" stop-color="#0F0B1A"/>
+      <stop offset="78%" stop-color="#18122B"/>
+      <stop offset="100%" stop-color="#2A164E"/>
+    </linearGradient>
+    <radialGradient id="halo" cx="56%" cy="48%" r="48%">
+      <stop offset="0%" stop-color="#C77DFF" stop-opacity="0.46"/>
+      <stop offset="40%" stop-color="#9D4EDD" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#0F0B1A" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="petalMain" x1="20%" y1="0%" x2="80%" y2="100%">
+      <stop offset="0%" stop-color="#E0AAFF" stop-opacity="0.92"/>
+      <stop offset="45%" stop-color="#9D4EDD" stop-opacity="0.72"/>
+      <stop offset="100%" stop-color="#240046" stop-opacity="0.88"/>
+    </linearGradient>
+    <linearGradient id="petalSide" x1="0%" y1="10%" x2="100%" y2="90%">
+      <stop offset="0%" stop-color="#C77DFF" stop-opacity="0.72"/>
+      <stop offset="55%" stop-color="#5A189A" stop-opacity="0.62"/>
+      <stop offset="100%" stop-color="#140A26" stop-opacity="0.92"/>
+    </linearGradient>
+    <linearGradient id="wave1" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#240046" stop-opacity="0.75"/>
+      <stop offset="50%" stop-color="#7B2CBF" stop-opacity="0.45"/>
+      <stop offset="100%" stop-color="#C77DFF" stop-opacity="0.30"/>
+    </linearGradient>
+    <linearGradient id="wave2" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#9D4EDD" stop-opacity="0.34"/>
+      <stop offset="60%" stop-color="#18122B" stop-opacity="0.82"/>
+      <stop offset="100%" stop-color="#0B0714" stop-opacity="0.95"/>
+    </linearGradient>
+  </defs>
+  <rect width="3840" height="2160" fill="url(#bg)"/>
+  <circle cx="2150" cy="1020" r="1180" fill="url(#halo)"/>
+  <!-- Big Sur flowing horizon ribbons -->
+  <path d="M-120,1620 C680,1180 1320,1780 2180,1360 C2880,1020 3360,1260 3960,920 L3960,2260 L-120,2260 Z" fill="url(#wave1)"/>
+  <path d="M-120,1860 C740,1460 1620,2060 2560,1520 C3120,1200 3540,1480 3960,1240 L3960,2260 L-120,2260 Z" fill="url(#wave2)"/>
+  <!-- Stylized Obsidian Lotus blossom -->
+  <g transform="translate(2160, 1140)">
+    <path d="M0,180 C-560,160 -940,-180 -980,-420 C-620,-340 -260,-120 0,180 Z" fill="url(#petalSide)" opacity="0.62"/>
+    <path d="M0,180 C560,160 940,-180 980,-420 C620,-340 260,-120 0,180 Z" fill="url(#petalSide)" opacity="0.62"/>
+    <path d="M0,180 C-520,-20 -680,-520 -580,-820 C-260,-560 -80,-220 0,180 Z" fill="url(#petalSide)" opacity="0.84"/>
+    <path d="M0,180 C520,-20 680,-520 580,-820 C260,-560 80,-220 0,180 Z" fill="url(#petalSide)" opacity="0.84"/>
+    <path d="M0,180 C-300,-240 -290,-740 0,-1020 C290,-740 300,-240 0,180 Z" fill="url(#petalMain)"/>
+    <path d="M0,140 C-150,-160 -145,-520 0,-740 C145,-520 150,-160 0,140 Z" fill="#E0AAFF" opacity="0.22"/>
+    <ellipse cx="0" cy="210" rx="540" ry="52" fill="#C77DFF" opacity="0.16"/>
+  </g>
+</svg>

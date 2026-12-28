@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3840 2160" width="3840" height="2160">
+  <defs>
+    <linearGradient id="bgL" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FCF9FF"/>
+      <stop offset="45%" stop-color="#F2E9FE"/>
+      <stop offset="82%" stop-color="#E5D4FF"/>
+      <stop offset="100%" stop-color="#D4B5FF"/>
+    </linearGradient>
+    <radialGradient id="haloL" cx="56%" cy="46%" r="48%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.95"/>
+      <stop offset="45%" stop-color="#C77DFF" stop-opacity="0.34"/>
+      <stop offset="100%" stop-color="#F2E9FE" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="petalMainL" x1="20%" y1="0%" x2="80%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.95"/>
+      <stop offset="45%" stop-color="#C77DFF" stop-opacity="0.68"/>
+      <stop offset="100%" stop-color="#7B2CBF" stop-opacity="0.58"/>
+    </linearGradient>
+    <linearGradient id="petalSideL" x1="0%" y1="10%" x2="100%" y2="90%">
+      <stop offset="0%" stop-color="#F3E8FF" stop-opacity="0.88"/>
+      <stop offset="55%" stop-color="#B980F0" stop-opacity="0.52"/>
+      <stop offset="100%" stop-color="#8B46D4" stop-opacity="0.45"/>
+    </linearGradient>
+    <linearGradient id="wave1L" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0%" stop-color="#C77DFF" stop-opacity="0.30"/>
+      <stop offset="50%" stop-color="#9D4EDD" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.55"/>
+    </linearGradient>
+    <linearGradient id="wave2L" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#E0C3FC" stop-opacity="0.60"/>
+      <stop offset="65%" stop-color="#F6F0FF" stop-opacity="0.78"/>
+      <stop offset="100%" stop-color="#ECE0FF" stop-opacity="0.92"/>
+    </linearGradient>
+  </defs>
+  <rect width="3840" height="2160" fill="url(#bgL)"/>
+  <circle cx="2150" cy="1020" r="1180" fill="url(#haloL)"/>
+  <path d="M-120,1620 C680,1180 1320,1780 2180,1360 C2880,1020 3360,1260 3960,920 L3960,2260 L-120,2260 Z" fill="url(#wave1L)"/>
+  <path d="M-120,1860 C740,1460 1620,2060 2560,1520 C3120,1200 3540,1480 3960,1240 L3960,2260 L-120,2260 Z" fill="url(#wave2L)"/>
+  <g transform="translate(2160, 1140)">
+    <path d="M0,180 C-560,160 -940,-180 -980,-420 C-620,-340 -260,-120 0,180 Z" fill="url(#petalSideL)" opacity="0.65"/>
+    <path d="M0,180 C560,160 940,-180 980,-420 C620,-340 260,-120 0,180 Z" fill="url(#petalSideL)" opacity="0.65"/>
+    <path d="M0,180 C-520,-20 -680,-520 -580,-820 C-260,-560 -80,-220 0,180 Z" fill="url(#petalSideL)" opacity="0.82"/>
+    <path d="M0,180 C520,-20 680,-520 580,-820 C260,-560 80,-220 0,180 Z" fill="url(#petalSideL)" opacity="0.82"/>
+    <path d="M0,180 C-300,-240 -290,-740 0,-1020 C290,-740 300,-240 0,180 Z" fill="url(#petalMainL)"/>
+    <path d="M0,140 C-150,-160 -145,-520 0,-740 C145,-520 150,-160 0,140 Z" fill="#FFFFFF" opacity="0.45"/>
+    <ellipse cx="0" cy="210" rx="540" ry="52" fill="#7B2CBF" opacity="0.14"/>
+  </g>
+</svg>

@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3840 2160" width="3840" height="2160">
+  <defs>
+    <linearGradient id="clBgL" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FDFBFF"/>
+      <stop offset="50%" stop-color="#F1E8FF"/>
+      <stop offset="100%" stop-color="#DEC8FF"/>
+    </linearGradient>
+    <radialGradient id="clOrbL" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.95"/>
+      <stop offset="50%" stop-color="#C77DFF" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#F1E8FF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="clFacetAL" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#E5C6FF" stop-opacity="0.78"/>
+      <stop offset="100%" stop-color="#9D4EDD" stop-opacity="0.42"/>
+    </linearGradient>
+    <linearGradient id="clFacetBL" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.88"/>
+      <stop offset="100%" stop-color="#B980F0" stop-opacity="0.46"/>
+    </linearGradient>
+  </defs>
+  <rect width="3840" height="2160" fill="url(#clBgL)"/>
+  <circle cx="1920" cy="1080" r="1260" fill="url(#clOrbL)"/>
+  <circle cx="1920" cy="1080" r="880" fill="none" stroke="#7B2CBF" stroke-opacity="0.14" stroke-width="3"/>
+  <circle cx="1920" cy="1080" r="640" fill="none" stroke="#9D4EDD" stroke-opacity="0.20" stroke-width="2"/>
+  <polygon points="1920,180 2580,820 1920,1980 1260,820" fill="url(#clFacetAL)" opacity="0.65"/>
+  <polygon points="1920,180 2580,820 1920,1120" fill="url(#clFacetBL)" opacity="0.85"/>
+  <polygon points="1920,180 1260,820 1920,1120" fill="#D5B3FF" opacity="0.56"/>
+  <polygon points="1920,1120 2580,820 1920,1980" fill="#9D4EDD" opacity="0.30"/>
+  <polygon points="820,420 1320,980 940,1740 420,1120" fill="url(#clFacetAL)" opacity="0.38"/>
+  <polygon points="3020,420 3420,1120 2900,1740 2520,980" fill="url(#clFacetBL)" opacity="0.52"/>
+</svg>

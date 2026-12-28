@@ -1,0 +1,50 @@
+# Rust / Cargo build artifacts
+/target/
+**/target/
+**/*.rs.bk
+*.pdb
+
+# Binaries and native build outputs
+*.exe
+*.dll
+*.so
+*.dylib
+*.a
+*.lib
+
+# Arch Linux packaging & ISO artifacts
+*.pkg.tar.zst
+*.pkg.tar.zst.sig
+*.iso
+*.iso.sha256
+/packaging/**/pkg/
+/packaging/**/src/
+/iso-builder/work/
+/iso-builder/out/
+
+# Local runtime state & databases
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.log
+
+# Environment & secrets
+.env
+.env.*
+!.env.example
+
+# IDEs & Editors
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+.idea/
+*.iml
+*.swp
+*.swo
+*~
+
+# OS metadata
+.DS_Store
+Thumbs.db
+desktop.ini

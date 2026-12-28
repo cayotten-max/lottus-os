@@ -1,0 +1,15 @@
+[package]
+name = "lottus-motion"
+description = "165Hz spring physics motion engine and frame diagnostics for LottusOS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+lottus-core.workspace = true
+serde.workspace = true
+
+[lints]
+workspace = true

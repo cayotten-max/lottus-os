@@ -1,0 +1,34 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3840 2160" width="3840" height="2160">
+  <defs>
+    <linearGradient id="clBg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#0D0819"/>
+      <stop offset="50%" stop-color="#191030"/>
+      <stop offset="100%" stop-color="#2B1554"/>
+    </linearGradient>
+    <radialGradient id="clOrb" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#E0AAFF" stop-opacity="0.46"/>
+      <stop offset="50%" stop-color="#9D4EDD" stop-opacity="0.18"/>
+      <stop offset="100%" stop-color="#0D0819" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="clFacetA" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#C77DFF" stop-opacity="0.68"/>
+      <stop offset="100%" stop-color="#3C096C" stop-opacity="0.42"/>
+    </linearGradient>
+    <linearGradient id="clFacetB" x1="100%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#F3D9FF" stop-opacity="0.46"/>
+      <stop offset="100%" stop-color="#5A189A" stop-opacity="0.54"/>
+    </linearGradient>
+  </defs>
+  <rect width="3840" height="2160" fill="url(#clBg)"/>
+  <circle cx="1920" cy="1080" r="1260" fill="url(#clOrb)"/>
+  <!-- Concentric glass rings -->
+  <circle cx="1920" cy="1080" r="880" fill="none" stroke="#C77DFF" stroke-opacity="0.14" stroke-width="3"/>
+  <circle cx="1920" cy="1080" r="640" fill="none" stroke="#E0AAFF" stroke-opacity="0.18" stroke-width="2"/>
+  <!-- Faceted crystal amethyst prisms -->
+  <polygon points="1920,180 2580,820 1920,1980 1260,820" fill="url(#clFacetA)" opacity="0.62"/>
+  <polygon points="1920,180 2580,820 1920,1120" fill="url(#clFacetB)" opacity="0.72"/>
+  <polygon points="1920,180 1260,820 1920,1120" fill="#9D4EDD" opacity="0.42"/>
+  <polygon points="1920,1120 2580,820 1920,1980" fill="#240046" opacity="0.58"/>
+  <polygon points="820,420 1320,980 940,1740 420,1120" fill="url(#clFacetA)" opacity="0.32"/>
+  <polygon points="3020,420 3420,1120 2900,1740 2520,980" fill="url(#clFacetB)" opacity="0.34"/>
+</svg>

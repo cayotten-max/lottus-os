@@ -1,0 +1,21 @@
+[package]
+name = "lottusd"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "LottusOS system daemon exposing real RTX 3060/Xeon telemetry, displays/HDR, sched_ext, LottusStore, LottusGame Center, and LottusFPS over local IPC."
+
+[lints]
+workspace = true
+
+[dependencies]
+clap = { workspace = true }
+lottus-control-core = { workspace = true }
+lottus-core = { workspace = true }
+lottus-fps-core = { workspace = true }
+lottus-games-core = { workspace = true }
+lottus-ipc = { workspace = true }
+lottus-store-core = { workspace = true }
+tokio = { workspace = true }

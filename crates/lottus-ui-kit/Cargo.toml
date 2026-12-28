@@ -1,0 +1,16 @@
+[package]
+name = "lottus-ui-kit"
+description = "Purple Obsidian UI kit and Big Sur glassmorphism components for LottusOS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+iced.workspace = true
+lottus-core.workspace = true
+lottus-motion.workspace = true
+
+[lints]
+workspace = true

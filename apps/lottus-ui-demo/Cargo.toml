@@ -1,0 +1,17 @@
+[package]
+name = "lottus-ui-demo"
+description = "Interactive Purple Obsidian UI showcase running on wgpu for LottusOS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+iced.workspace = true
+lottus-core.workspace = true
+lottus-motion.workspace = true
+lottus-ui-kit.workspace = true
+
+[lints]
+workspace = true

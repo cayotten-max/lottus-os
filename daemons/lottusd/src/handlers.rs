@@ -1,0 +1,387 @@
+//! Request dispatcher connecting `lottus-ipc` operations to real `LottusOS` workspace engines.
+
+use std::sync::Arc;
+
+use lottus_control_core::{DisplayPreset, GpuTelemetrySource, SchedulerEngine, profile_label};
+use lottus_core::{OS_CODENAME, OS_NAME};
+use lottus_fps_core::build_overlay_env_plan;
+use lottus_games_core::{GameEntry, build_launch_plan};
+use lottus_ipc::{
+    DaemonStatus, DisplayProfileArg, DisplaySnapshot, FpsOverlaySnapshot, GameLaunchPlanSnapshot,
+    GameSummary, GpuSnapshot, IPC_PROTOCOL_VERSION, IpcErrorPayload, IpcRequest, IpcResponse,
+    PackageActionReport, PackageSummary, SchedulerChoiceArg, SchedulerSnapshot,
+};
+use lottus_store_core::{PackageAction, UnifiedApp};
+
+use crate::DaemonState;
+
+/// Dispatches one versioned [`IpcRequest`] against the active [`DaemonState`].
+pub(crate) async fn dispatch(state: Arc<DaemonState>, request: IpcRequest) -> IpcResponse {
+    match request {
+        IpcRequest::Ping => IpcResponse::Pong {
+            version: env!("CARGO_PKG_VERSION").to_owned(),
+            protocol_version: IPC_PROTOCOL_VERSION,
+            uptime_secs: state.uptime_secs(),
+            endpoint: state.endpoint.clone(),
+        },
+        IpcRequest::DaemonStop => IpcResponse::ShuttingDown {
+            message: "lottusd encerrando com segurança via IPC.".to_owned(),
+        },
+        IpcRequest::SystemStatus => handle_system_status(&state).await,
+        IpcRequest::GpuTelemetry => handle_gpu_telemetry(&state).await,
+        IpcRequest::DisplayList => handle_display_list(&state).await,
+        IpcRequest::DisplaySetProfile { profile } => handle_display_profile(&state, profile).await,
+        IpcRequest::SchedulerStatus => handle_scheduler_status(&state).await,
+        IpcRequest::SchedulerSet { engine } => handle_scheduler_set(&state, engine).await,
+        IpcRequest::PkgSearch { query } => handle_pkg_search(&state, query).await,
+        IpcRequest::PkgListInstalled => handle_pkg_list_installed(&state).await,
+        IpcRequest::PkgInstall { id } => {
+            handle_pkg_action(&state, &id, PackageAction::Install).await
+        }
+        IpcRequest::PkgRemove { id } => handle_pkg_action(&state, &id, PackageAction::Remove).await,
+        IpcRequest::GameList => handle_game_list(&state).await,
+        IpcRequest::GamePlan { id } => handle_game_plan(&state, &id).await,
+        IpcRequest::FpsOverlayStatus => handle_fps_overlay_status(&state),
+    }
+}
+
+fn err_response(code: &str, message: impl Into<String>) -> IpcResponse {
+    IpcResponse::Error(IpcErrorPayload {
+        code: code.to_owned(),
+        message: message.into(),
+    })
+}
+
+async fn handle_system_status(state: &DaemonState) -> IpcResponse {
+    let sample = match state.telemetry.sample_async().await {
+        Ok(s) => s,
+        Err(err) => return err_response("telemetry_error", err.to_string()),
+    };
+
+    let (active_scheduler, scheduler_profile) = {
+        let sched = state.scheduler.lock().await;
+        match sched.status() {
+            Ok(st) => (st.active_scheduler, profile_label(st.profile).to_owned()),
+            Err(_) => ("scx_lavd".to_owned(), "Equilibrado".to_owned()),
+        }
+    };
+
+    IpcResponse::Status(DaemonStatus {
+        os_name: OS_NAME.to_owned(),
+        codename: OS_CODENAME.to_owned(),
+        version: env!("CARGO_PKG_VERSION").to_owned(),
+        protocol_version: IPC_PROTOCOL_VERSION,
+        platform_os: std::env::consts::OS.to_owned(),
+        platform_backend: state.platform_backend.clone(),
+        endpoint: state.endpoint.clone(),
+        uptime_secs: state.uptime_secs(),
+        pid: std::process::id(),
+        in_memory_db: state.in_memory_db,
+        gpu_model: sample.gpu.name,
+        gpu_source: sample.gpu_source.badge_label().to_owned(),
+        gpu_temp_c: sample.gpu.temperature_celsius,
+        gpu_util_percent: sample.gpu.utilization_percent,
+        vram_used_mib: sample.gpu.vram_used_mib,
+        vram_total_mib: sample.gpu.vram_total_mib,
+        cpu_brand: sample.system.cpu_brand,
+        logical_cores: sample.system.logical_cores,
+        cpu_usage_percent: sample.system.cpu_usage_percent,
+        ram_used_mib: sample.system.ram_used_mib,
+        ram_total_mib: sample.system.ram_total_mib,
+        active_scheduler,
+        scheduler_profile,
+        fps_overlay_preset: state.fps_config.layout.label().to_owned(),
+        fps_overlay_backend: state.fps_host.backend_label().to_owned(),
+    })
+}
+
+async fn handle_gpu_telemetry(state: &DaemonState) -> IpcResponse {
+    let sample = match state.telemetry.sample_async().await {
+        Ok(s) => s,
+        Err(err) => return err_response("gpu_error", err.to_string()),
+    };
+
+    let fallback_reason = match &sample.gpu_source {
+        GpuTelemetrySource::NvmlReal => None,
+        GpuTelemetrySource::SimulatedFallback { reason } => Some(reason.clone()),
+    };
+
+    IpcResponse::Gpu(GpuSnapshot {
+        telemetry: sample.gpu,
+        source_label: sample.gpu_source.badge_label().to_owned(),
+        is_real_nvml: sample.gpu_source.is_real_nvml(),
+        fallback_reason,
+    })
+}
+
+async fn handle_display_list(state: &DaemonState) -> IpcResponse {
+    let ctrl = state.displays.lock().await;
+    match ctrl.displays() {
+        Ok(displays) => IpcResponse::Displays(DisplaySnapshot {
+            backend_label: format!("{:?}", ctrl.backend_kind()),
+            simulated: ctrl.is_simulated(),
+            active_preset: ctrl.active_preset().map(|p| p.label().to_owned()),
+            displays,
+        }),
+        Err(err) => err_response("display_error", err.to_string()),
+    }
+}
+
+async fn handle_display_profile(state: &DaemonState, profile: DisplayProfileArg) -> IpcResponse {
+    let preset = match profile {
+        DisplayProfileArg::FourKHdr => DisplayPreset::FourKHdr,
+        DisplayProfileArg::Competitive => DisplayPreset::Competitive165Hz,
+        DisplayProfileArg::Dual => DisplayPreset::BalancedDual,
+    };
+
+    let mut ctrl = state.displays.lock().await;
+    match ctrl.apply_preset(preset) {
+        Ok(displays) => IpcResponse::Displays(DisplaySnapshot {
+            backend_label: format!("{:?}", ctrl.backend_kind()),
+            simulated: ctrl.is_simulated(),
+            active_preset: ctrl.active_preset().map(|p| p.label().to_owned()),
+            displays,
+        }),
+        Err(err) => err_response("display_error", err.to_string()),
+    }
+}
+
+async fn handle_scheduler_status(state: &DaemonState) -> IpcResponse {
+    let ctrl = state.scheduler.lock().await;
+    match ctrl.status() {
+        Ok(status) => IpcResponse::Scheduler(SchedulerSnapshot {
+            backend_label: format!("{:?}", ctrl.backend_kind()),
+            simulated: ctrl.is_simulated(),
+            status,
+        }),
+        Err(err) => err_response("scheduler_error", err.to_string()),
+    }
+}
+
+async fn handle_scheduler_set(state: &DaemonState, engine: SchedulerChoiceArg) -> IpcResponse {
+    let target = match engine {
+        SchedulerChoiceArg::ScxLavd => SchedulerEngine::ScxLavd,
+        SchedulerChoiceArg::ScxRusty => SchedulerEngine::ScxRusty,
+        SchedulerChoiceArg::Bore => SchedulerEngine::Bore,
+    };
+
+    let mut ctrl = state.scheduler.lock().await;
+    match ctrl.select_engine(target) {
+        Ok(status) => IpcResponse::Scheduler(SchedulerSnapshot {
+            backend_label: format!("{:?}", ctrl.backend_kind()),
+            simulated: ctrl.is_simulated(),
+            status,
+        }),
+        Err(err) => err_response("scheduler_error", err.to_string()),
+    }
+}
+
+async fn handle_pkg_search(state: &DaemonState, query: String) -> IpcResponse {
+    let trimmed = query.trim().to_owned();
+    let res = if trimmed.is_empty() {
+        state.store.list_catalog_async().await
+    } else {
+        state.store.search_local_async(trimmed.clone()).await
+    };
+
+    match res {
+        Ok(apps) => IpcResponse::Packages {
+            query: Some(trimmed),
+            backend_label: state.store.backend_label().to_owned(),
+            items: apps.iter().filter_map(map_package_summary).collect(),
+        },
+        Err(err) => err_response("pkg_error", err.to_string()),
+    }
+}
+
+async fn handle_pkg_list_installed(state: &DaemonState) -> IpcResponse {
+    match state.store.list_catalog_async().await {
+        Ok(apps) => IpcResponse::Packages {
+            query: None,
+            backend_label: state.store.backend_label().to_owned(),
+            items: apps
+                .iter()
+                .filter(|app| app.is_installed())
+                .filter_map(map_package_summary)
+                .collect(),
+        },
+        Err(err) => err_response("pkg_error", err.to_string()),
+    }
+}
+
+async fn handle_pkg_action(state: &DaemonState, id: &str, action: PackageAction) -> IpcResponse {
+    let needle = id.trim();
+    if needle.is_empty() {
+        return err_response("invalid_request", "package id cannot be empty");
+    }
+
+    let catalog = match state.store.list_catalog_async().await {
+        Ok(apps) => apps,
+        Err(err) => return err_response("pkg_error", err.to_string()),
+    };
+
+    let Some(app) = find_matching_app(&catalog, needle) else {
+        return err_response(
+            "not_found",
+            format!("pacote '{needle}' não encontrado no índice local da LottusStore"),
+        );
+    };
+
+    let offer = match action {
+        PackageAction::Remove => app.installed_offer().or_else(|| app.primary_offer()),
+        PackageAction::Install | PackageAction::Update => app
+            .offers
+            .get(app.default_offer_index())
+            .or_else(|| app.primary_offer()),
+    };
+
+    let Some(offer) = offer.cloned() else {
+        return err_response(
+            "not_found",
+            format!("nenhuma fonte disponível para '{needle}'"),
+        );
+    };
+
+    match state.store.execute_action_async(action, offer).await {
+        Ok(outcome) => {
+            let action_str = match outcome.action {
+                PackageAction::Install => "install",
+                PackageAction::Update => "update",
+                PackageAction::Remove => "remove",
+            };
+            IpcResponse::PackageAction(PackageActionReport {
+                package_id: outcome.package_id,
+                action: action_str.to_owned(),
+                source: outcome.source.label().to_owned(),
+                terminal_command: outcome.terminal_command,
+                summary: outcome.summary,
+                installed: !matches!(outcome.action, PackageAction::Remove),
+            })
+        }
+        Err(err) => err_response("pkg_action_error", err.to_string()),
+    }
+}
+
+async fn handle_game_list(state: &DaemonState) -> IpcResponse {
+    match state.games.list_games_async().await {
+        Ok(games) => IpcResponse::Games {
+            items: games.iter().map(map_game_summary).collect(),
+        },
+        Err(err) => err_response("games_error", err.to_string()),
+    }
+}
+
+async fn handle_game_plan(state: &DaemonState, id: &str) -> IpcResponse {
+    let needle = id.trim();
+    if needle.is_empty() {
+        return err_response("invalid_request", "game id cannot be empty");
+    }
+
+    let games = match state.games.list_games_async().await {
+        Ok(list) => list,
+        Err(err) => return err_response("games_error", err.to_string()),
+    };
+
+    let Some(game) = games
+        .iter()
+        .find(|g| g.id.eq_ignore_ascii_case(needle) || g.title.eq_ignore_ascii_case(needle))
+    else {
+        return err_response(
+            "not_found",
+            format!("jogo '{needle}' não encontrado na biblioteca do LottusGame Center"),
+        );
+    };
+
+    let plan = build_launch_plan(game);
+    let notice = game
+        .profile
+        .online_safe_notice()
+        .unwrap_or("Modo Seguro Online desativado (perfil offline/single-player livre).")
+        .to_owned();
+
+    IpcResponse::GamePlan(GameLaunchPlanSnapshot {
+        id: game.id.clone(),
+        title: game.title.clone(),
+        platform: game.platform.label().to_owned(),
+        runtime: game.profile.runtime.label().to_owned(),
+        online_safe_mode: plan.online_safe_enforced,
+        online_safe_notice: notice,
+        shell_preview: plan.shell_preview(),
+        program: plan.program,
+        args: plan.args,
+        env: plan.env,
+        blocked_items: plan.blocked_items,
+    })
+}
+
+fn handle_fps_overlay_status(state: &DaemonState) -> IpcResponse {
+    let status = state.fps_host.status();
+    match build_overlay_env_plan(&state.fps_config) {
+        Ok(plan) => IpcResponse::FpsOverlay(FpsOverlaySnapshot {
+            backend_label: status.backend_label.to_owned(),
+            preset: state.fps_config.layout.env_key().to_owned(),
+            style: state.fps_config.style.env_key().to_owned(),
+            corner: state.fps_config.corner.env_key().to_owned(),
+            shell_env_prefix: plan.shell_env_prefix(),
+            layer_stack: plan.layer_stack,
+            env: plan.env,
+            note: status.note,
+        }),
+        Err(err) => err_response("fps_overlay_error", err.to_string()),
+    }
+}
+
+fn map_package_summary(app: &UnifiedApp) -> Option<PackageSummary> {
+    let offer = app
+        .offers
+        .get(app.default_offer_index())
+        .or_else(|| app.primary_offer())?;
+    let available_sources = app
+        .offers
+        .iter()
+        .map(|o| o.source.label().to_owned())
+        .collect();
+    let terminal_command = if offer.is_installed() {
+        offer.remove_command()
+    } else {
+        offer.install_command()
+    };
+
+    Some(PackageSummary {
+        package_id: offer.package_id.clone(),
+        canonical_key: app.canonical_key.clone(),
+        name: app.name.clone(),
+        summary: app.summary.clone(),
+        version: offer.version.clone(),
+        installed_version: offer.installed_version.clone(),
+        category: app.category.label().to_owned(),
+        source: offer.source.label().to_owned(),
+        available_sources,
+        installed: app.is_installed(),
+        terminal_command,
+    })
+}
+
+fn find_matching_app<'a>(apps: &'a [UnifiedApp], needle: &str) -> Option<&'a UnifiedApp> {
+    apps.iter().find(|app| {
+        app.canonical_key.eq_ignore_ascii_case(needle)
+            || app.name.eq_ignore_ascii_case(needle)
+            || app
+                .offers
+                .iter()
+                .any(|o| o.package_id.eq_ignore_ascii_case(needle))
+    })
+}
+
+fn map_game_summary(game: &GameEntry) -> GameSummary {
+    GameSummary {
+        id: game.id.clone(),
+        title: game.title.clone(),
+        platform: game.platform.label().to_owned(),
+        runtime: game.profile.runtime.label().to_owned(),
+        online_safe_mode: game.profile.online_safe_mode,
+        favorite: game.favorite,
+        executable_path: game.executable_path.to_string_lossy().into_owned(),
+        playtime_minutes: game.playtime_minutes,
+    }
+}

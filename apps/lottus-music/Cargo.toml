@@ -1,0 +1,20 @@
+[package]
+name = "lottus-music"
+description = "Lottus Music — minimalist 165Hz Big Sur Purple music player with Mini Player mode for LottusOS"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+
+[dependencies]
+iced.workspace = true
+lottus-core.workspace = true
+lottus-motion.workspace = true
+lottus-music-core.workspace = true
+lottus-ui-kit.workspace = true
+rfd.workspace = true
+tokio.workspace = true
+
+[lints]
+workspace = true

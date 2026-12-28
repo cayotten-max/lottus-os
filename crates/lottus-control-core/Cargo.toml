@@ -1,0 +1,19 @@
+[package]
+name = "lottus-control-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Real NVML RTX 3060 & sysinfo Xeon telemetry, circular history, 2-monitor HDR display profiles, sched_ext controller, and local AI hub settings for Lottus Control."
+
+[lints]
+workspace = true
+
+[dependencies]
+lottus-core = { workspace = true }
+nvml-wrapper = { workspace = true }
+serde = { workspace = true }
+sysinfo = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }

@@ -1,0 +1,20 @@
+[package]
+name = "lottus-games"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "LottusGame Center — 165Hz Big Sur Purple unified game library with SteamGridDB covers, per-game Proton/DXVK/lsfg-vk/OptiScaler profiles, .exe import, and Online Safe Mode."
+
+[lints]
+workspace = true
+
+[dependencies]
+iced = { workspace = true }
+lottus-core = { workspace = true }
+lottus-games-core = { workspace = true }
+lottus-motion = { workspace = true }
+lottus-ui-kit = { workspace = true }
+rfd = { workspace = true }
+tokio = { workspace = true }

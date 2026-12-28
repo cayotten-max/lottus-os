@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 3840 2160" width="3840" height="2160">
+  <defs>
+    <linearGradient id="vaBgL" x1="50%" y1="0%" x2="50%" y2="100%">
+      <stop offset="0%" stop-color="#F7F5FF"/>
+      <stop offset="52%" stop-color="#EFE7FF"/>
+      <stop offset="100%" stop-color="#DFCEFF"/>
+    </linearGradient>
+    <linearGradient id="vaCurtain1L" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#6EE7B7" stop-opacity="0.28"/>
+      <stop offset="38%" stop-color="#C77DFF" stop-opacity="0.46"/>
+      <stop offset="76%" stop-color="#9D4EDD" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#EFE7FF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="vaCurtain2L" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#80EDFF" stop-opacity="0.34"/>
+      <stop offset="48%" stop-color="#B980F0" stop-opacity="0.40"/>
+      <stop offset="100%" stop-color="#F7F5FF" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="vaHillL" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#E8DAFF" stop-opacity="0.92"/>
+      <stop offset="100%" stop-color="#F8F4FF" stop-opacity="0.96"/>
+    </linearGradient>
+  </defs>
+  <rect width="3840" height="2160" fill="url(#vaBgL)"/>
+  <path d="M-120,420 C620,60 1240,860 2020,380 C2760,-80 3260,540 3980,220 L3980,1480 C3180,1240 2480,1640 1680,1280 C940,940 380,1360 -120,1240 Z" fill="url(#vaCurtain1L)"/>
+  <path d="M-120,760 C720,360 1540,1040 2460,520 C3060,180 3520,660 3980,460 L3980,1740 C3120,1520 2260,1860 1420,1480 C760,1180 280,1560 -120,1480 Z" fill="url(#vaCurtain2L)" opacity="0.86"/>
+  <path d="M-100,1760 C640,1420 1320,1720 2040,1540 C2760,1360 3320,1620 3960,1420 L3960,2240 L-100,2240 Z" fill="#D5BAFF" opacity="0.62"/>
+  <path d="M-100,1920 C760,1620 1560,1920 2360,1680 C3020,1480 3520,1780 3960,1660 L3960,2240 L-100,2240 Z" fill="url(#vaHillL)"/>
+</svg>

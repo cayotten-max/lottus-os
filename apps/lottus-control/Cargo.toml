@@ -1,0 +1,19 @@
+[package]
+name = "lottus-control"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Lottus Control — 165Hz Big Sur Purple system panel with live NVML RTX 3060 & Intel Xeon telemetry, 2-monitor HDR profiles, sched_ext, Local AI Hub, and dynamic appearance."
+
+[lints]
+workspace = true
+
+[dependencies]
+iced = { workspace = true }
+lottus-control-core = { workspace = true }
+lottus-core = { workspace = true }
+lottus-motion = { workspace = true }
+lottus-ui-kit = { workspace = true }
+tokio = { workspace = true }

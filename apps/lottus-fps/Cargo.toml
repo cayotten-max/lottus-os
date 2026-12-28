@@ -1,0 +1,19 @@
+[package]
+name = "lottus-fps"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "LottusFPS — Minimalist 165Hz performance overlay configurator and live GPU preview window for LottusOS."
+
+[lints]
+workspace = true
+
+[dependencies]
+iced = { workspace = true }
+lottus-core = { workspace = true }
+lottus-fps-core = { workspace = true }
+lottus-motion = { workspace = true }
+lottus-ui-kit = { workspace = true }
+tokio = { workspace = true }

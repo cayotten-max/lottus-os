@@ -1,0 +1,18 @@
+[package]
+name = "lottus-files-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Asynchronous filesystem, volumes, natural sorting, Miller columns, cancellable search, safe file ops, and QuickLook loader for Lottus Files."
+
+[lints]
+workspace = true
+
+[dependencies]
+lottus-view-core = { workspace = true }
+serde = { workspace = true }
+thiserror = { workspace = true }
+tokio = { workspace = true }
+trash = { workspace = true }
