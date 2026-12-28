@@ -172,16 +172,24 @@ jobs:
           cp "${GDIR}/99-lottus-gpu-unlock-disabled.conf" "${TMP_ROOT}/etc/modprobe.d/"
           echo "quiet splash nvidia_drm.modeset=1" > "${TMP_ROOT}/proc/cmdline"
 
-          bash "${GDIR}/lottus-gpu-unlock-ctl" status --root "${TMP_ROOT}" | grep -Fxq "state=disabled"
-          bash "${GDIR}/lottus-gpu-unlock-ctl" enable --dry-run --root "${TMP_ROOT}" | grep -Fq "result=dry_run_enable_ready"
-          bash "${GDIR}/lottus-gpu-unlock-ctl" status --root "${TMP_ROOT}" | grep -Fxq "state=disabled"
-          bash "${GDIR}/lottus-gpu-unlock-ctl" enable --root "${TMP_ROOT}" | grep -Fxq "result=enabled"
-          bash "${GDIR}/lottus-gpu-unlock-ctl" status --root "${TMP_ROOT}" | grep -Fxq "state=enabled"
-          bash "${GDIR}/lottus-gpu-unlock-ctl" rollback --root "${TMP_ROOT}" | grep -Fxq "result=rolled_back_disabled"
-          bash "${GDIR}/lottus-gpu-unlock-ctl" status --root "${TMP_ROOT}" | grep -Fxq "state=disabled"
+          OUT="$(bash "${GDIR}/lottus-gpu-unlock-ctl" status --root "${TMP_ROOT}")"
+          grep -Fxq "state=disabled" <<< "${OUT}"
+          OUT="$(bash "${GDIR}/lottus-gpu-unlock-ctl" enable --dry-run --root "${TMP_ROOT}")"
+          grep -Fq "result=dry_run_enable_ready" <<< "${OUT}"
+          OUT="$(bash "${GDIR}/lottus-gpu-unlock-ctl" status --root "${TMP_ROOT}")"
+          grep -Fxq "state=disabled" <<< "${OUT}"
+          OUT="$(bash "${GDIR}/lottus-gpu-unlock-ctl" enable --root "${TMP_ROOT}")"
+          grep -Fxq "result=enabled" <<< "${OUT}"
+          OUT="$(bash "${GDIR}/lottus-gpu-unlock-ctl" status --root "${TMP_ROOT}")"
+          grep -Fxq "state=enabled" <<< "${OUT}"
+          OUT="$(bash "${GDIR}/lottus-gpu-unlock-ctl" rollback --root "${TMP_ROOT}")"
+          grep -Fxq "result=rolled_back_disabled" <<< "${OUT}"
+          OUT="$(bash "${GDIR}/lottus-gpu-unlock-ctl" status --root "${TMP_ROOT}")"
+          grep -Fxq "state=disabled" <<< "${OUT}"
 
           echo "quiet splash lottus.gpu_unlock=0" > "${TMP_ROOT}/proc/cmdline"
-          bash "${GDIR}/lottus-gpu-unlock-ctl" status --root "${TMP_ROOT}" | grep -Fxq "state=blocked_by_safe_mode"
+          OUT="$(bash "${GDIR}/lottus-gpu-unlock-ctl" status --root "${TMP_ROOT}")"
+          grep -Fxq "state=blocked_by_safe_mode" <<< "${OUT}"
           if bash "${GDIR}/lottus-gpu-unlock-ctl" enable --root "${TMP_ROOT}" >/dev/null 2>&1; then
             echo "ERROR: lottus-gpu-unlock-ctl allowed enable while lottus.gpu_unlock=0 was active!" >&2
             exit 1
