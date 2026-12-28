@@ -45,20 +45,22 @@ jobs:
             /opt/ghc \
             /usr/local/.ghcup \
             /opt/hostedtoolcache/CodeQL \
-            /usr/local/share/boost
+            /usr/local/share/boost \
+            /usr/share/swift \
+            /usr/share/miniconda
           echo "=== Disk space AFTER cleanup ==="
           df -h /
 
-      - name: Cache Cargo registry and release target for full-iso
+      - name: Cache Cargo registry for full-iso
         if: ${{ env.EFFECTIVE_MODE == 'full-iso' }}
         uses: actions/cache@v4
         with:
           path: |
-            ${{ runner.temp }}/lottus-iso-cargo
-            target/
-          key: arch-iso-cargo-${{ hashFiles('**/Cargo.lock') }}
+            ${{ runner.temp }}/lottus-iso-cargo/registry
+            ${{ runner.temp }}/lottus-iso-cargo/git
+          key: arch-iso-cargo-reg-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: |
-            arch-iso-cargo-
+            arch-iso-cargo-reg-
 
       - name: Prepare host output directories
         shell: bash
@@ -79,9 +81,10 @@ jobs:
             bash -euo pipefail -c '
               pacman -Syu --noconfirm --needed archiso grep coreutils findutils
 
-              echo "=== [1/6] Syntax check on profiledef.sh and stage-lottus-payload.sh ==="
+              echo "=== [1/6] Syntax check on profiledef.sh, stage-lottus-payload.sh & first-boot helper ==="
               bash -n /work/iso/profile/profiledef.sh
               bash -n /work/iso/scripts/stage-lottus-payload.sh
+              bash -n /work/iso/scripts/lottus-first-boot-check
 
               echo "=== [2/6] Rule 4 audit (zero gpu-unlock references in iso/ and packaging/boot/) ==="
               if grep -RniE "gpu[-_ ]?unlock" /work/iso /work/packaging/boot; then
@@ -129,6 +132,7 @@ jobs:
                 /tmp/lottus-iso-stage/airootfs/etc/default/grub \
                 /tmp/lottus-iso-stage/airootfs/etc/greetd/config.toml \
                 /tmp/lottus-iso-stage/airootfs/usr/bin/lottus-session \
+                /tmp/lottus-iso-stage/airootfs/usr/local/bin/lottus-first-boot-check \
                 /tmp/lottus-iso-stage/airootfs/usr/share/wayland-sessions/lottus.desktop \
                 /tmp/lottus-iso-stage/airootfs/usr/share/vulkan/implicit_layer.d/lottus_fps_layer.json \
                 /tmp/lottus-iso-stage/airootfs/usr/lib/udev/rules.d/99-lottus-ntsync.rules \
@@ -174,33 +178,43 @@ jobs:
             -v "${RUNNER_TEMP}/lottus-iso-cargo:/root/.cargo" \
             archlinux:base-devel \
             bash -euo pipefail -c '
+              echo "=== Installing ArchISO + Rust build dependencies ==="
               pacman -Syu --noconfirm --needed \
                 archiso grub syslinux rustup git pkgconf base-devel alsa-lib libxkbcommon wayland \
                 libx11 libxcursor libxrandr libxi vulkan-headers vulkan-icd-loader \
                 dbus fontconfig freetype2 gtk3
+              pacman -Scc --noconfirm
 
               rustup set profile minimal
               rustup toolchain install stable
               rustup default stable
 
+              echo "=== Compiling all 10 official LottusOS Rust release binaries ==="
               cd /work
               cargo build --release \
                 -p lottusd -p lottus-cli -p lottus-view -p lottus-music -p lottus-files \
                 -p lottus-control -p lottus-store -p lottus-games -p lottus-fps -p lottus-shell
 
-              STAGE_DIR="/tmp/lottus-iso-stage"
-              WORK_DIR="/tmp/lottus-iso-work"
+              STAGE_DIR="/work/iso-stage"
+              WORK_DIR="/work/iso-work"
               rm -rf "${STAGE_DIR}" "${WORK_DIR}"
               bash /work/iso/scripts/stage-lottus-payload.sh \
                 --profile-dir "${STAGE_DIR}" \
                 --bin-dir /work/target/release
 
+              echo "=== Freeing Cargo target/ (~8 GB) before mkarchiso ==="
+              rm -rf /work/target
+              df -h / /work
+
+              echo "=== Building bootable LottusOS ISO with mkarchiso -v ==="
               mkarchiso -v -w "${WORK_DIR}" -o /work/dist/iso "${STAGE_DIR}"
+              rm -rf "${WORK_DIR}" "${STAGE_DIR}"
               (
                 cd /work/dist/iso
                 find . -maxdepth 1 -type f -name "*.iso" | sed "s|^\./||" | LC_ALL=C sort | xargs sha256sum > SHA256SUMS
               )
               ls -lh /work/dist/iso/
+              cat /work/dist/iso/SHA256SUMS
             '
 
       - name: Upload ArchISO validation report or bootable ISO artifact

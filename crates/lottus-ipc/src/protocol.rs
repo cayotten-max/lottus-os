@@ -1,6 +1,6 @@
 //! Versioned NDJSON request/response protocol and typed snapshots shared by `lottusd` and `lottus`.
 
-use lottus_core::{DisplayInfo, GpuTelemetry, KernelInfo, SchedulerStatus};
+use lottus_core::{DisplayInfo, DoctorReport, GpuTelemetry, KernelInfo, SchedulerStatus};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
@@ -188,6 +188,8 @@ pub enum IpcRequest {
     KernelInfo,
     /// Queries `lottus-shell` Wayland session, compositor, 2-monitor layout, and 4K HDR/165Hz status.
     ShellStatus,
+    /// Runs the 6-pillar first-boot hardware & session diagnostic (`lottus doctor`).
+    Doctor,
 }
 
 /// Structured remote error returned inside [`IpcResponse::Error`].
@@ -584,6 +586,8 @@ pub enum IpcResponse {
     Kernel(KernelSnapshot),
     /// Reply to [`IpcRequest::ShellStatus`].
     ShellStatus(ShellStatusSnapshot),
+    /// Reply to [`IpcRequest::Doctor`].
+    Doctor(DoctorReport),
     /// Structured domain/protocol error returned by `lottusd`.
     Error(IpcErrorPayload),
 }

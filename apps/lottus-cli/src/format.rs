@@ -2,7 +2,7 @@
 
 use std::fmt::Write as _;
 
-use lottus_core::HdrStatus;
+use lottus_core::{DoctorReport, HdrStatus};
 use lottus_ipc::{
     DaemonStatus, DisplaySnapshot, FpsOverlaySnapshot, GameLaunchPlanSnapshot,
     GameLaunchResultSnapshot, GameStackSnapshot, GameSummary, GpuSnapshot, IpcError, IpcResponse,
@@ -62,6 +62,7 @@ pub fn format_response(response: &IpcResponse, as_json: bool) -> (String, bool) 
         IpcResponse::FpsOverlay(fps) => format_fps_overlay(fps),
         IpcResponse::Kernel(kernel) => format_kernel(kernel),
         IpcResponse::ShellStatus(shell) => format_shell_status(shell),
+        IpcResponse::Doctor(report) => format_doctor(report),
         IpcResponse::Error(err) => format!("Erro [{}]: {}", err.code, err.message),
     };
 
@@ -519,5 +520,35 @@ fn format_shell_status(s: &ShellStatusSnapshot) -> String {
         );
     }
     let _ = write!(out, "  Nota:         {}", s.note);
+    out
+}
+
+fn format_doctor(r: &DoctorReport) -> String {
+    let mut out = String::new();
+    let mode = if r.is_live_iso { "Live ISO" } else { "Sistema" };
+    let _ = writeln!(
+        out,
+        "{} ({}) — lottus doctor [{mode} • {} • Geral: {}]",
+        r.os_name,
+        r.codename,
+        r.platform_os,
+        r.overall_status.tag()
+    );
+    let _ = writeln!(
+        out,
+        "  Resumo: {} OK • {} AVISO • {} FALHA",
+        r.pass_count, r.warn_count, r.fail_count
+    );
+    for chk in &r.checks {
+        let _ = writeln!(
+            out,
+            "  [{}] {} — {}",
+            chk.severity.tag(),
+            chk.pillar,
+            chk.summary
+        );
+        let _ = writeln!(out, "        {}", chk.detail);
+    }
+    let _ = write!(out, "  Regra 4 (gpu-unlock): {}", r.gpu_unlock_notice);
     out
 }

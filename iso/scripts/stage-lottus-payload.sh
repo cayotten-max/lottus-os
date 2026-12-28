@@ -57,6 +57,7 @@ cp -a "${REPO_ROOT}/iso/profile/." "${PROFILE_DIR}/"
 AIROOTFS="${PROFILE_DIR}/airootfs"
 mkdir -p \
   "${AIROOTFS}/usr/bin" \
+  "${AIROOTFS}/usr/local/bin" \
   "${AIROOTFS}/usr/lib/systemd/system" \
   "${AIROOTFS}/usr/lib/systemd/user" \
   "${AIROOTFS}/usr/lib/udev/rules.d" \
@@ -118,9 +119,11 @@ install -Dm644 "${REPO_ROOT}/packaging/boot/greeter/greetd-live.toml" \
 install -Dm644 "${REPO_ROOT}/packaging/boot/greeter/sddm-lottus.conf" \
   "${AIROOTFS}/etc/sddm.conf.d/lottus.conf"
 
-# 6. Authorial 4K SVG Wallpapers
+# 6. Authorial 4K SVG Wallpapers & Live First-Boot Helper
 cp -a "${REPO_ROOT}/assets/wallpapers/." \
   "${AIROOTFS}/usr/share/lottus/wallpapers/"
+install -Dm755 "${REPO_ROOT}/iso/scripts/lottus-first-boot-check" \
+  "${AIROOTFS}/usr/local/bin/lottus-first-boot-check"
 
 # 7. Optional Prebuilt Rust Release Binaries (10 official LottusOS binaries)
 if [[ -n "${BIN_DIR}" ]]; then

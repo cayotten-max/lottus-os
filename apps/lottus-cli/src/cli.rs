@@ -1,5 +1,7 @@
 //! Command-line argument definitions (`clap` derive) for the unified `lottus` binary.
 
+use std::path::PathBuf;
+
 use clap::{Parser, Subcommand, ValueEnum};
 use lottus_ipc::{DisplayProfileArg, IpcRequest, SchedulerChoiceArg};
 
@@ -65,6 +67,12 @@ pub enum Command {
         /// Ação do desktop shell.
         #[command(subcommand)]
         action: ShellCommand,
+    },
+    /// Diagnóstico completo de hardware e sessão do Primeiro Boot Real (`lottus doctor`).
+    Doctor {
+        /// Salva o relatório gerado em disco (texto ou JSON se combinado com `--json`).
+        #[arg(long, value_name = "CAMINHO")]
+        save_report: Option<PathBuf>,
     },
     /// Controle e diagnóstico de conectividade do daemon `lottusd`.
     Daemon {
@@ -243,6 +251,7 @@ impl Command {
             Self::Shell { action } => match action {
                 ShellCommand::Status => IpcRequest::ShellStatus,
             },
+            Self::Doctor { .. } => IpcRequest::Doctor,
             Self::Daemon { action } => match action {
                 DaemonCommand::Ping => IpcRequest::Ping,
                 DaemonCommand::Stop => IpcRequest::DaemonStop,

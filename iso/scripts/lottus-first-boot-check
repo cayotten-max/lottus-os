@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# LottusOS (Obsidian Lotus) — Live USB First-Boot Hardware Diagnostic Helper
+# Installed to /usr/local/bin/lottus-first-boot-check by stage-lottus-payload.sh.
+
+set -euo pipefail
+
+REPORT_PATH="${1:-/home/lottus/lottus-first-boot-report.txt}"
+mkdir -p "$(dirname "${REPORT_PATH}")"
+
+PURPLE='\033[1;35m'
+CYAN='\033[0;36m'
+GREEN='\033[0;32m'
+RESET='\033[0m'
+
+printf "%b============================================================%b\n" "${PURPLE}" "${RESET}"
+printf "%b  LottusOS (Obsidian Lotus) — Primeiro Boot Real Check%b\n" "${PURPLE}" "${RESET}"
+printf "%b============================================================%b\n\n" "${PURPLE}" "${RESET}"
+
+if command -v lottus >/dev/null 2>&1; then
+  lottus doctor --save-report "${REPORT_PATH}"
+  printf "\n%b[OK]%b Relatorio salvo em: %b%s%b\n" "${GREEN}" "${RESET}" "${CYAN}" "${REPORT_PATH}" "${RESET}"
+  printf "Copie este arquivo para o pendrive/Windows se precisar auditar o hardware.\n"
+else
+  printf "AVISO: binario 'lottus' nao encontrado no PATH.\n" >&2
+  {
+    echo "LottusOS Fallback First-Boot Report"
+    uname -a || true
+    echo "WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-unset}"
+    ls -la /dev/ntsync /sys/class/drm 2>&1 || true
+  } | tee "${REPORT_PATH}"
+fi

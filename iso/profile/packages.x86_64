@@ -22,6 +22,9 @@ nano
 
 # --- NVIDIA Wayland + 4K HDR Driver Stack (DKMS Ready) ---
 dkms
+gcc
+make
+patch
 nvidia-open-dkms
 nvidia-utils
 lib32-nvidia-utils

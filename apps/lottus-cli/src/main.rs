@@ -5,12 +5,15 @@
 mod cli;
 mod format;
 
+use std::fmt::Write as _;
+use std::path::Path;
 use std::process::ExitCode;
 
 use clap::Parser;
-use lottus_ipc::{IpcClient, resolve_endpoint};
+use lottus_core::{DoctorSeverity, probe_host_doctor_base};
+use lottus_ipc::{IpcClient, IpcResponse, resolve_endpoint};
 
-use crate::cli::LottusCli;
+use crate::cli::{Command, LottusCli};
 use crate::format::{format_ipc_error, format_response};
 
 #[tokio::main]
@@ -29,16 +32,65 @@ async fn main() -> ExitCode {
 
 async fn execute_cli(parsed: LottusCli) -> (String, bool) {
     let endpoint = resolve_endpoint(parsed.endpoint.as_deref());
-    let client = IpcClient::new(endpoint);
+    let save_report_path = match &parsed.command {
+        Command::Doctor { save_report } => save_report.clone(),
+        _ => None,
+    };
+    let is_doctor = matches!(parsed.command, Command::Doctor { .. });
+    let client = IpcClient::new(endpoint.clone());
     let request = parsed.command.into_ipc_request();
 
-    match client.send(request).await {
+    let (mut output, ok) = match client.send(request).await {
         Ok(resp) => {
             let (rendered, is_err) = format_response(&resp, parsed.json);
             (rendered, !is_err)
         }
+        Err(err) if is_doctor => {
+            // Even if lottusd is offline during an emergency Live Boot check,
+            // run local probes cleanly so `--save-report` still writes diagnostics!
+            let mut report = probe_host_doctor_base();
+            if let Some(daemon_chk) = report.check_mut("daemon_ipc") {
+                daemon_chk.severity = DoctorSeverity::Fail;
+                daemon_chk.summary = format!("lottusd offline em {endpoint}");
+                daemon_chk.detail = format!(
+                    "Detalhe: {err} • Inicie com `systemctl start lottusd` (Linux) ou `cargo run -p lottusd` (Windows)."
+                );
+            }
+            report.recompute_totals();
+            let resp = IpcResponse::Doctor(report);
+            let (rendered, _) = format_response(&resp, parsed.json);
+            (rendered, true)
+        }
         Err(err) => (format_ipc_error(&err, parsed.json), false),
+    };
+
+    if let Some(path) = save_report_path.as_deref()
+        && let Err(write_err) = save_report_file(path, &output)
+    {
+        if !parsed.json {
+            let _ = write!(
+                output,
+                "\n[Aviso] Falha ao salvar relatorio em {}: {write_err}",
+                path.display()
+            );
+        }
+        return (output, false);
     }
+
+    (output, ok)
+}
+
+fn save_report_file(path: &Path, content: &str) -> std::io::Result<()> {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)?;
+    }
+    let mut normalized = content.replace("\r\n", "\n");
+    if !normalized.ends_with('\n') {
+        normalized.push('\n');
+    }
+    std::fs::write(path, normalized)
 }
 
 #[cfg(test)]
@@ -177,6 +229,11 @@ mod tests {
             (
                 &["lottus", "--json", "shell", "status"],
                 IpcRequest::ShellStatus,
+            ),
+            (&["lottus", "doctor"], IpcRequest::Doctor),
+            (
+                &["lottus", "--json", "doctor", "--save-report", "report.json"],
+                IpcRequest::Doctor,
             ),
         ];
         for (argv, expected) in cases {
@@ -398,6 +455,44 @@ mod tests {
         let parsed: serde_json::Value =
             serde_json::from_str(&json_out).expect("shell status --json must be valid JSON");
         assert_eq!(parsed["kind"], "shell_status");
+    }
+
+    #[tokio::test]
+    async fn doctor_runs_offline_and_saves_clean_report_to_disk() {
+        let dead_endpoint = unique_test_endpoint("cli-doctor-offline");
+        let report_path =
+            std::env::temp_dir().join(format!("lottus-doctor-test-{}.txt", std::process::id()));
+        let report_str = report_path.to_string_lossy().into_owned();
+
+        let cli = LottusCli::try_parse_from([
+            "lottus",
+            "--endpoint",
+            &dead_endpoint,
+            "doctor",
+            "--save-report",
+            &report_str,
+        ])
+        .expect("parse lottus doctor --save-report");
+        let (out, ok) = execute_cli(cli).await;
+        assert!(ok);
+        assert!(out.contains("lottus doctor"));
+        assert!(out.contains("Fase 7"));
+
+        let saved = std::fs::read_to_string(&report_path).expect("saved doctor report must exist");
+        assert!(saved.contains("1. Kernel, NTSYNC"));
+        assert!(!saved.contains('\r'));
+
+        let cli_json =
+            LottusCli::try_parse_from(["lottus", "--json", "--endpoint", &dead_endpoint, "doctor"])
+                .expect("parse lottus --json doctor");
+        let (json_out, ok_json) = execute_cli(cli_json).await;
+        assert!(ok_json);
+        let parsed: serde_json::Value =
+            serde_json::from_str(&json_out).expect("doctor --json must be valid JSON");
+        assert_eq!(parsed["kind"], "doctor");
+        assert_eq!(parsed["data"]["checks"].as_array().map(Vec::len), Some(6));
+
+        let _ = std::fs::remove_file(&report_path);
     }
 
     #[tokio::test]

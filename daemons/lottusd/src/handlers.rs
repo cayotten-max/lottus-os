@@ -3,7 +3,9 @@
 use std::sync::Arc;
 
 use lottus_control_core::{DisplayPreset, GpuTelemetrySource, SchedulerEngine, profile_label};
-use lottus_core::{OS_CODENAME, OS_NAME, probe_host_kernel_info};
+use lottus_core::{
+    DoctorSeverity, OS_CODENAME, OS_NAME, probe_host_doctor_base, probe_host_kernel_info,
+};
 use lottus_fps_core::build_overlay_env_plan;
 use lottus_games_core::{
     GameEntry, LaunchMode, build_launch_plan_with_stack, default_game_launcher, launch_game_async,
@@ -52,6 +54,7 @@ pub(crate) async fn dispatch(state: Arc<DaemonState>, request: IpcRequest) -> Ip
         IpcRequest::FpsOverlayStatus => handle_fps_overlay_status(&state),
         IpcRequest::KernelInfo => handle_kernel_info().await,
         IpcRequest::ShellStatus => handle_shell_status(&state).await,
+        IpcRequest::Doctor => handle_doctor(&state).await,
     }
 }
 
@@ -495,6 +498,46 @@ async fn handle_shell_status(state: &DaemonState) -> IpcResponse {
         wayland_env: plan.env,
         note: status.note,
     })
+}
+
+async fn handle_doctor(state: &DaemonState) -> IpcResponse {
+    let mut report = match tokio::task::spawn_blocking(probe_host_doctor_base).await {
+        Ok(r) => r,
+        Err(err) => return err_response("doctor_error", err.to_string()),
+    };
+
+    if let Ok(sample) = state.telemetry.sample_async().await
+        && let Some(video) = report.check_mut("video_wayland")
+    {
+        video.detail = format!(
+            "GPU: {} [{}] ({}°C, VRAM {}/{} MiB) • {}",
+            sample.gpu.name,
+            sample.gpu_source.badge_label(),
+            sample.gpu.temperature_celsius,
+            sample.gpu.vram_used_mib,
+            sample.gpu.vram_total_mib,
+            video.detail
+        );
+    }
+
+    if let Some(daemon_chk) = report.check_mut("daemon_ipc") {
+        daemon_chk.severity = DoctorSeverity::Pass;
+        daemon_chk.summary = format!(
+            "lottusd ativo (PID {}, uptime {}s) em {}",
+            std::process::id(),
+            state.uptime_secs(),
+            state.endpoint
+        );
+    }
+
+    if let Ok(stack) = tokio::task::spawn_blocking(probe_gaming_stack).await
+        && let Some(gaming_chk) = report.check_mut("gaming_stack")
+    {
+        gaming_chk.detail = stack.summary_line();
+    }
+
+    report.recompute_totals();
+    IpcResponse::Doctor(report)
 }
 
 fn map_package_summary(app: &UnifiedApp) -> Option<PackageSummary> {

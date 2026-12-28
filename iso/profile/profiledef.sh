@@ -20,4 +20,5 @@ file_permissions=(
   ["/etc/sudoers.d/lottus"]="0:0:440"
   ["/root"]="0:0:750"
   ["/usr/bin/lottus-session"]="0:0:755"
+  ["/usr/local/bin/lottus-first-boot-check"]="0:0:755"
 )

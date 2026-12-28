@@ -5,7 +5,7 @@
 //! tests verify the exact Linux parsing logic on both Windows Dev and Arch Linux CI.
 
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -552,6 +552,415 @@ fn detect_preempt_mode(version_string: &str, cmdline: &str) -> KernelPreemptMode
     }
 }
 
+/// Severity level for an individual `lottus doctor` first-boot hardware diagnostic check.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DoctorSeverity {
+    /// Check passed completely on real hardware or live runtime.
+    Pass,
+    /// Running under Windows development mode (native Linux check activates on live boot).
+    DevMode,
+    /// Non-fatal warning or optional fallback active (e.g., headless CI or missing optional tool).
+    Warn,
+    /// Critical subsystem unavailable or misconfigured.
+    Fail,
+}
+
+impl DoctorSeverity {
+    /// Concise badge tag shown in human-readable `lottus doctor` reports.
+    pub const fn tag(self) -> &'static str {
+        match self {
+            Self::Pass => "OK",
+            Self::DevMode => "DEV",
+            Self::Warn => "AVISO",
+            Self::Fail => "FALHA",
+        }
+    }
+}
+
+/// Single diagnostic check inside a [`DoctorReport`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DoctorCheck {
+    /// Stable machine key (`kernel`, `video_wayland`, `displays`, `audio`, `daemon_ipc`, `gaming_stack`).
+    pub id: String,
+    /// Human-readable pillar title.
+    pub pillar: String,
+    /// Resulting severity.
+    pub severity: DoctorSeverity,
+    /// Short one-line result summary.
+    pub summary: String,
+    /// Extended diagnostic detail or remediation hint.
+    pub detail: String,
+}
+
+/// Complete deterministic hardware & Live Boot diagnostic report produced by `lottus doctor`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DoctorReport {
+    /// Official OS name (`LottusOS`).
+    pub os_name: String,
+    /// Release codename (`Obsidian Lotus`).
+    pub codename: String,
+    /// Host operating system (`"linux"` or `"windows"`).
+    pub platform_os: String,
+    /// `true` when booted inside the `ArchISO` live environment (`/run/archiso` or `lottus-live`).
+    pub is_live_iso: bool,
+    /// Aggregate severity across all checks.
+    pub overall_status: DoctorSeverity,
+    /// Count of checks in [`DoctorSeverity::Pass`].
+    pub pass_count: usize,
+    /// Count of checks in [`DoctorSeverity::Warn`].
+    pub warn_count: usize,
+    /// Count of checks in [`DoctorSeverity::Fail`].
+    pub fail_count: usize,
+    /// Ordered list of the 6 first-boot diagnostic pillars.
+    pub checks: Vec<DoctorCheck>,
+    /// Explicit Rule 4 reminder stating `gpu-unlock` stays deferred to Phase 7.
+    pub gpu_unlock_notice: String,
+}
+
+impl DoctorReport {
+    /// Recomputes `pass_count`, `warn_count`, `fail_count`, and `overall_status` from `checks`.
+    pub fn recompute_totals(&mut self) {
+        self.pass_count = self
+            .checks
+            .iter()
+            .filter(|c| c.severity == DoctorSeverity::Pass)
+            .count();
+        self.warn_count = self
+            .checks
+            .iter()
+            .filter(|c| c.severity == DoctorSeverity::Warn)
+            .count();
+        self.fail_count = self
+            .checks
+            .iter()
+            .filter(|c| c.severity == DoctorSeverity::Fail)
+            .count();
+
+        self.overall_status = if self.fail_count > 0 {
+            DoctorSeverity::Fail
+        } else if self.warn_count > 0 {
+            DoctorSeverity::Warn
+        } else if self
+            .checks
+            .iter()
+            .any(|c| c.severity == DoctorSeverity::DevMode)
+        {
+            DoctorSeverity::DevMode
+        } else {
+            DoctorSeverity::Pass
+        };
+    }
+
+    /// Looks up a mutable diagnostic check by stable `id`.
+    pub fn check_mut(&mut self, id: &str) -> Option<&mut DoctorCheck> {
+        self.checks.iter_mut().find(|c| c.id == id)
+    }
+}
+
+/// Probes all 6 first-boot Linux hardware & session pillars against an injectable filesystem `root`.
+///
+/// Works deterministically on both Windows Dev and headless Arch Linux CI without ever panicking.
+pub fn probe_first_boot_pillars_from_root(
+    root: &Path,
+    wayland_display: Option<&str>,
+    xdg_runtime_dir: Option<&Path>,
+    path_dirs: &[PathBuf],
+) -> DoctorReport {
+    let kernel = probe_kernel_info_from_root(root);
+    let is_live_iso = root.join("run/archiso").exists()
+        || fs::read_to_string(root.join("etc/hostname"))
+            .is_ok_and(|h| h.trim().eq_ignore_ascii_case("lottus-live"));
+
+    let wayland_disp = wayland_display
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(ToOwned::to_owned);
+    let wayland_sock = wayland_disp
+        .as_deref()
+        .is_some_and(|d| xdg_runtime_dir.is_some_and(|rt| rt.join(d).exists()));
+
+    let displays = read_drm_displays(&root.join("sys"), wayland_disp.as_deref());
+    let early_kms_param = fs::read_to_string(root.join("sys/module/nvidia_drm/parameters/modeset"))
+        .is_ok_and(|v| matches!(v.trim(), "Y" | "y" | "1"))
+        || kernel.cmdline.contains("nvidia_drm.modeset=1")
+        || root.join("etc/modprobe.d/nvidia-lottus.conf").is_file();
+
+    let pipewire_ok = xdg_runtime_dir.is_some_and(|rt| rt.join("pipewire-0").exists())
+        || root.join("run/user/1000/pipewire-0").exists();
+
+    let ipc_sock_ok = root.join("run/lottus/lottusd.sock").exists()
+        || xdg_runtime_dir.is_some_and(|rt| rt.join("lottus/lottusd.sock").exists());
+
+    let umu_ok = path_dirs.iter().any(|d| d.join("umu-run").is_file());
+    let vulkan_icds = count_vulkan_icds(&root.join("usr/share/vulkan/icd.d"));
+
+    let checks = vec![
+        build_kernel_doctor_check(&kernel),
+        build_video_doctor_check(wayland_disp.as_deref(), wayland_sock, early_kms_param, displays.len()),
+        build_displays_doctor_check(&displays),
+        DoctorCheck {
+            id: "audio".to_owned(),
+            pillar: "4. Audio (PipeWire)".to_owned(),
+            severity: if pipewire_ok {
+                DoctorSeverity::Pass
+            } else {
+                DoctorSeverity::Warn
+            },
+            summary: if pipewire_ok {
+                "Socket PipeWire ativo (pipewire-0)".to_owned()
+            } else {
+                "Socket PipeWire ausente (ambiente headless ou sessao ainda nao iniciada)".to_owned()
+            },
+            detail: "Stack esperado: pipewire + wireplumber + pipewire-pulse (bit-perfect ready)."
+                .to_owned(),
+        },
+        DoctorCheck {
+            id: "daemon_ipc".to_owned(),
+            pillar: "5. Daemon lottusd & IPC".to_owned(),
+            severity: if ipc_sock_ok {
+                DoctorSeverity::Pass
+            } else {
+                DoctorSeverity::Warn
+            },
+            summary: if ipc_sock_ok {
+                "Socket IPC do lottusd presente".to_owned()
+            } else {
+                "Socket IPC do lottusd nao encontrado".to_owned()
+            },
+            detail: "Inicie com `systemctl start lottusd` (Linux) ou `cargo run -p lottusd` (Windows Dev)."
+                .to_owned(),
+        },
+        DoctorCheck {
+            id: "gaming_stack".to_owned(),
+            pillar: "6. Pacotes & Gaming Stack (umu-run / Vulkan ICD)".to_owned(),
+            severity: if vulkan_icds > 0 && umu_ok {
+                DoctorSeverity::Pass
+            } else {
+                DoctorSeverity::Warn
+            },
+            summary: format!(
+                "Vulkan ICDs: {vulkan_icds} • umu-run: {}",
+                if umu_ok { "Pronto" } else { "Ausente" }
+            ),
+            detail: "Verifica /usr/share/vulkan/icd.d/*.json (nvidia_icd.json) e umu-run no PATH."
+                .to_owned(),
+        },
+    ];
+
+    let mut report = DoctorReport {
+        os_name: crate::OS_NAME.to_owned(),
+        codename: crate::OS_CODENAME.to_owned(),
+        platform_os: "linux".to_owned(),
+        is_live_iso,
+        overall_status: DoctorSeverity::Pass,
+        pass_count: 0,
+        warn_count: 0,
+        fail_count: 0,
+        checks,
+        gpu_unlock_notice: GPU_UNLOCK_PHASE7_NOTICE.to_owned(),
+    };
+    report.recompute_totals();
+    report
+}
+
+/// Probes host hardware pillars cleanly for `lottus doctor` on both Linux and Windows Dev.
+pub fn probe_host_doctor_base() -> DoctorReport {
+    #[cfg(target_os = "linux")]
+    {
+        let wayland_display = std::env::var("WAYLAND_DISPLAY").ok();
+        let xdg_runtime_dir = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
+        let path_dirs: Vec<PathBuf> = std::env::var_os("PATH")
+            .map(|raw| std::env::split_paths(&raw).collect())
+            .unwrap_or_default();
+        probe_first_boot_pillars_from_root(
+            Path::new("/"),
+            wayland_display.as_deref(),
+            xdg_runtime_dir.as_deref(),
+            &path_dirs,
+        )
+    }
+
+    #[cfg(target_os = "windows")]
+    {
+        let checks = vec![
+            DoctorCheck {
+                id: "kernel".to_owned(),
+                pillar: "1. Kernel, NTSYNC & Escalonador".to_owned(),
+                severity: DoctorSeverity::DevMode,
+                summary: "Windows Dev Host (alvo: linux-lottus 6.14.11 + NTSYNC + sched_ext)"
+                    .to_owned(),
+                detail: "Sondas /proc, /sys/kernel/sched_ext e /dev/ntsync ativam automaticamente no Linux Live."
+                    .to_owned(),
+            },
+            DoctorCheck {
+                id: "video_wayland".to_owned(),
+                pillar: "2. Video NVIDIA & Wayland Early KMS".to_owned(),
+                severity: DoctorSeverity::DevMode,
+                summary: "Modo Windows Dev (Wayland + nvidia_drm.modeset=1 ativos no Live USB)"
+                    .to_owned(),
+                detail: "Telemetria NVML da RTX 3060 enriquecida via lottusd quando conectado."
+                    .to_owned(),
+            },
+            DoctorCheck {
+                id: "displays".to_owned(),
+                pillar: "3. Monitores (4K HDR / 2 Monitores)".to_owned(),
+                severity: DoctorSeverity::DevMode,
+                summary: "Perfil 2 Monitores 4K HDR 165Hz (Simulado Windows Dev)".to_owned(),
+                detail: "No boot real Linux, le /sys/class/drm/card*-* e compositor Wayland."
+                    .to_owned(),
+            },
+            DoctorCheck {
+                id: "audio".to_owned(),
+                pillar: "4. Audio (PipeWire)".to_owned(),
+                severity: DoctorSeverity::DevMode,
+                summary: "Windows WASAPI Dev (PipeWire bit-perfect ativo no Linux Live)".to_owned(),
+                detail: "Socket $XDG_RUNTIME_DIR/pipewire-0 verificado automaticamente no Linux."
+                    .to_owned(),
+            },
+            DoctorCheck {
+                id: "daemon_ipc".to_owned(),
+                pillar: "5. Daemon lottusd & IPC".to_owned(),
+                severity: DoctorSeverity::Warn,
+                summary: "Aguardando confirmacao IPC do daemon lottusd".to_owned(),
+                detail: "Inicie com `cargo run -p lottusd` no Windows Dev.".to_owned(),
+            },
+            DoctorCheck {
+                id: "gaming_stack".to_owned(),
+                pillar: "6. Pacotes & Gaming Stack (umu-run / Vulkan ICD)".to_owned(),
+                severity: DoctorSeverity::DevMode,
+                summary: "Windows Dev (umu-run, Proton-CachyOS e Vulkan ICD ativos no Linux)"
+                    .to_owned(),
+                detail: "Use `lottus game stack` para detalhes completos por componente.".to_owned(),
+            },
+        ];
+
+        let mut report = DoctorReport {
+            os_name: crate::OS_NAME.to_owned(),
+            codename: crate::OS_CODENAME.to_owned(),
+            platform_os: "windows".to_owned(),
+            is_live_iso: false,
+            overall_status: DoctorSeverity::DevMode,
+            pass_count: 0,
+            warn_count: 0,
+            fail_count: 0,
+            checks,
+            gpu_unlock_notice: GPU_UNLOCK_PHASE7_NOTICE.to_owned(),
+        };
+        report.recompute_totals();
+        report
+    }
+}
+
+fn build_kernel_doctor_check(kernel: &KernelInfo) -> DoctorCheck {
+    let ok = kernel.ntsync_available || kernel.sched_ext_available || kernel.is_lottus_kernel;
+    DoctorCheck {
+        id: "kernel".to_owned(),
+        pillar: "1. Kernel, NTSYNC & Escalonador".to_owned(),
+        severity: if ok {
+            DoctorSeverity::Pass
+        } else {
+            DoctorSeverity::Warn
+        },
+        summary: kernel.summary_line(),
+        detail: format!(
+            "sched_ext: {} • BORE: {} • NTSYNC: {}",
+            if kernel.sched_ext_available {
+                "OK"
+            } else {
+                "Ausente"
+            },
+            match kernel.bore_enabled {
+                Some(true) => "Ativo",
+                Some(false) => "Inativo",
+                None => "Ausente",
+            },
+            if kernel.ntsync_available {
+                "OK"
+            } else {
+                "Ausente"
+            }
+        ),
+    }
+}
+
+fn build_video_doctor_check(
+    wayland_disp: Option<&str>,
+    wayland_sock: bool,
+    early_kms: bool,
+    drm_count: usize,
+) -> DoctorCheck {
+    let severity = if wayland_sock && early_kms {
+        DoctorSeverity::Pass
+    } else {
+        DoctorSeverity::Warn
+    };
+    DoctorCheck {
+        id: "video_wayland".to_owned(),
+        pillar: "2. Video NVIDIA & Wayland Early KMS".to_owned(),
+        severity,
+        summary: format!(
+            "Wayland: {} • Early KMS: {} • Conectores DRM: {drm_count}",
+            if wayland_sock {
+                wayland_disp.unwrap_or("ativo")
+            } else {
+                "inativo/headless"
+            },
+            if early_kms { "Ativo" } else { "Nao detectado" }
+        ),
+        detail: "Verifica WAYLAND_DISPLAY, /sys/class/drm e nvidia_drm.modeset=1.".to_owned(),
+    }
+}
+
+fn build_displays_doctor_check(displays: &[DisplayInfo]) -> DoctorCheck {
+    let has_4k = displays.iter().any(|d| d.width_px >= 3840);
+    let summary = if displays.is_empty() {
+        "Nenhum conector DRM conectado (ambiente headless/CI)".to_owned()
+    } else {
+        let names: Vec<String> = displays
+            .iter()
+            .map(|d| {
+                format!(
+                    "{} ({}x{}@{}Hz)",
+                    d.id, d.width_px, d.height_px, d.refresh_rate_hz
+                )
+            })
+            .collect();
+        format!(
+            "{} monitor(es) detectado(s){} — {}",
+            displays.len(),
+            if has_4k { " [4K]" } else { "" },
+            names.join(", ")
+        )
+    };
+    DoctorCheck {
+        id: "displays".to_owned(),
+        pillar: "3. Monitores (4K HDR / 2 Monitores)".to_owned(),
+        severity: if displays.is_empty() {
+            DoctorSeverity::Warn
+        } else {
+            DoctorSeverity::Pass
+        },
+        summary,
+        detail: "Leitura direta de /sys/class/drm/card*-*/{status,modes,vrr_capable}.".to_owned(),
+    }
+}
+
+fn count_vulkan_icds(icd_dir: &Path) -> usize {
+    let Ok(entries) = fs::read_dir(icd_dir) else {
+        return 0;
+    };
+    entries
+        .flatten()
+        .filter(|e| {
+            e.path()
+                .extension()
+                .and_then(|ext| ext.to_str())
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("json"))
+        })
+        .count()
+}
+
 /// Checks safely whether the current Linux process has effective UID `0` by reading `/proc/self/status`
 /// (pure Rust, zero `unsafe` FFI).
 pub fn is_effective_root_from_proc(proc_root: &Path) -> bool {
@@ -1009,5 +1418,72 @@ mod tests {
                 "Rule 4 violation in {name}"
             );
         }
+    }
+
+    #[test]
+    fn first_boot_doctor_probes_all_six_pillars_on_synthetic_live_iso_root() {
+        let root = temp_probe_dir("doctor_live");
+        let rt_dir = root.join("run/user/1000");
+        let bin_dir = root.join("usr/bin");
+
+        fs::create_dir_all(root.join("run/archiso")).expect("archiso marker");
+        fs::create_dir_all(root.join("run/lottus")).expect("lottus run");
+        fs::create_dir_all(root.join("proc/sys/kernel")).expect("proc");
+        fs::create_dir_all(root.join("sys/kernel/sched_ext/root")).expect("scx");
+        fs::create_dir_all(root.join("sys/module/nvidia_drm/parameters")).expect("nv");
+        fs::create_dir_all(root.join("sys/class/drm/card0-DP-1")).expect("dp1");
+        fs::create_dir_all(root.join("sys/class/drm/card0-HDMI-A-1")).expect("hdmi1");
+        fs::create_dir_all(root.join("dev")).expect("dev");
+        fs::create_dir_all(root.join("usr/share/vulkan/icd.d")).expect("icd");
+        fs::create_dir_all(&rt_dir).expect("xdg runtime");
+        fs::create_dir_all(&bin_dir).expect("bin");
+
+        fs::write(root.join("proc/sys/kernel/osrelease"), "6.14.11-1-lottus\n").expect("osrel");
+        fs::write(
+            root.join("proc/version"),
+            "Linux 6.14.11-1-lottus PREEMPT_DYNAMIC\n",
+        )
+        .expect("ver");
+        fs::write(
+            root.join("proc/cmdline"),
+            "quiet splash nvidia_drm.modeset=1\n",
+        )
+        .expect("cmd");
+        fs::write(root.join("sys/kernel/sched_ext/state"), "enabled\n").expect("scx");
+        fs::write(root.join("sys/kernel/sched_ext/root/ops"), "scx_lavd\n").expect("ops");
+        fs::write(root.join("dev/ntsync"), "").expect("ntsync");
+        fs::write(root.join("sys/module/nvidia_drm/parameters/modeset"), "Y\n").expect("kms");
+        fs::write(root.join("sys/class/drm/card0-DP-1/status"), "connected\n").expect("s1");
+        fs::write(
+            root.join("sys/class/drm/card0-DP-1/modes"),
+            "3840x2160@165\n",
+        )
+        .expect("m1");
+        fs::write(
+            root.join("sys/class/drm/card0-HDMI-A-1/status"),
+            "connected\n",
+        )
+        .expect("s2");
+        fs::write(
+            root.join("sys/class/drm/card0-HDMI-A-1/modes"),
+            "2560x1440@165\n",
+        )
+        .expect("m2");
+        fs::write(rt_dir.join("wayland-0"), "sock").expect("wayland");
+        fs::write(rt_dir.join("pipewire-0"), "sock").expect("pw");
+        fs::write(root.join("run/lottus/lottusd.sock"), "sock").expect("ipc");
+        fs::write(root.join("usr/share/vulkan/icd.d/nvidia_icd.json"), "{}").expect("nv icd");
+        fs::write(bin_dir.join("umu-run"), "#!/bin/sh\n").expect("umu");
+
+        let report =
+            probe_first_boot_pillars_from_root(&root, Some("wayland-0"), Some(&rt_dir), &[bin_dir]);
+        assert!(report.is_live_iso);
+        assert_eq!(report.checks.len(), 6);
+        assert_eq!(report.pass_count, 6);
+        assert_eq!(report.fail_count, 0);
+        assert_eq!(report.overall_status, DoctorSeverity::Pass);
+        assert!(report.gpu_unlock_notice.contains("Fase 7"));
+
+        let _ = fs::remove_dir_all(&root);
     }
 }

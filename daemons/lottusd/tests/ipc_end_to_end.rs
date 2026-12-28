@@ -283,6 +283,17 @@ async fn end_to_end_ipc_daemon_handles_gaming_stack_and_dry_run_launch() {
         other => panic!("unexpected game launch response: {other:?}"),
     }
 
+    let stop = client.send(IpcRequest::DaemonStop).await.expect("stop");
+    assert!(matches!(stop, IpcResponse::ShuttingDown { .. }));
+    daemon.wait().await.expect("clean daemon shutdown");
+}
+
+#[tokio::test]
+async fn end_to_end_ipc_daemon_handles_kernel_shell_and_doctor() {
+    let endpoint = unique_test_endpoint("e2e-kernel-shell-doctor");
+    let daemon = start_daemon(&DaemonConfig::for_test(&endpoint)).expect("daemon must start");
+    let client = IpcClient::new(daemon.endpoint());
+
     match client
         .send(IpcRequest::KernelInfo)
         .await
@@ -317,6 +328,23 @@ async fn end_to_end_ipc_daemon_handles_gaming_stack_and_dry_run_launch() {
             );
         }
         other => panic!("unexpected shell status response: {other:?}"),
+    }
+
+    match client
+        .send(IpcRequest::Doctor)
+        .await
+        .expect("lottus doctor")
+    {
+        IpcResponse::Doctor(doc) => {
+            assert_eq!(doc.checks.len(), 6);
+            assert!(
+                doc.checks.iter().any(
+                    |c| c.id == "daemon_ipc" && c.severity == lottus_core::DoctorSeverity::Pass
+                )
+            );
+            assert!(doc.gpu_unlock_notice.contains("Fase 7"));
+        }
+        other => panic!("unexpected doctor response: {other:?}"),
     }
 
     let stop = client.send(IpcRequest::DaemonStop).await.expect("stop");
