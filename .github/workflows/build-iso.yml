@@ -152,10 +152,12 @@ jobs:
               echo "=== [6/6] Verifying mkarchiso availability & profiledef sourcing ==="
               command -v mkarchiso
               (
+                declare -A file_permissions=()
                 source /tmp/lottus-iso-stage/profiledef.sh
                 echo "iso_name=${iso_name}"
                 echo "iso_label=${iso_label}"
                 echo "bootmodes=${bootmodes[*]}"
+                echo "file_permissions_count=${#file_permissions[@]}"
               ) | tee /work/dist/iso/ISO_VALIDATION_REPORT.txt
               echo "validate-only=OK" >> /work/dist/iso/ISO_VALIDATION_REPORT.txt
             '
@@ -173,7 +175,7 @@ jobs:
             archlinux:base-devel \
             bash -euo pipefail -c '
               pacman -Syu --noconfirm --needed \
-                archiso rustup git pkgconf base-devel alsa-lib libxkbcommon wayland \
+                archiso grub syslinux rustup git pkgconf base-devel alsa-lib libxkbcommon wayland \
                 libx11 libxcursor libxrandr libxi vulkan-headers vulkan-icd-loader \
                 dbus fontconfig freetype2 gtk3
 
