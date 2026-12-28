@@ -1,0 +1,2 @@
+# LottusOS Live ISO — Passwordless sudo for live installer session (`lottus`)
+lottus ALL=(ALL:ALL) NOPASSWD: ALL

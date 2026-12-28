@@ -1,0 +1,67 @@
+# LottusOS (Obsidian Lotus) — GRUB2 Graphical Boot Theme
+# Palette: Deep Obsidian #0B0714 | Amethyst #8B5CF6 | Orchid #A855F7 | Text #F3EEFF
+
+title-text: ""
+desktop-image: "background.png"
+desktop-color: "#0B0714"
+terminal-font: "Unifont Regular 16"
+terminal-left: "10%"
+terminal-top: "12%"
+terminal-width: "80%"
+terminal-height: "76%"
+terminal-border: "0"
+
++ label {
+    left = 0
+    top = 14%
+    width = 100%
+    align = "center"
+    text = "LottusOS — Obsidian Lotus"
+    color = "#F3EEFF"
+}
+
++ label {
+    left = 0
+    top = 19%
+    width = 100%
+    align = "center"
+    text = "Wayland 4K HDR • 165Hz • Arch Linux Base"
+    color = "#A855F7"
+}
+
++ boot_menu {
+    left = 22%
+    top = 30%
+    width = 56%
+    height = 44%
+    item_color = "#C4B5FD"
+    selected_item_color = "#FFFFFF"
+    item_height = 40
+    item_padding = 12
+    item_spacing = 10
+    scrollbar = true
+    scrollbar_width = 6
+}
+
++ progress_bar {
+    id = "__timeout__"
+    left = 28%
+    top = 80%
+    width = 44%
+    height = 18
+    show_text = true
+    text = "@TIMEOUT_NOTIFICATION_SHORT@"
+    text_color = "#D8B4FE"
+    fg_color = "#8B5CF6"
+    bg_color = "#18122B"
+    border_color = "#A855F7"
+}
+
++ label {
+    left = 0
+    top = 88%
+    width = 100%
+    align = "center"
+    text = "Enter: Iniciar  |  E: Editar parametros  |  C: Console GRUB"
+    color = "#7C6FA0"
+}

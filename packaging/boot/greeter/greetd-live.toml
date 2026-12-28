@@ -1,0 +1,14 @@
+# LottusOS Live ISO — greetd configuration
+# Auto-starts the 165Hz Wayland 4K HDR desktop session as live user `lottus`,
+# falling back cleanly to interactive `tuigreet` if the session exits.
+
+[terminal]
+vt = 1
+
+[initial_session]
+command = "/usr/bin/lottus-session"
+user = "lottus"
+
+[default_session]
+command = "tuigreet --time --remember --asterisks --greeting 'LottusOS (Obsidian Lotus) — Sessao Wayland 4K HDR' --theme 'border=magenta;text=white;prompt=magenta;time=cyan;action=magenta;button=magenta;container=black;input=white' --cmd /usr/bin/lottus-session"
+user = "greeter"

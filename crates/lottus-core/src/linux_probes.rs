@@ -868,4 +868,146 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn shipped_boot_theme_enforces_plymouth_grub_greeter_lf_and_rule4() {
+        let boot_dir = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("..")
+            .join("packaging")
+            .join("boot");
+
+        let plymouth_conf = fs::read_to_string(boot_dir.join("plymouth/plymouthd.conf"))
+            .expect("read plymouthd.conf");
+        let plymouth_meta = fs::read_to_string(boot_dir.join("plymouth/lottus/lottus.plymouth"))
+            .expect("read lottus.plymouth");
+        let plymouth_script = fs::read_to_string(boot_dir.join("plymouth/lottus/lottus.script"))
+            .expect("read lottus.script");
+        let grub_default =
+            fs::read_to_string(boot_dir.join("grub/grub.default")).expect("read grub.default");
+        let grub_theme = fs::read_to_string(boot_dir.join("grub/themes/lottus/theme.txt"))
+            .expect("read grub theme.txt");
+        let greetd_live = fs::read_to_string(boot_dir.join("greeter/greetd-live.toml"))
+            .expect("read greetd-live.toml");
+
+        assert!(plymouth_conf.contains("Theme=lottus"));
+        assert!(plymouth_conf.contains("ShowDelay=0"));
+        assert!(plymouth_meta.contains("ModuleName=script"));
+        assert!(plymouth_script.contains("Window.SetBackgroundTopColor"));
+        assert!(plymouth_script.contains("LottusOS"));
+        assert!(boot_dir.join("plymouth/lottus/logo.png").is_file());
+        assert!(boot_dir.join("plymouth/lottus/progress-bg.png").is_file());
+        assert!(boot_dir.join("plymouth/lottus/progress-bar.png").is_file());
+        assert!(boot_dir.join("grub/themes/lottus/background.png").is_file());
+
+        assert!(grub_default.contains("quiet splash"));
+        assert!(grub_default.contains("nvidia_drm.modeset=1 nvidia_drm.fbdev=1"));
+        assert!(grub_default.contains("/boot/grub/themes/lottus/theme.txt"));
+        assert!(grub_theme.contains("#0B0714"));
+        assert!(grub_theme.contains("#8B5CF6"));
+        assert!(greetd_live.contains("/usr/bin/lottus-session"));
+
+        for (name, content) in [
+            ("plymouthd.conf", &plymouth_conf),
+            ("lottus.plymouth", &plymouth_meta),
+            ("lottus.script", &plymouth_script),
+            ("grub.default", &grub_default),
+            ("theme.txt", &grub_theme),
+            ("greetd-live.toml", &greetd_live),
+        ] {
+            assert!(!content.contains('\r'), "CRLF found in {name}");
+            let lower = content.to_ascii_lowercase();
+            assert!(
+                !lower.contains("gpu-unlock") && !lower.contains("gpu_unlock"),
+                "Rule 4 violation in {name}"
+            );
+        }
+    }
+
+    #[test]
+    fn shipped_archiso_profile_enforces_kms_packages_bootmodes_lf_and_rule4() {
+        let iso_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("..")
+            .join("..")
+            .join("iso");
+        let prof = iso_root.join("profile");
+
+        let profiledef =
+            fs::read_to_string(prof.join("profiledef.sh")).expect("read profiledef.sh");
+        let pacman_conf = fs::read_to_string(prof.join("pacman.conf")).expect("read pacman.conf");
+        let packages =
+            fs::read_to_string(prof.join("packages.x86_64")).expect("read packages.x86_64");
+        let grub_cfg = fs::read_to_string(prof.join("grub/grub.cfg")).expect("read grub.cfg");
+        let mkinit = fs::read_to_string(prof.join("airootfs/etc/mkinitcpio.conf.d/lottus.conf"))
+            .expect("read mkinitcpio lottus.conf");
+        let modprobe = fs::read_to_string(prof.join("airootfs/etc/modprobe.d/nvidia-lottus.conf"))
+            .expect("read nvidia-lottus.conf");
+        let preset =
+            fs::read_to_string(prof.join("airootfs/etc/systemd/system-preset/90-lottus.preset"))
+                .expect("read 90-lottus.preset");
+        let stage_sh = fs::read_to_string(iso_root.join("scripts/stage-lottus-payload.sh"))
+            .expect("read stage-lottus-payload.sh");
+
+        assert!(profiledef.contains("iso_name=\"lottusos\""));
+        assert!(profiledef.contains("LOTTUSOS_"));
+        assert!(profiledef.contains("uefi.grub"));
+        assert!(profiledef.contains("zstd"));
+        assert!(
+            pacman_conf.contains("[core]")
+                && pacman_conf.contains("[extra]")
+                && pacman_conf.contains("[multilib]")
+        );
+        assert!(pacman_conf.contains("[lottus-repo]"));
+
+        for pkg in [
+            "linux-firmware",
+            "nvidia-open-dkms",
+            "nvidia-utils",
+            "egl-wayland",
+            "pipewire",
+            "wireplumber",
+            "wayland",
+            "plymouth",
+            "grub",
+            "networkmanager",
+            "zram-generator",
+            "btrfs-progs",
+            "flatpak",
+            "niri",
+            "greetd",
+        ] {
+            assert!(
+                packages.lines().any(|l| l.trim() == pkg),
+                "missing package `{pkg}` in iso/profile/packages.x86_64"
+            );
+        }
+
+        assert!(grub_cfg.contains("LottusOS (4K HDR / NVIDIA Wayland)"));
+        assert!(grub_cfg.contains("LottusOS (Safe Graphics / nomodeset)"));
+        assert!(grub_cfg.contains("quiet splash"));
+        assert!(grub_cfg.contains("nvidia_drm.modeset=1 nvidia_drm.fbdev=1"));
+        assert!(mkinit.contains("nvidia nvidia_modeset nvidia_uvm nvidia_drm"));
+        assert!(mkinit.contains("plymouth"));
+        assert!(modprobe.contains("options nvidia_drm modeset=1 fbdev=1"));
+        assert!(preset.contains("enable lottusd.service"));
+        assert!(preset.contains("enable greetd.service"));
+
+        for (name, content) in [
+            ("profiledef.sh", &profiledef),
+            ("pacman.conf", &pacman_conf),
+            ("packages.x86_64", &packages),
+            ("grub.cfg", &grub_cfg),
+            ("mkinitcpio lottus.conf", &mkinit),
+            ("nvidia-lottus.conf", &modprobe),
+            ("90-lottus.preset", &preset),
+            ("stage-lottus-payload.sh", &stage_sh),
+        ] {
+            assert!(!content.contains('\r'), "CRLF found in {name}");
+            let lower = content.to_ascii_lowercase();
+            assert!(
+                !lower.contains("gpu-unlock") && !lower.contains("gpu_unlock"),
+                "Rule 4 violation in {name}"
+            );
+        }
+    }
 }

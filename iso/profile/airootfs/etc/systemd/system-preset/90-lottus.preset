@@ -1,0 +1,7 @@
+# LottusOS — Default Systemd Service Presets
+enable NetworkManager.service
+enable bluetooth.service
+enable dbus-broker.service
+enable greetd.service
+enable lottusd.service
+enable systemd-timesyncd.service

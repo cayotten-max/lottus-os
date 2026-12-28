@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=LottusOS Purple Obsidian
+Description=Silent 4K/HiDPI boot splash in Purple Obsidian (#0B0714 / #8B5CF6 / #A855F7)
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/lottus
+ScriptFile=/usr/share/plymouth/themes/lottus/lottus.script

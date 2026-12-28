@@ -1,0 +1,8 @@
+# LottusOS Installed System — greetd interactive Wayland login (Purple Obsidian)
+
+[terminal]
+vt = 1
+
+[default_session]
+command = "tuigreet --time --remember --remember-user-session --asterisks --greeting 'LottusOS — Obsidian Lotus (165Hz Wayland)' --theme 'border=magenta;text=white;prompt=magenta;time=cyan;action=magenta;button=magenta;container=black;input=white' --sessions /usr/share/wayland-sessions"
+user = "greeter"

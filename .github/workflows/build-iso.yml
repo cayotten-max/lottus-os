@@ -1,0 +1,210 @@
+name: Build LottusOS Bootable ISO (archiso)
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_mode:
+        description: "Fast recipe & staging validation (validate-only) or full bootable ISO build (full-iso)"
+        type: choice
+        required: true
+        default: validate-only
+        options:
+          - validate-only
+          - full-iso
+  push:
+    tags:
+      - "iso-v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lottus-iso-${{ github.ref }}-${{ inputs.build_mode || 'tag' }}
+  cancel-in-progress: true
+
+jobs:
+  build-iso:
+    name: LottusOS ArchISO (${{ inputs.build_mode || 'full-iso' }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      EFFECTIVE_MODE: ${{ github.event_name == 'push' && 'full-iso' || inputs.build_mode || 'validate-only' }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Free ~25 GB of runner disk space before ArchISO build
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "=== Disk space BEFORE cleanup ==="
+          df -h /
+          sudo rm -rf \
+            /usr/share/dotnet \
+            /usr/local/lib/android \
+            /opt/ghc \
+            /usr/local/.ghcup \
+            /opt/hostedtoolcache/CodeQL \
+            /usr/local/share/boost
+          echo "=== Disk space AFTER cleanup ==="
+          df -h /
+
+      - name: Cache Cargo registry and release target for full-iso
+        if: ${{ env.EFFECTIVE_MODE == 'full-iso' }}
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ runner.temp }}/lottus-iso-cargo
+            target/
+          key: arch-iso-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            arch-iso-cargo-
+
+      - name: Prepare host output directories
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "${GITHUB_WORKSPACE}/dist/iso" "${RUNNER_TEMP}/lottus-iso-cargo"
+
+      - name: Validate ArchISO profile & Purple Obsidian boot theme (validate-only)
+        if: ${{ env.EFFECTIVE_MODE == 'validate-only' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker pull archlinux:base-devel
+
+          docker run --rm \
+            -v "${GITHUB_WORKSPACE}:/work" \
+            archlinux:base-devel \
+            bash -euo pipefail -c '
+              pacman -Syu --noconfirm --needed archiso grep coreutils findutils
+
+              echo "=== [1/6] Syntax check on profiledef.sh and stage-lottus-payload.sh ==="
+              bash -n /work/iso/profile/profiledef.sh
+              bash -n /work/iso/scripts/stage-lottus-payload.sh
+
+              echo "=== [2/6] Rule 4 audit (zero gpu-unlock references in iso/ and packaging/boot/) ==="
+              if grep -RniE "gpu[-_ ]?unlock" /work/iso /work/packaging/boot; then
+                echo "ERROR: Prohibited gpu-unlock reference detected!" >&2
+                exit 1
+              fi
+
+              echo "=== [3/6] Verifying LF line endings across all text scripts & configs ==="
+              CR="$(printf "\r")"
+              while IFS= read -r -d "" file; do
+                case "${file}" in
+                  *.png|*.jpg|*.webp) continue ;;
+                esac
+                if grep -Fq "${CR}" "${file}"; then
+                  echo "ERROR: CRLF line ending detected in ${file}" >&2
+                  exit 1
+                fi
+              done < <(find /work/iso /work/packaging/boot -type f -print0)
+
+              echo "=== [4/6] Running idempotent payload staging into /tmp/lottus-iso-stage ==="
+              rm -rf /tmp/lottus-iso-stage
+              bash /work/iso/scripts/stage-lottus-payload.sh --profile-dir /tmp/lottus-iso-stage
+
+              echo "=== [5/6] Verifying staged profile structure, pacman.conf, packages, GRUB, Plymouth, KMS & presets ==="
+              for required in \
+                /tmp/lottus-iso-stage/profiledef.sh \
+                /tmp/lottus-iso-stage/pacman.conf \
+                /tmp/lottus-iso-stage/packages.x86_64 \
+                /tmp/lottus-iso-stage/grub/grub.cfg \
+                /tmp/lottus-iso-stage/grub/loopback.cfg \
+                /tmp/lottus-iso-stage/grub/themes/lottus/theme.txt \
+                /tmp/lottus-iso-stage/grub/themes/lottus/background.png \
+                /tmp/lottus-iso-stage/syslinux/syslinux.cfg \
+                /tmp/lottus-iso-stage/syslinux/archiso_sys-linux.cfg \
+                /tmp/lottus-iso-stage/airootfs/etc/os-release \
+                /tmp/lottus-iso-stage/airootfs/etc/lottus-release \
+                /tmp/lottus-iso-stage/airootfs/etc/mkinitcpio.conf.d/lottus.conf \
+                /tmp/lottus-iso-stage/airootfs/etc/modprobe.d/nvidia-lottus.conf \
+                /tmp/lottus-iso-stage/airootfs/etc/systemd/zram-generator.conf \
+                /tmp/lottus-iso-stage/airootfs/etc/systemd/system-preset/90-lottus.preset \
+                /tmp/lottus-iso-stage/airootfs/etc/plymouth/plymouthd.conf \
+                /tmp/lottus-iso-stage/airootfs/usr/share/plymouth/themes/lottus/lottus.plymouth \
+                /tmp/lottus-iso-stage/airootfs/usr/share/plymouth/themes/lottus/lottus.script \
+                /tmp/lottus-iso-stage/airootfs/usr/share/plymouth/themes/lottus/logo.png \
+                /tmp/lottus-iso-stage/airootfs/etc/default/grub \
+                /tmp/lottus-iso-stage/airootfs/etc/greetd/config.toml \
+                /tmp/lottus-iso-stage/airootfs/usr/bin/lottus-session \
+                /tmp/lottus-iso-stage/airootfs/usr/share/wayland-sessions/lottus.desktop \
+                /tmp/lottus-iso-stage/airootfs/usr/share/vulkan/implicit_layer.d/lottus_fps_layer.json \
+                /tmp/lottus-iso-stage/airootfs/usr/lib/udev/rules.d/99-lottus-ntsync.rules \
+                /tmp/lottus-iso-stage/airootfs/usr/lib/sysctl.d/99-lottus-performance.conf; do
+                test -f "${required}" || { echo "Missing staged file: ${required}" >&2; exit 1; }
+              done
+
+              grep -Fq "[core]" /tmp/lottus-iso-stage/pacman.conf
+              grep -Fq "[extra]" /tmp/lottus-iso-stage/pacman.conf
+              grep -Fq "[multilib]" /tmp/lottus-iso-stage/pacman.conf
+              grep -Fq "nvidia-open-dkms" /tmp/lottus-iso-stage/packages.x86_64
+              grep -Fq "plymouth" /tmp/lottus-iso-stage/packages.x86_64
+              grep -Fq "niri" /tmp/lottus-iso-stage/packages.x86_64
+              grep -Fq "greetd" /tmp/lottus-iso-stage/packages.x86_64
+              grep -Fq "nvidia_drm.modeset=1 nvidia_drm.fbdev=1" /tmp/lottus-iso-stage/grub/grub.cfg
+              grep -Fq "Safe Graphics" /tmp/lottus-iso-stage/grub/grub.cfg
+              grep -Fq "plymouth" /tmp/lottus-iso-stage/airootfs/etc/mkinitcpio.conf.d/lottus.conf
+              grep -Fq "options nvidia_drm modeset=1 fbdev=1" /tmp/lottus-iso-stage/airootfs/etc/modprobe.d/nvidia-lottus.conf
+              grep -Fq "enable lottusd.service" /tmp/lottus-iso-stage/airootfs/etc/systemd/system-preset/90-lottus.preset
+
+              echo "=== [6/6] Verifying mkarchiso availability & profiledef sourcing ==="
+              command -v mkarchiso
+              (
+                source /tmp/lottus-iso-stage/profiledef.sh
+                echo "iso_name=${iso_name}"
+                echo "iso_label=${iso_label}"
+                echo "bootmodes=${bootmodes[*]}"
+              ) | tee /work/dist/iso/ISO_VALIDATION_REPORT.txt
+              echo "validate-only=OK" >> /work/dist/iso/ISO_VALIDATION_REPORT.txt
+            '
+
+      - name: Build full bootable LottusOS ISO inside privileged Arch container (full-iso)
+        if: ${{ env.EFFECTIVE_MODE == 'full-iso' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker pull archlinux:base-devel
+
+          docker run --rm --privileged \
+            -v "${GITHUB_WORKSPACE}:/work" \
+            -v "${RUNNER_TEMP}/lottus-iso-cargo:/root/.cargo" \
+            archlinux:base-devel \
+            bash -euo pipefail -c '
+              pacman -Syu --noconfirm --needed \
+                archiso rustup git pkgconf base-devel alsa-lib libxkbcommon wayland \
+                libx11 libxcursor libxrandr libxi vulkan-headers vulkan-icd-loader \
+                dbus fontconfig freetype2 gtk3
+
+              rustup set profile minimal
+              rustup toolchain install stable
+              rustup default stable
+
+              cd /work
+              cargo build --release \
+                -p lottusd -p lottus-cli -p lottus-view -p lottus-music -p lottus-files \
+                -p lottus-control -p lottus-store -p lottus-games -p lottus-fps -p lottus-shell
+
+              STAGE_DIR="/tmp/lottus-iso-stage"
+              WORK_DIR="/tmp/lottus-iso-work"
+              rm -rf "${STAGE_DIR}" "${WORK_DIR}"
+              bash /work/iso/scripts/stage-lottus-payload.sh \
+                --profile-dir "${STAGE_DIR}" \
+                --bin-dir /work/target/release
+
+              mkarchiso -v -w "${WORK_DIR}" -o /work/dist/iso "${STAGE_DIR}"
+              (
+                cd /work/dist/iso
+                find . -maxdepth 1 -type f -name "*.iso" | sed "s|^\./||" | LC_ALL=C sort | xargs sha256sum > SHA256SUMS
+              )
+              ls -lh /work/dist/iso/
+            '
+
+      - name: Upload ArchISO validation report or bootable ISO artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: lottusos-iso-${{ env.EFFECTIVE_MODE }}-${{ github.run_number }}
+          path: dist/iso/
+          if-no-files-found: error
+          retention-days: 30

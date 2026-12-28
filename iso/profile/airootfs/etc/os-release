@@ -1,0 +1,10 @@
+NAME="LottusOS"
+PRETTY_NAME="LottusOS (Obsidian Lotus)"
+ID=lottus
+ID_LIKE=arch
+BUILD_ID=rolling
+ANSI_COLOR="38;2;157;78;221"
+HOME_URL="https://github.com/cayotten-max/lottus-os"
+DOCUMENTATION_URL="https://github.com/cayotten-max/lottus-os"
+SUPPORT_URL="https://github.com/cayotten-max/lottus-os/issues"
+LOGO=lottus

@@ -134,6 +134,35 @@ jobs:
             exit 1
           fi
 
+      - name: Validate archiso profile & Purple Obsidian boot theme
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n iso/profile/profiledef.sh
+          bash -n iso/scripts/stage-lottus-payload.sh
+          if grep -RniE "gpu[-_ ]?unlock" iso packaging/boot; then
+            echo "ERROR: Prohibited gpu-unlock reference in iso/ or packaging/boot/!" >&2
+            exit 1
+          fi
+          CR="$(printf "\r")"
+          while IFS= read -r -d "" f; do
+            case "${f}" in
+              *.png|*.jpg|*.webp) continue ;;
+            esac
+            if grep -Fq "${CR}" "${f}"; then
+              echo "ERROR: CRLF detected in ${f}" >&2
+              exit 1
+            fi
+          done < <(find iso packaging/boot -type f -print0)
+          TMP_ISO="/tmp/lottus-iso-ci-stage"
+          rm -rf "${TMP_ISO}"
+          bash iso/scripts/stage-lottus-payload.sh --profile-dir "${TMP_ISO}"
+          test -f "${TMP_ISO}/airootfs/usr/share/plymouth/themes/lottus/lottus.script"
+          test -f "${TMP_ISO}/airootfs/etc/plymouth/plymouthd.conf"
+          test -f "${TMP_ISO}/grub/themes/lottus/theme.txt"
+          test -f "${TMP_ISO}/airootfs/etc/greetd/config.toml"
+          rm -rf "${TMP_ISO}"
+
       - name: Check workspace targets (x86_64-unknown-linux-gnu)
         run: cargo check --workspace --all-targets
 
