@@ -4,8 +4,9 @@ use std::fmt::Write as _;
 
 use lottus_core::HdrStatus;
 use lottus_ipc::{
-    DaemonStatus, DisplaySnapshot, FpsOverlaySnapshot, GameLaunchPlanSnapshot, GameSummary,
-    GpuSnapshot, IpcError, IpcResponse, PackageActionReport, PackageSummary, SchedulerSnapshot,
+    DaemonStatus, DisplaySnapshot, FpsOverlaySnapshot, GameLaunchPlanSnapshot,
+    GameLaunchResultSnapshot, GameStackSnapshot, GameSummary, GpuSnapshot, IpcError, IpcResponse,
+    PackageActionReport, PackageSummary, SchedulerSnapshot,
 };
 use serde::Serialize;
 
@@ -56,6 +57,8 @@ pub fn format_response(response: &IpcResponse, as_json: bool) -> (String, bool) 
         IpcResponse::PackageAction(report) => format_pkg_action(report),
         IpcResponse::Games { items } => format_games(items),
         IpcResponse::GamePlan(plan) => format_game_plan(plan),
+        IpcResponse::GameStack(stack) => format_game_stack(stack),
+        IpcResponse::GameLaunch(res) => format_game_launch(res),
         IpcResponse::FpsOverlay(fps) => format_fps_overlay(fps),
         IpcResponse::Error(err) => format!("Erro [{}]: {}", err.code, err.message),
     };
@@ -328,6 +331,83 @@ fn format_game_plan(p: &GameLaunchPlanSnapshot) -> String {
     }
     let _ = write!(out, "  Comando:            {}", p.shell_preview);
     out
+}
+
+fn format_game_stack(s: &GameStackSnapshot) -> String {
+    let mut out = String::new();
+    let _ = writeln!(out, "Saúde do Gaming Stack — {}", s.summary);
+    let _ = writeln!(
+        out,
+        "  Plataforma: {} • NTSYNC: {}",
+        s.platform,
+        if s.ntsync_available {
+            "Ativo"
+        } else {
+            "Ausente"
+        }
+    );
+    if !s.proton_runtimes.is_empty() {
+        let _ = writeln!(out, "  Runtimes Proton detectados:");
+        for rt in &s.proton_runtimes {
+            let _ = writeln!(out, "    • {} [{}] — {}", rt.name, rt.kind, rt.path);
+        }
+    }
+    let _ = writeln!(out, "  Componentes:");
+    for comp in &s.components {
+        let path_suffix = comp
+            .detected_path
+            .as_deref()
+            .map_or_else(String::new, |p| format!(" ({p})"));
+        let opt_tag = if comp.optional { " [Opcional]" } else { "" };
+        let _ = writeln!(
+            out,
+            "    • [{}] {}{opt_tag}{path_suffix} — {}",
+            comp.status_label, comp.name, comp.detail
+        );
+    }
+    out.trim_end().to_owned()
+}
+
+fn format_game_launch(r: &GameLaunchResultSnapshot) -> String {
+    let mut out = String::new();
+    let status = if r.process_spawned {
+        r.pid.map_or_else(
+            || "Processo Iniciado".to_owned(),
+            |pid| format!("Processo Iniciado (PID {pid})"),
+        )
+    } else {
+        "Simulação Dry-Run Concluída".to_owned()
+    };
+    let _ = writeln!(
+        out,
+        "Lançamento LottusGame Center — {} [{} • {}]",
+        r.title, r.mode, status
+    );
+    let _ = writeln!(out, "  Backend:            {}", r.backend_label);
+    let _ = writeln!(
+        out,
+        "  Modo Seguro Online: {}",
+        if r.online_safe_mode {
+            "ATIVO (Anti-Cheat Protegido)"
+        } else {
+            "Desativado"
+        }
+    );
+    if !r.removed_env_keys.is_empty() {
+        let _ = writeln!(
+            out,
+            "  Env Sanitizado:     {}",
+            r.removed_env_keys.join(", ")
+        );
+    }
+    if !r.blocked_items.is_empty() {
+        let _ = writeln!(out, "  Bloqueados:         {}", r.blocked_items.join(", "));
+    }
+    let _ = writeln!(out, "  Comando:            {}", r.shell_preview);
+    for line in &r.log_lines {
+        let _ = writeln!(out, "  {line}");
+    }
+    out.trim_end().to_owned()
 }
 
 fn format_fps_overlay(f: &FpsOverlaySnapshot) -> String {

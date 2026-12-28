@@ -5,11 +5,16 @@ use std::sync::Arc;
 use lottus_control_core::{DisplayPreset, GpuTelemetrySource, SchedulerEngine, profile_label};
 use lottus_core::{OS_CODENAME, OS_NAME};
 use lottus_fps_core::build_overlay_env_plan;
-use lottus_games_core::{GameEntry, build_launch_plan};
+use lottus_games_core::{
+    GameEntry, LaunchMode, build_launch_plan_with_stack, default_game_launcher, launch_game_async,
+    probe_gaming_stack,
+};
 use lottus_ipc::{
     DaemonStatus, DisplayProfileArg, DisplaySnapshot, FpsOverlaySnapshot, GameLaunchPlanSnapshot,
-    GameSummary, GpuSnapshot, IPC_PROTOCOL_VERSION, IpcErrorPayload, IpcRequest, IpcResponse,
-    PackageActionReport, PackageSummary, SchedulerChoiceArg, SchedulerSnapshot,
+    GameLaunchResultSnapshot, GameStackComponentSnapshot, GameStackSnapshot, GameSummary,
+    GpuSnapshot, IPC_PROTOCOL_VERSION, IpcErrorPayload, IpcRequest, IpcResponse,
+    PackageActionReport, PackageSummary, ProtonRuntimeSnapshot, SchedulerChoiceArg,
+    SchedulerSnapshot,
 };
 use lottus_store_core::{PackageAction, UnifiedApp};
 
@@ -41,6 +46,8 @@ pub(crate) async fn dispatch(state: Arc<DaemonState>, request: IpcRequest) -> Ip
         IpcRequest::PkgRemove { id } => handle_pkg_action(&state, &id, PackageAction::Remove).await,
         IpcRequest::GameList => handle_game_list(&state).await,
         IpcRequest::GamePlan { id } => handle_game_plan(&state, &id).await,
+        IpcRequest::GameStack => handle_game_stack().await,
+        IpcRequest::GameLaunch { id, dry_run } => handle_game_launch(&state, &id, dry_run).await,
         IpcRequest::FpsOverlayStatus => handle_fps_overlay_status(&state),
     }
 }
@@ -292,7 +299,8 @@ async fn handle_game_plan(state: &DaemonState, id: &str) -> IpcResponse {
         );
     };
 
-    let plan = build_launch_plan(game);
+    let stack = tokio::task::spawn_blocking(probe_gaming_stack).await.ok();
+    let plan = build_launch_plan_with_stack(game, stack.as_ref());
     let notice = game
         .profile
         .online_safe_notice()
@@ -312,6 +320,108 @@ async fn handle_game_plan(state: &DaemonState, id: &str) -> IpcResponse {
         env: plan.env,
         blocked_items: plan.blocked_items,
     })
+}
+
+async fn handle_game_stack() -> IpcResponse {
+    let report = match tokio::task::spawn_blocking(probe_gaming_stack).await {
+        Ok(r) => r,
+        Err(err) => return err_response("game_stack_error", err.to_string()),
+    };
+
+    let proton_runtimes = report
+        .proton_runtimes
+        .iter()
+        .map(|rt| ProtonRuntimeSnapshot {
+            name: rt.name.clone(),
+            kind: rt.kind.label().to_owned(),
+            path: rt.path.to_string_lossy().into_owned(),
+        })
+        .collect();
+
+    let components = report
+        .components
+        .iter()
+        .map(|c| GameStackComponentSnapshot {
+            id: c.id.clone(),
+            name: c.name.clone(),
+            status: c.status.slug().to_owned(),
+            status_label: c.status.label().to_owned(),
+            detected_path: c
+                .detected_path
+                .as_ref()
+                .map(|p| p.to_string_lossy().into_owned()),
+            detail: c.detail.clone(),
+            optional: c.optional,
+        })
+        .collect();
+
+    IpcResponse::GameStack(GameStackSnapshot {
+        ready_count: report.ready_count(),
+        missing_count: report.missing_count(),
+        summary: report.summary_line(),
+        platform: report.platform,
+        is_windows_dev: report.is_windows_dev,
+        umu_run_path: report
+            .umu_run_path
+            .map(|p| p.to_string_lossy().into_owned()),
+        ntsync_available: report.ntsync_available,
+        proton_runtimes,
+        components,
+    })
+}
+
+async fn handle_game_launch(state: &DaemonState, id: &str, dry_run: bool) -> IpcResponse {
+    let needle = id.trim();
+    if needle.is_empty() {
+        return err_response("invalid_request", "game id cannot be empty");
+    }
+
+    let games = match state.games.list_games_async().await {
+        Ok(list) => list,
+        Err(err) => return err_response("games_error", err.to_string()),
+    };
+
+    let Some(game) = games
+        .into_iter()
+        .find(|g| g.id.eq_ignore_ascii_case(needle) || g.title.eq_ignore_ascii_case(needle))
+    else {
+        return err_response(
+            "not_found",
+            format!("jogo '{needle}' não encontrado na biblioteca do LottusGame Center"),
+        );
+    };
+
+    let mode = if dry_run {
+        LaunchMode::SimulatedDryRun
+    } else {
+        LaunchMode::NativeExecute
+    };
+    let backend_label = default_game_launcher().backend_label().to_owned();
+    let game_id = game.id.clone();
+    let game_title = game.title.clone();
+
+    match launch_game_async(game, mode).await {
+        Ok(report) => {
+            if report.process_spawned {
+                let _ = state.games.record_launch_async(game_id.clone()).await;
+            }
+            IpcResponse::GameLaunch(GameLaunchResultSnapshot {
+                id: game_id,
+                title: game_title,
+                mode: report.mode.slug().to_owned(),
+                backend_label,
+                process_spawned: report.process_spawned,
+                pid: report.pid,
+                online_safe_mode: report.plan.online_safe_enforced,
+                shell_preview: report.plan.shell_preview(),
+                program: report.plan.program,
+                blocked_items: report.plan.blocked_items,
+                removed_env_keys: report.plan.removed_env_keys,
+                log_lines: report.log_lines,
+            })
+        }
+        Err(err) => err_response("game_launch_error", err.to_string()),
+    }
 }
 
 fn handle_fps_overlay_status(state: &DaemonState) -> IpcResponse {

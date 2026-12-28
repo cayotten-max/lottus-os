@@ -225,3 +225,64 @@ async fn end_to_end_ipc_daemon_handles_packages_and_game_plans_in_parallel() {
     assert!(matches!(stop, IpcResponse::ShuttingDown { .. }));
     daemon.wait().await.expect("clean daemon shutdown");
 }
+
+#[tokio::test]
+async fn end_to_end_ipc_daemon_handles_gaming_stack_and_dry_run_launch() {
+    let endpoint = unique_test_endpoint("e2e-gaming-stack");
+    let daemon = start_daemon(&DaemonConfig::for_test(&endpoint)).expect("daemon must start");
+    let client = IpcClient::new(daemon.endpoint());
+
+    match client
+        .send(IpcRequest::GameStack)
+        .await
+        .expect("game stack diagnostic")
+    {
+        IpcResponse::GameStack(stack) => {
+            assert!(stack.components.iter().any(|c| c.id == "umu-run"));
+            assert!(stack.components.iter().any(|c| c.id == "proton-cachyos"));
+            assert!(stack.components.iter().any(|c| c.id == "ge-proton"));
+            assert!(stack.components.iter().any(|c| c.id == "ntsync"));
+            assert!(stack.components.iter().any(|c| c.id == "lsfg-vk"));
+            assert!(stack.components.iter().any(|c| c.id == "optiscaler"));
+            assert_ne!(stack.summary, "");
+        }
+        other => panic!("unexpected game stack response: {other:?}"),
+    }
+
+    let safe_game_id = match client.send(IpcRequest::GameList).await.expect("game list") {
+        IpcResponse::Games { items } => items
+            .iter()
+            .find(|g| g.online_safe_mode)
+            .map(|g| g.id.clone())
+            .expect("demo library must include an Online Safe Mode game"),
+        other => panic!("unexpected games response: {other:?}"),
+    };
+
+    match client
+        .send(IpcRequest::GameLaunch {
+            id: safe_game_id,
+            dry_run: true,
+        })
+        .await
+        .expect("game launch dry-run")
+    {
+        IpcResponse::GameLaunch(res) => {
+            assert_eq!(res.mode, "dry-run");
+            assert!(!res.process_spawned);
+            assert!(res.pid.is_none());
+            assert!(res.online_safe_mode);
+            assert!(res.removed_env_keys.iter().any(|k| k == "LD_PRELOAD"));
+            assert!(
+                res.removed_env_keys
+                    .iter()
+                    .any(|k| k == "OPTISCALER_ENABLE")
+            );
+            assert_ne!(res.log_lines, Vec::<String>::new());
+        }
+        other => panic!("unexpected game launch response: {other:?}"),
+    }
+
+    let stop = client.send(IpcRequest::DaemonStop).await.expect("stop");
+    assert!(matches!(stop, IpcResponse::ShuttingDown { .. }));
+    daemon.wait().await.expect("clean daemon shutdown");
+}

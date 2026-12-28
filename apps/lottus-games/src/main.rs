@@ -17,7 +17,8 @@ use iced::{Element, Event, Size, Subscription, Task, Theme, clipboard, event, wi
 use lottus_core::{OS_NAME, ThemeMode};
 use lottus_games_core::{
     CachedGameArtwork, GameEntry, GameLauncherBackend, GamePlatform, GameRuntime, GamesDatabase,
-    LaunchMode, LaunchReport, SteamGridDbClient, SyncBackend, default_game_launcher,
+    GamingStackReport, LaunchMode, LaunchReport, SteamGridDbClient, SyncBackend,
+    default_game_launcher, launch_game_async, probe_gaming_stack,
 };
 use lottus_motion::{MotionClock, RestThresholds, Spring, SpringConfig};
 use lottus_ui_kit::{AnimatedTheme, WallpaperCatalog, WallpaperId};
@@ -149,6 +150,10 @@ pub enum Message {
     PersistFinished(Result<String, String>),
     /// Toggle Dark (**Purple Obsidian**) / Light (**Lotus Mist**) at 165Hz.
     ToggleTheme,
+    /// Re-run the asynchronous Linux Gaming Stack preflight probe.
+    RefreshGamingStack,
+    /// Updated Gaming Stack diagnostic report completed off the UI thread.
+    GamingStackLoaded(GamingStackReport),
 }
 
 /// Main state container for **`LottusGame Center`**.
@@ -175,6 +180,8 @@ pub struct LottusGamesApp {
     pub is_fetching_artwork: bool,
     /// Latest simulated dry-run or local launch report.
     pub last_launch_report: Option<LaunchReport>,
+    /// Live Gaming Stack health report (`umu-run`, `Proton-CachyOS`, `GE-Proton`, `NTSYNC`, `lsfg-vk`, `OptiScaler`).
+    pub stack_report: GamingStackReport,
     /// Per-card hover lift springs (`0.0..=1.0`) powered by `lottus-motion`.
     hover_springs: HashMap<String, Spring>,
     /// 165Hz animated theme.
@@ -211,6 +218,7 @@ impl LottusGamesApp {
             sgdb_api_key: String::new(),
             is_fetching_artwork: false,
             last_launch_report: None,
+            stack_report: probe_gaming_stack(),
             hover_springs: HashMap::new(),
             theme: AnimatedTheme::new(ThemeMode::Dark),
             wallpapers: WallpaperCatalog::bundled(),
@@ -231,7 +239,8 @@ impl LottusGamesApp {
             },
             Message::SgdbKeyLoaded,
         );
-        (app, Task::batch([load_games, load_key]))
+        let load_stack = Self::spawn_probe_gaming_stack();
+        (app, Task::batch([load_games, load_key, load_stack]))
     }
 
     /// Window title.
@@ -387,8 +396,27 @@ impl LottusGamesApp {
                     format!("Tema em transição 165Hz -> {}.", next.display_name());
                 self.notify_woke();
             }
+            Message::RefreshGamingStack => {
+                "Diagnosticando Saúde do Gaming Stack...".clone_into(&mut self.status_message);
+                return Self::spawn_probe_gaming_stack();
+            }
+            Message::GamingStackLoaded(report) => {
+                self.status_message = report.summary_line();
+                self.stack_report = report;
+            }
         }
         Task::none()
+    }
+
+    fn spawn_probe_gaming_stack() -> Task<Message> {
+        Task::perform(
+            async {
+                tokio::task::spawn_blocking(probe_gaming_stack)
+                    .await
+                    .unwrap_or_else(|_| probe_gaming_stack())
+            },
+            Message::GamingStackLoaded,
+        )
     }
 
     /// Renders **`LottusGame Center`** via [`views::view_app`].
@@ -574,13 +602,9 @@ impl LottusGamesApp {
 
         Task::perform(
             async move {
-                let report = tokio::task::spawn_blocking(move || {
-                    let backend = default_game_launcher();
-                    backend.launch(&game, mode)
-                })
-                .await
-                .map_err(|e| e.to_string())?
-                .map_err(|e| e.to_string())?;
+                let report = launch_game_async(game, mode)
+                    .await
+                    .map_err(|e| e.to_string())?;
                 let _ = db.record_launch_async(game_id).await;
                 Ok(report)
             },
@@ -875,7 +899,14 @@ mod tests {
             .launch(&game, LaunchMode::SimulatedDryRun)
             .expect("dry-run launch must succeed");
         assert!(!report.process_spawned);
+        assert!(report.pid.is_none());
         let _ = app.update(Message::LaunchFinished(Ok(report)));
         assert!(app.last_launch_report.is_some());
+
+        // Gaming Stack health report updates cleanly off-thread without waking GPU ticks.
+        assert!(app.stack_report.components.len() >= 6);
+        let refreshed = probe_gaming_stack();
+        let _ = app.update(Message::GamingStackLoaded(refreshed));
+        assert!(!app.needs_frame_ticks());
     }
 }

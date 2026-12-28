@@ -21,9 +21,10 @@ pub use endpoint::{default_ipc_endpoint, resolve_endpoint, unique_test_endpoint}
 pub use error::{IpcError, IpcResult};
 pub use protocol::{
     DaemonStatus, DisplayProfileArg, DisplaySnapshot, FpsOverlaySnapshot, GameLaunchPlanSnapshot,
-    GameSummary, GpuSnapshot, IPC_PROTOCOL_VERSION, IpcErrorPayload, IpcRequest,
-    IpcRequestEnvelope, IpcResponse, IpcResponseEnvelope, MAX_NDJSON_LINE_BYTES,
-    PackageActionReport, PackageSummary, SchedulerChoiceArg, SchedulerSnapshot, decode_ndjson_line,
+    GameLaunchResultSnapshot, GameStackComponentSnapshot, GameStackSnapshot, GameSummary,
+    GpuSnapshot, IPC_PROTOCOL_VERSION, IpcErrorPayload, IpcRequest, IpcRequestEnvelope,
+    IpcResponse, IpcResponseEnvelope, MAX_NDJSON_LINE_BYTES, PackageActionReport, PackageSummary,
+    ProtonRuntimeSnapshot, SchedulerChoiceArg, SchedulerSnapshot, decode_ndjson_line,
     encode_ndjson_line,
 };
 pub use transport::{DEFAULT_CLIENT_TIMEOUT, IpcClient, IpcListener};

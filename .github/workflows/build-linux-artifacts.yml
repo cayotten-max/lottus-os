@@ -88,7 +88,7 @@ jobs:
           BUNDLE_NAME="lottus-os-linux-x86_64-${SAFE_VERSION}"
           STAGE_DIR="dist/${BUNDLE_NAME}"
 
-          mkdir -p "${STAGE_DIR}/bin" "${STAGE_DIR}/assets/wallpapers" "${STAGE_DIR}/packaging/systemd"
+          mkdir -p "${STAGE_DIR}/bin" "${STAGE_DIR}/assets/wallpapers" "${STAGE_DIR}/packaging/systemd" "${STAGE_DIR}/packaging/vulkan"
 
           BINARIES=(
             lottusd
@@ -113,10 +113,11 @@ jobs:
           cp -a assets/wallpapers/. "${STAGE_DIR}/assets/wallpapers/"
           install -m 0644 packaging/systemd/lottusd.service "${STAGE_DIR}/packaging/systemd/lottusd.service"
           install -m 0644 packaging/systemd/lottusd-user.service "${STAGE_DIR}/packaging/systemd/lottusd-user.service"
+          install -m 0644 packaging/vulkan/lottus_fps_layer.json "${STAGE_DIR}/packaging/vulkan/lottus_fps_layer.json"
 
           (
             cd "${STAGE_DIR}"
-            find bin assets/wallpapers packaging/systemd -type f | LC_ALL=C sort | xargs sha256sum > SHA256SUMS
+            find bin assets/wallpapers packaging/systemd packaging/vulkan -type f | LC_ALL=C sort | xargs sha256sum > SHA256SUMS
           )
 
           tar --zstd -cf "dist/${BUNDLE_NAME}.tar.zst" -C dist "${BUNDLE_NAME}"

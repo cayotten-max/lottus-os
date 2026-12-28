@@ -46,8 +46,9 @@ mod tests {
     use clap::Parser;
     use lottus_core::GpuTelemetry;
     use lottus_ipc::{
-        DaemonStatus, DisplayProfileArg, GameLaunchPlanSnapshot, GpuSnapshot, IPC_PROTOCOL_VERSION,
-        IpcError, IpcRequest, IpcResponse, SchedulerChoiceArg, unique_test_endpoint,
+        DaemonStatus, DisplayProfileArg, GameLaunchPlanSnapshot, GameLaunchResultSnapshot,
+        GameStackComponentSnapshot, GameStackSnapshot, GpuSnapshot, IPC_PROTOCOL_VERSION, IpcError,
+        IpcRequest, IpcResponse, ProtonRuntimeSnapshot, SchedulerChoiceArg, unique_test_endpoint,
     };
 
     use super::*;
@@ -149,6 +150,32 @@ mod tests {
     }
 
     #[test]
+    fn clap_parses_gaming_stack_and_launch_subcommands() {
+        let cases: &[(&[&str], IpcRequest)] = &[
+            (&["lottus", "game", "stack"], IpcRequest::GameStack),
+            (
+                &["lottus", "game", "launch", "apex-legends", "--dry-run"],
+                IpcRequest::GameLaunch {
+                    id: "apex-legends".to_owned(),
+                    dry_run: true,
+                },
+            ),
+            (
+                &["lottus", "game", "launch", "cyberpunk-2077"],
+                IpcRequest::GameLaunch {
+                    id: "cyberpunk-2077".to_owned(),
+                    dry_run: false,
+                },
+            ),
+        ];
+        for (argv, expected) in cases {
+            let parsed = LottusCli::try_parse_from(*argv)
+                .unwrap_or_else(|e| panic!("failed to parse {argv:?}: {e}"));
+            assert_eq!(parsed.command.into_ipc_request(), *expected);
+        }
+    }
+
+    #[test]
     fn human_and_json_formatters_produce_valid_output() {
         let status_resp = IpcResponse::Status(DaemonStatus {
             os_name: "LottusOS".to_owned(),
@@ -227,6 +254,63 @@ mod tests {
         let (plan_human, _) = format_response(&plan_resp, false);
         assert!(plan_human.contains("ATIVO (Anti-Cheat Protegido)"));
         assert!(plan_human.contains("umu-run"));
+    }
+
+    #[test]
+    fn gaming_stack_and_launch_formatters_produce_valid_human_and_json_output() {
+        let stack_resp = IpcResponse::GameStack(GameStackSnapshot {
+            platform: "linux".to_owned(),
+            is_windows_dev: false,
+            umu_run_path: Some("/usr/bin/umu-run".to_owned()),
+            ntsync_available: true,
+            ready_count: 2,
+            missing_count: 0,
+            summary: "Linux Gaming Stack: 2/2 componentes prontos".to_owned(),
+            proton_runtimes: vec![ProtonRuntimeSnapshot {
+                name: "proton-cachyos".to_owned(),
+                kind: "Proton-CachyOS".to_owned(),
+                path: "/usr/share/steam/compatibilitytools.d/proton-cachyos".to_owned(),
+            }],
+            components: vec![GameStackComponentSnapshot {
+                id: "umu-run".to_owned(),
+                name: "umu-launcher (umu-run)".to_owned(),
+                status: "ready".to_owned(),
+                status_label: "Pronto".to_owned(),
+                detected_path: Some("/usr/bin/umu-run".to_owned()),
+                detail: "Pronto.".to_owned(),
+                optional: false,
+            }],
+        });
+        let (stack_human, stack_err) = format_response(&stack_resp, false);
+        assert!(!stack_err);
+        assert!(stack_human.contains("Proton-CachyOS"));
+        let (stack_json, _) = format_response(&stack_resp, true);
+        let stack_val: serde_json::Value =
+            serde_json::from_str(&stack_json).expect("game stack --json must be valid JSON");
+        assert_eq!(stack_val["kind"], "game_stack");
+
+        let launch_resp = IpcResponse::GameLaunch(GameLaunchResultSnapshot {
+            id: "apex-legends".to_owned(),
+            title: "Apex Legends".to_owned(),
+            mode: "dry-run".to_owned(),
+            backend_label: "Linux umu-launcher (Real)".to_owned(),
+            process_spawned: false,
+            pid: None,
+            online_safe_mode: true,
+            program: "umu-run".to_owned(),
+            shell_preview: "PROTON_EAC_RUNTIME=1 umu-run r5apex.exe".to_owned(),
+            blocked_items: vec!["OptiScaler".to_owned()],
+            removed_env_keys: vec!["LD_PRELOAD".to_owned(), "OPTISCALER_ENABLE".to_owned()],
+            log_lines: vec!["[Dry-Run Linux] OK".to_owned()],
+        });
+        let (launch_human, launch_err) = format_response(&launch_resp, false);
+        assert!(!launch_err);
+        assert!(launch_human.contains("Simulação Dry-Run Concluída"));
+        assert!(launch_human.contains("LD_PRELOAD"));
+        let (launch_json, _) = format_response(&launch_resp, true);
+        let launch_val: serde_json::Value =
+            serde_json::from_str(&launch_json).expect("game launch --json must be valid JSON");
+        assert_eq!(launch_val["kind"], "game_launch");
     }
 
     #[tokio::test]

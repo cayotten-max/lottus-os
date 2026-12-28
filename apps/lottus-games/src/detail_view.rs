@@ -3,7 +3,9 @@
 
 use iced::widget::{column, container, image, row, scrollable, space, text};
 use iced::{Alignment, Background, Border, Color, Element, Font, Length, Padding};
-use lottus_games_core::{GameEntry, GameRuntime, LaunchMode, SyncBackend, build_launch_plan};
+use lottus_games_core::{
+    GameEntry, GameRuntime, LaunchMode, SyncBackend, build_launch_plan_with_stack,
+};
 use lottus_ui_kit::{
     BadgeTone, ButtonVariant, CardElevation, PurpleObsidianTokens, glass_card, glass_input,
     glass_scrollable_style, glass_toggle, lottus_button, radius, spacing, status_badge_themed,
@@ -18,7 +20,7 @@ pub fn view_game_details<'a>(
     game: &'a GameEntry,
     tokens: &PurpleObsidianTokens,
 ) -> Element<'a, Message> {
-    let plan = build_launch_plan(game);
+    let plan = build_launch_plan_with_stack(game, Some(&app.stack_report));
 
     let top_bar = row![
         lottus_button("← Voltar à Biblioteca", ButtonVariant::Ghost)
@@ -96,15 +98,20 @@ fn view_hero_banner<'a>(
         ));
     }
 
+    let native_label = if cfg!(target_os = "linux") {
+        "▶ Jogar via umu-launcher"
+    } else {
+        "▶ Abrir .exe Local"
+    };
     let local_exe_exists = game.executable_path.is_file();
     let launch_buttons = row![
         lottus_button("▶ Simular Lançamento (Dry-Run)", ButtonVariant::Primary)
             .on_press(Message::LaunchGame(LaunchMode::SimulatedDryRun)),
         if local_exe_exists {
-            lottus_button("▶ Abrir .exe Local", ButtonVariant::Secondary)
+            lottus_button(native_label, ButtonVariant::Secondary)
                 .on_press(Message::LaunchGame(LaunchMode::NativeExecute))
         } else {
-            lottus_button("▶ Abrir .exe Local", ButtonVariant::Ghost)
+            lottus_button(native_label, ButtonVariant::Ghost)
         },
         space::horizontal(),
         lottus_button(
@@ -493,18 +500,18 @@ fn view_launch_log_card<'a>(
     tokens: &PurpleObsidianTokens,
 ) -> Element<'a, Message> {
     let joined = report.log_lines.join("\n");
+    let badge_text = if report.process_spawned {
+        report.pid.map_or_else(
+            || "Executado Localmente".to_owned(),
+            |pid| format!("Executado (PID {pid})"),
+        )
+    } else {
+        "Simulação Dry-Run Concluída".to_owned()
+    };
     glass_card(
         column![
             row![
-                status_badge_themed(
-                    if report.process_spawned {
-                        "Executado Localmente"
-                    } else {
-                        "Simulação Dry-Run Concluída"
-                    },
-                    BadgeTone::Success,
-                    tokens,
-                ),
+                status_badge_themed(badge_text, BadgeTone::Success, tokens),
                 space::horizontal(),
             ],
             text(joined)

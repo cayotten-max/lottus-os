@@ -3,7 +3,7 @@
 use iced::widget::{button, column, container, image, mouse_area, row, scrollable, space, text};
 use iced::{Alignment, Background, Border, Color, Element, Length, Padding, Shadow, Vector};
 use lottus_core::OS_NAME;
-use lottus_games_core::{GameEntry, GamePlatform};
+use lottus_games_core::{GameEntry, GamePlatform, StackComponentStatus};
 use lottus_ui_kit::{
     BadgeTone, ButtonVariant, CardElevation, DEFAULT_SIDEBAR_WIDTH, PurpleObsidianTokens,
     big_sur_sidebar, glass_card, glass_input, glass_scrollable_style, lottus_button, radius,
@@ -207,6 +207,8 @@ fn view_library_grid<'a>(
     )
     .width(Length::Fill);
 
+    let stack_health = view_gaming_stack_health_card(app, tokens);
+
     let mut grid = column![
         row![
             text(app.section.title())
@@ -220,6 +222,7 @@ fn view_library_grid<'a>(
             ),
         ]
         .align_y(Alignment::Center),
+        stack_health,
         toolbar,
     ]
     .spacing(spacing::MD)
@@ -260,6 +263,77 @@ fn view_library_grid<'a>(
         .height(Length::Fill)
         .style(glass_scrollable_style)
         .into()
+}
+
+fn view_gaming_stack_health_card<'a>(
+    app: &'a LottusGamesApp,
+    tokens: &PurpleObsidianTokens,
+) -> Element<'a, Message> {
+    const FEATURED_COMPONENTS: &[(&str, &str)] = &[
+        ("umu-run", "umu-run"),
+        ("proton-cachyos", "Proton-CachyOS"),
+        ("ge-proton", "GE-Proton"),
+        ("ntsync", "NTSYNC"),
+        ("lsfg-vk", "lsfg-vk"),
+        ("optiscaler", "OptiScaler"),
+    ];
+
+    let report = &app.stack_report;
+    let overall_tone = if report.is_windows_dev {
+        BadgeTone::Accent
+    } else if report.missing_count() == 0 {
+        BadgeTone::Success
+    } else {
+        BadgeTone::Warning
+    };
+    let overall_label = if report.is_windows_dev {
+        "Windows Dev"
+    } else if report.missing_count() == 0 {
+        "Linux 100% Pronto"
+    } else {
+        "Linux Parcial"
+    };
+
+    let mut badges_row = row![].spacing(8).align_y(Alignment::Center);
+    for (id, short_name) in FEATURED_COMPONENTS {
+        let status = report
+            .component(id)
+            .map_or(StackComponentStatus::Missing, |c| c.status);
+        let tone = match status {
+            StackComponentStatus::Ready => BadgeTone::Success,
+            StackComponentStatus::Missing => BadgeTone::Warning,
+            StackComponentStatus::WindowsDevMode => BadgeTone::Neutral,
+        };
+        badges_row = badges_row.push(status_badge_themed(
+            format!("{short_name}: {}", status.label()),
+            tone,
+            tokens,
+        ));
+    }
+
+    glass_card(
+        column![
+            row![
+                text("Saúde do Gaming Stack")
+                    .size(14.5)
+                    .color(tokens.text_primary),
+                status_badge_themed(overall_label, overall_tone, tokens),
+                space::horizontal(),
+                lottus_button("Reescanear", ButtonVariant::Ghost)
+                    .on_press(Message::RefreshGamingStack),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center),
+            text(report.summary_line())
+                .size(12)
+                .color(tokens.text_secondary),
+            badges_row,
+        ]
+        .spacing(8),
+        CardElevation::Subtle,
+    )
+    .width(Length::Fill)
+    .into()
 }
 
 fn view_cover_card<'a>(

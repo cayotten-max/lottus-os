@@ -172,6 +172,16 @@ pub enum GameCommand {
         /// ID ou título do jogo (ex.: `cyberpunk-2077`, `apex-legends`).
         id: String,
     },
+    /// Exibe o diagnóstico completo de saúde do Gaming Stack Linux (`umu-run`, `Proton`, `NTSYNC`, `lsfg-vk`, `OptiScaler`).
+    Stack,
+    /// Executa (ou simula com `--dry-run`) um jogo cadastrado via `lottusd`.
+    Launch {
+        /// ID ou título do jogo (ex.: `cyberpunk-2077`, `apex-legends`).
+        id: String,
+        /// Executa apenas simulação segura sem iniciar processo externo.
+        #[arg(long)]
+        dry_run: bool,
+    },
 }
 
 /// Subcommands under `lottus daemon`.
@@ -210,6 +220,8 @@ impl Command {
             Self::Game { action } => match action {
                 GameCommand::List => IpcRequest::GameList,
                 GameCommand::Plan { id } => IpcRequest::GamePlan { id },
+                GameCommand::Stack => IpcRequest::GameStack,
+                GameCommand::Launch { id, dry_run } => IpcRequest::GameLaunch { id, dry_run },
             },
             Self::Fps => IpcRequest::FpsOverlayStatus,
             Self::Daemon { action } => match action {

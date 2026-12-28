@@ -173,6 +173,15 @@ pub enum IpcRequest {
         /// Game identifier (or case-insensitive title match).
         id: String,
     },
+    /// Runs the Linux Gaming Stack preflight diagnostic (`umu-run`, `Proton-CachyOS`, `GE-Proton`, `NTSYNC`, `lsfg-vk`, `OptiScaler`).
+    GameStack,
+    /// Launches (or dry-run simulates) a registered game via `lottusd`.
+    GameLaunch {
+        /// Game identifier (or case-insensitive title match).
+        id: String,
+        /// When `true`, performs a safe dry-run without spawning an external process.
+        dry_run: bool,
+    },
     /// Queries `LottusFPS` overlay backend status and Linux/Vulkan layer env plan.
     FpsOverlayStatus,
 }
@@ -370,6 +379,88 @@ pub struct GameLaunchPlanSnapshot {
     pub shell_preview: String,
 }
 
+/// Diagnostic row for a single Linux Gaming Stack component (`lottus game stack`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GameStackComponentSnapshot {
+    /// Stable component key (`umu-run`, `proton-cachyos`, `ntsync`, `lsfg-vk`, `optiscaler`, etc.).
+    pub id: String,
+    /// Human-readable component name.
+    pub name: String,
+    /// Machine-readable status slug (`"ready"`, `"missing"`, `"windows_dev"`).
+    pub status: String,
+    /// Localized Portuguese badge label (`"Pronto"`, `"Ausente"`, `"Windows Dev"`).
+    pub status_label: String,
+    /// Resolved filesystem path when detected.
+    pub detected_path: Option<String>,
+    /// Short Portuguese diagnostic detail.
+    pub detail: String,
+    /// Whether this component is optional for basic game launching.
+    pub optional: bool,
+}
+
+/// Discovered `Proton` runtime summary returned inside [`GameStackSnapshot`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProtonRuntimeSnapshot {
+    /// Directory / distribution name (e.g., `proton-cachyos-9.0`, `GE-Proton9-27`).
+    pub name: String,
+    /// Classified family (`"Proton-CachyOS"`, `"GE-Proton"`, `"Outro Proton"`).
+    pub kind: String,
+    /// Full `PROTONPATH` directory.
+    pub path: String,
+}
+
+/// Complete Linux Gaming Stack preflight health report (`lottus game stack`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GameStackSnapshot {
+    /// Platform that executed the probe (`"linux"` or `"windows"`).
+    pub platform: String,
+    /// `true` under Windows development mode.
+    pub is_windows_dev: bool,
+    /// Resolved `umu-run` executable path, if found.
+    pub umu_run_path: Option<String>,
+    /// `true` when `/dev/ntsync` is available.
+    pub ntsync_available: bool,
+    /// Count of components currently in `"ready"` state.
+    pub ready_count: usize,
+    /// Count of components currently in `"missing"` state.
+    pub missing_count: usize,
+    /// Concise one-line health summary.
+    pub summary: String,
+    /// Discovered `Proton` runtimes sorted by preference.
+    pub proton_runtimes: Vec<ProtonRuntimeSnapshot>,
+    /// Ordered per-component health checks.
+    pub components: Vec<GameStackComponentSnapshot>,
+}
+
+/// Result returned after executing or dry-running a game via `lottus game launch <id>`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GameLaunchResultSnapshot {
+    /// Stable game slug ID.
+    pub id: String,
+    /// Display title.
+    pub title: String,
+    /// Launch mode slug (`"dry-run"` or `"native"`).
+    pub mode: String,
+    /// Active OS launcher backend label.
+    pub backend_label: String,
+    /// `true` when an external OS process was spawned.
+    pub process_spawned: bool,
+    /// Spawned OS process identifier (`PID`), if any.
+    pub pid: Option<u32>,
+    /// Whether **Modo Seguro Online** guardrails were enforced.
+    pub online_safe_mode: bool,
+    /// Resolved executable invoked (`umu-run` or native binary).
+    pub program: String,
+    /// Copy-ready POSIX shell invocation preview.
+    pub shell_preview: String,
+    /// Injectors or unsafe flags blocked by **Modo Seguro Online**.
+    pub blocked_items: Vec<String>,
+    /// Inherited parent environment keys stripped via `.env_remove(...)`.
+    pub removed_env_keys: Vec<String>,
+    /// Structured launch log lines.
+    pub log_lines: Vec<String>,
+}
+
 /// `LottusFPS` overlay status and Linux/Vulkan layer env plan snapshot.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FpsOverlaySnapshot {
@@ -437,6 +528,10 @@ pub enum IpcResponse {
     },
     /// Reply to [`IpcRequest::GamePlan`].
     GamePlan(GameLaunchPlanSnapshot),
+    /// Reply to [`IpcRequest::GameStack`].
+    GameStack(GameStackSnapshot),
+    /// Reply to [`IpcRequest::GameLaunch`].
+    GameLaunch(GameLaunchResultSnapshot),
     /// Reply to [`IpcRequest::FpsOverlayStatus`].
     FpsOverlay(FpsOverlaySnapshot),
     /// Structured domain/protocol error returned by `lottusd`.
