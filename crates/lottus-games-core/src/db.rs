@@ -265,12 +265,8 @@ impl GamesDatabase {
 
     /// Imports a local `.exe` file into the library with sensible defaults and saves to SQLite.
     pub fn import_custom_exe_sync(&self, exe_path: PathBuf) -> GamesResult<GameEntry> {
-        let raw_stem = exe_path
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .filter(|s| !s.trim().is_empty())
-            .unwrap_or("Jogo Personalizado");
-        let title = prettify_exe_title(raw_stem);
+        let raw_stem = extract_exe_stem(&exe_path);
+        let title = prettify_exe_title(&raw_stem);
         let base_slug = slugify_title(&title);
 
         let existing = self.list_games_sync()?;
@@ -516,6 +512,24 @@ fn map_game_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<GameEntry> {
     })
 }
 
+/// Extracts the executable filename stem handling both POSIX (`/`) and Windows (`\`) paths
+/// identically on Linux and Windows hosts.
+fn extract_exe_stem(exe_path: &Path) -> String {
+    let lossy = exe_path.to_string_lossy();
+    let file_name = lossy
+        .rsplit(['/', '\\'])
+        .find(|seg| !seg.trim().is_empty())
+        .unwrap_or("Jogo Personalizado");
+
+    Path::new(file_name)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("Jogo Personalizado")
+        .to_owned()
+}
+
 fn prettify_exe_title(raw: &str) -> String {
     let cleaned = raw.replace(['_', '-'], " ");
     let trimmed = cleaned.trim();
@@ -564,14 +578,18 @@ mod tests {
         let db = GamesDatabase::open_in_memory(false).expect("empty in-memory db");
         assert_eq!(db.list_games_async().await.expect("list").len(), 0);
 
-        // Import custom .exe game cleanly.
+        // Import custom .exe games cleanly from both Windows and POSIX path styles.
         let imported = db
             .import_custom_exe_async(PathBuf::from(r"C:\Games\Hollow_Knight\hollow_knight.exe"))
             .await
-            .expect("import exe");
+            .expect("import windows exe");
         assert_eq!(imported.title, "hollow knight");
         assert_eq!(imported.platform, GamePlatform::CustomExe);
         assert!(imported.wine_prefix.is_some());
+        assert_eq!(
+            extract_exe_stem(Path::new("/mnt/games/Hades_II/Hades2.exe")),
+            "Hades2"
+        );
 
         // Turn on OptiScaler + lsfg-vk, then enable Online Safe Mode and persist.
         let mut edited = imported.clone();

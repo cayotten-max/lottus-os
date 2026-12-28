@@ -1,0 +1,138 @@
+name: Build LottusOS Linux Release Artifacts
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  build-linux-release:
+    name: Build Arch Linux Release Bundle (x86_64)
+    runs-on: ubuntu-latest
+    container:
+      image: archlinux:base-devel
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Arch Linux build & packaging dependencies
+        run: |
+          pacman -Syu --noconfirm --needed \
+            rustup \
+            git \
+            pkgconf \
+            base-devel \
+            alsa-lib \
+            libxkbcommon \
+            wayland \
+            libx11 \
+            libxcursor \
+            libxrandr \
+            libxi \
+            vulkan-headers \
+            vulkan-icd-loader \
+            dbus \
+            fontconfig \
+            freetype2 \
+            gtk3 \
+            tar \
+            zstd
+
+      - name: Configure Rust stable toolchain
+        run: |
+          rustup set profile minimal
+          rustup toolchain install stable
+          rustup default stable
+          rustc --version
+          cargo --version
+
+      - name: Cache Cargo registry and release target directory
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/index/
+            ~/.cargo/registry/cache/
+            ~/.cargo/git/db/
+            target/
+          key: arch-linux-release-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            arch-linux-release-
+
+      - name: Build all 9 LottusOS Linux release binaries
+        run: |
+          cargo build --release \
+            -p lottusd \
+            -p lottus-cli \
+            -p lottus-view \
+            -p lottus-music \
+            -p lottus-files \
+            -p lottus-control \
+            -p lottus-store \
+            -p lottus-games \
+            -p lottus-fps
+
+      - name: Stage bundle, wallpapers, SHA256SUMS, and .tar.zst archive
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          VERSION="${GITHUB_REF_NAME:-dev}"
+          SAFE_VERSION="$(printf '%s' "$VERSION" | tr '/:' '--')"
+          BUNDLE_NAME="lottus-os-linux-x86_64-${SAFE_VERSION}"
+          STAGE_DIR="dist/${BUNDLE_NAME}"
+
+          mkdir -p "${STAGE_DIR}/bin" "${STAGE_DIR}/assets/wallpapers"
+
+          BINARIES=(
+            lottusd
+            lottus
+            lottus-view
+            lottus-music
+            lottus-files
+            lottus-control
+            lottus-store
+            lottus-games
+            lottus-fps
+          )
+
+          for bin in "${BINARIES[@]}"; do
+            if [[ ! -f "target/release/${bin}" ]]; then
+              echo "Missing expected release binary: target/release/${bin}" >&2
+              exit 1
+            fi
+            install -m 0755 "target/release/${bin}" "${STAGE_DIR}/bin/${bin}"
+          done
+
+          cp -a assets/wallpapers/. "${STAGE_DIR}/assets/wallpapers/"
+
+          (
+            cd "${STAGE_DIR}"
+            find bin assets/wallpapers -type f | LC_ALL=C sort | xargs sha256sum > SHA256SUMS
+          )
+
+          tar --zstd -cf "dist/${BUNDLE_NAME}.tar.zst" -C dist "${BUNDLE_NAME}"
+          (
+            cd dist
+            sha256sum "${BUNDLE_NAME}.tar.zst" > "${BUNDLE_NAME}.tar.zst.sha256"
+          )
+
+          echo "BUNDLE_NAME=${BUNDLE_NAME}" >> "${GITHUB_ENV}"
+          ls -lh dist/
+
+      - name: Upload Linux release artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ env.BUNDLE_NAME }}
+          path: |
+            dist/${{ env.BUNDLE_NAME }}.tar.zst
+            dist/${{ env.BUNDLE_NAME }}.tar.zst.sha256
+            dist/${{ env.BUNDLE_NAME }}/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 30

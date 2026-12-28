@@ -1,6 +1,7 @@
 //! OS-isolated package transactions (`Windows` realistic simulation vs `Linux` `libalpm`/`db.lck` stub)
 //! and high-level [`StoreService`] coordinating SQLite, online APIs, and deduplication.
 
+#[cfg(target_os = "windows")]
 use std::time::Duration;
 
 use lottus_core::{PackageSource, PlatformContext, active_platform_boxed};

@@ -2,7 +2,7 @@
 
 use lottus_core::{
     FRAME_BUDGET_165HZ, FrameBudget, GpuTelemetry, OS_CODENAME, OS_NAME, PlatformContext,
-    PlatformKind, SchedulerProfile, TARGET_REFRESH_RATE_HZ, active_platform, active_platform_boxed,
+    PlatformKind, TARGET_REFRESH_RATE_HZ, active_platform, active_platform_boxed,
 };
 
 fn assert_send_sync<T: Send + Sync + ?Sized>() {}
@@ -57,7 +57,7 @@ fn gpu_telemetry_vram_percentage_handles_edge_cases() {
 fn windows_dev_backends_satisfy_full_contract() {
     use lottus_core::{
         AudioBackendKind, ColorSpace, DisplayBackendKind, GpuBackendKind, HdrStatus,
-        PackageBackendKind, PlatformError, SchedulerBackendKind,
+        PackageBackendKind, PlatformError, SchedulerBackendKind, SchedulerProfile,
     };
 
     let platform = active_platform().expect("Windows platform must initialize");

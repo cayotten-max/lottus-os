@@ -1,5 +1,6 @@
 //! Pure, deterministic `umu-launcher` command & environment planner + OS-isolated launcher.
 
+#[cfg(target_os = "windows")]
 use std::path::Path;
 
 use crate::error::{GamesError, GamesResult};
@@ -331,15 +332,19 @@ impl GameLauncherBackend for LinuxGameLauncher {
     fn launch(&self, game: &GameEntry, mode: LaunchMode) -> GamesResult<LaunchReport> {
         let plan = build_launch_plan(game);
         match mode {
-            LaunchMode::SimulatedDryRun => Ok(LaunchReport {
-                mode,
-                plan: plan.clone(),
-                process_spawned: false,
-                log_lines: vec![
-                    format!("[Dry-Run Linux] {}", plan.shell_preview()),
-                    "[Info] Execução real via umu-launcher será ativada na Etapa 4.3.".to_owned(),
-                ],
-            }),
+            LaunchMode::SimulatedDryRun => {
+                let preview = plan.shell_preview();
+                Ok(LaunchReport {
+                    mode,
+                    plan,
+                    process_spawned: false,
+                    log_lines: vec![
+                        format!("[Dry-Run Linux] {preview}"),
+                        "[Info] Execução real via umu-launcher será ativada na Etapa 4.3."
+                            .to_owned(),
+                    ],
+                })
+            }
             LaunchMode::NativeExecute => Err(GamesError::NotImplemented {
                 feature: "umu-launcher-linux-exec",
                 planned_phase: "Stage 4.3",
