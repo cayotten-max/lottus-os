@@ -2,7 +2,7 @@
 
 use std::fmt::Write as _;
 
-use lottus_core::{DoctorReport, HdrStatus};
+use lottus_core::{DoctorReport, GpuUnlockPreflight, GpuUnlockTransactionReport, HdrStatus};
 use lottus_ipc::{
     DaemonStatus, DisplaySnapshot, FpsOverlaySnapshot, GameLaunchPlanSnapshot,
     GameLaunchResultSnapshot, GameStackSnapshot, GameSummary, GpuSnapshot, IpcError, IpcResponse,
@@ -63,6 +63,8 @@ pub fn format_response(response: &IpcResponse, as_json: bool) -> (String, bool) 
         IpcResponse::Kernel(kernel) => format_kernel(kernel),
         IpcResponse::ShellStatus(shell) => format_shell_status(shell),
         IpcResponse::Doctor(report) => format_doctor(report),
+        IpcResponse::GpuUnlockStatus(preflight) => format_gpu_unlock_status(preflight),
+        IpcResponse::GpuUnlockAction(report) => format_gpu_unlock_action(report),
         IpcResponse::Error(err) => format!("Erro [{}]: {}", err.code, err.message),
     };
 
@@ -549,6 +551,90 @@ fn format_doctor(r: &DoctorReport) -> String {
         );
         let _ = writeln!(out, "        {}", chk.detail);
     }
-    let _ = write!(out, "  Regra 4 (gpu-unlock): {}", r.gpu_unlock_notice);
+    let _ = write!(
+        out,
+        "  GPU Unlock (Fase 7 Atômico): {}",
+        r.gpu_unlock_notice
+    );
     out
+}
+
+fn format_gpu_unlock_status(p: &GpuUnlockPreflight) -> String {
+    let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "LottusOS GPU Unlock Atômico ({}) — {}",
+        p.platform_os,
+        p.state.label()
+    );
+    let _ = writeln!(out, "  Perfil Boot:   {}", p.state.boot_profile_label());
+    let _ = writeln!(out, "  Kernel:        {}", p.kernel_release);
+    let _ = writeln!(
+        out,
+        "  GPU NVIDIA:    {}",
+        p.nvidia_gpu_model
+            .as_deref()
+            .unwrap_or(if p.nvidia_gpu_detected {
+                "Detectada"
+            } else {
+                "Não detectada"
+            })
+    );
+    let _ = writeln!(
+        out,
+        "  Headers DKMS:  {}",
+        p.kernel_headers_path
+            .as_deref()
+            .unwrap_or(if p.kernel_headers_installed {
+                "Instalados"
+            } else {
+                "Ausentes (instale linux-lottus-headers ou linux-headers)"
+            })
+    );
+    let _ = writeln!(out, "  Status DKMS:   {}", p.dkms_status.label());
+    let _ = writeln!(out, "  Secure Boot:   {}", p.secure_boot.label());
+    let _ = writeln!(out, "  Configuração:  {}", p.config_state.label());
+    let _ = writeln!(
+        out,
+        "  Módulo ativo:  {}",
+        if p.module_loaded {
+            "Carregado (/sys/module/lottus_gpu_unlock)"
+        } else {
+            "Inativo"
+        }
+    );
+    if let Some(flag) = &p.cmdline_safe_block {
+        let _ = writeln!(out, "  Bloqueio Boot: {flag} (Modo Seguro ativo)");
+    }
+    for warn in &p.warnings {
+        let _ = writeln!(out, "  [Aviso] {warn}");
+    }
+    out.trim_end().to_owned()
+}
+
+fn format_gpu_unlock_action(r: &GpuUnlockTransactionReport) -> String {
+    let mut out = String::new();
+    let mode_tag = if r.dry_run { "DRY-RUN" } else { "APLICADO" };
+    let _ = writeln!(
+        out,
+        "LottusOS GPU Unlock [{mode_tag}] — Ação: {}",
+        r.action.label()
+    );
+    let _ = writeln!(
+        out,
+        "  Transição: {} -> {}",
+        r.previous_state.label(),
+        r.resulting_state.label()
+    );
+    let _ = writeln!(out, "  Resumo:    {}", r.summary);
+    if let Some(backup) = &r.backup_path {
+        let _ = writeln!(out, "  Backup:    {backup}");
+    }
+    if !r.planned_ops.is_empty() {
+        let _ = writeln!(out, "  Plano atômico de arquivos:");
+        for op in &r.planned_ops {
+            let _ = writeln!(out, "    • [{}] {} — {}", op.operation, op.path, op.detail);
+        }
+    }
+    out.trim_end().to_owned()
 }

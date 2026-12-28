@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand, ValueEnum};
+use lottus_core::GpuUnlockAction;
 use lottus_ipc::{DisplayProfileArg, IpcRequest, SchedulerChoiceArg};
 
 /// Unified `LottusOS` command-line interface (`lottus`) talking to `lottusd` over local IPC.
@@ -73,6 +74,13 @@ pub enum Command {
         /// Salva o relatório gerado em disco (texto ou JSON se combinado com `--json`).
         #[arg(long, value_name = "CAMINHO")]
         save_report: Option<PathBuf>,
+    },
+    /// Controle atômico opt-in do módulo `lottus-gpu-unlock` (Fase 7 — RTX 3060).
+    #[command(name = "gpu-unlock")]
+    GpuUnlock {
+        /// Ação do módulo `lottus-gpu-unlock`.
+        #[command(subcommand)]
+        action: GpuUnlockCommand,
     },
     /// Controle e diagnóstico de conectividade do daemon `lottusd`.
     Daemon {
@@ -207,6 +215,31 @@ pub enum ShellCommand {
     Status,
 }
 
+/// Subcommands under `lottus gpu-unlock`.
+#[derive(Debug, Subcommand)]
+pub enum GpuUnlockCommand {
+    /// Exibe o preflight de segurança e estado atual do módulo `lottus-gpu-unlock`.
+    Status,
+    /// Ativa o módulo `lottus-gpu-unlock` (estritamente opt-in, após passar pelo preflight).
+    Enable {
+        /// Simula o plano atômico sem modificar nenhum arquivo em disco.
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Desativa o módulo `lottus-gpu-unlock` restaurando a blacklist padrão segura.
+    Disable {
+        /// Simula a desativação sem modificar nenhum arquivo em disco.
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Executa rollback imediato para o perfil seguro (Gaming Puro / blacklisted).
+    Rollback {
+        /// Simula o rollback sem modificar nenhum arquivo em disco.
+        #[arg(long)]
+        dry_run: bool,
+    },
+}
+
 /// Subcommands under `lottus daemon`.
 #[derive(Debug, Subcommand)]
 pub enum DaemonCommand {
@@ -252,6 +285,21 @@ impl Command {
                 ShellCommand::Status => IpcRequest::ShellStatus,
             },
             Self::Doctor { .. } => IpcRequest::Doctor,
+            Self::GpuUnlock { action } => match action {
+                GpuUnlockCommand::Status => IpcRequest::GpuUnlockStatus,
+                GpuUnlockCommand::Enable { dry_run } => IpcRequest::GpuUnlockAction {
+                    action: GpuUnlockAction::Enable,
+                    dry_run,
+                },
+                GpuUnlockCommand::Disable { dry_run } => IpcRequest::GpuUnlockAction {
+                    action: GpuUnlockAction::Disable,
+                    dry_run,
+                },
+                GpuUnlockCommand::Rollback { dry_run } => IpcRequest::GpuUnlockAction {
+                    action: GpuUnlockAction::Rollback,
+                    dry_run,
+                },
+            },
             Self::Daemon { action } => match action {
                 DaemonCommand::Ping => IpcRequest::Ping,
                 DaemonCommand::Stop => IpcRequest::DaemonStop,

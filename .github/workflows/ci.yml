@@ -134,6 +134,59 @@ jobs:
             exit 1
           fi
 
+      - name: Validate lottus-gpu-unlock atomic DKMS packaging (Phase 7 Safety Contract)
+        shell: bash
+        run: |
+          set -euo pipefail
+          GDIR="packaging/gpu-unlock"
+          bash -n "${GDIR}/PKGBUILD"
+          bash -n "${GDIR}/lottus-gpu-unlock-ctl"
+
+          CR="$(printf "\r")"
+          while IFS= read -r -d "" f; do
+            if grep -Fq "${CR}" "${f}"; then
+              echo "ERROR: CRLF detected in ${f}" >&2
+              exit 1
+            fi
+          done < <(find "${GDIR}" -type f -print0)
+
+          grep -Fxq 'AUTOINSTALL="yes"' "${GDIR}/dkms.conf"
+          grep -Fxq 'REMAKE_INITRD="no"' "${GDIR}/dkms.conf"
+          grep -Fxq 'blacklist lottus_gpu_unlock' "${GDIR}/99-lottus-gpu-unlock-disabled.conf"
+          grep -Fxq 'install lottus_gpu_unlock /bin/false' "${GDIR}/99-lottus-gpu-unlock-disabled.conf"
+
+          id -u lottusbuilder >/dev/null 2>&1 || useradd -m -s /bin/bash lottusbuilder
+          TMP_GBUILD="/tmp/lottus-gpu-unlock-ci-pkg"
+          rm -rf "${TMP_GBUILD}"
+          cp -a "${GDIR}" "${TMP_GBUILD}"
+          chown -R lottusbuilder:lottusbuilder "${TMP_GBUILD}"
+          su - lottusbuilder -c "cd '${TMP_GBUILD}' && makepkg --printsrcinfo > '${TMP_GBUILD}/.SRCINFO'"
+          grep -Fq "pkgname = lottus-gpu-unlock-dkms" "${TMP_GBUILD}/.SRCINFO"
+          grep -Fq "depends = dkms" "${TMP_GBUILD}/.SRCINFO"
+          rm -rf "${TMP_GBUILD}"
+
+          TMP_ROOT="/tmp/lottus-gpu-unlock-ci-root"
+          rm -rf "${TMP_ROOT}"
+          mkdir -p "${TMP_ROOT}/etc/modprobe.d" "${TMP_ROOT}/proc"
+          cp "${GDIR}/99-lottus-gpu-unlock-disabled.conf" "${TMP_ROOT}/etc/modprobe.d/"
+          echo "quiet splash nvidia_drm.modeset=1" > "${TMP_ROOT}/proc/cmdline"
+
+          bash "${GDIR}/lottus-gpu-unlock-ctl" status --root "${TMP_ROOT}" | grep -Fxq "state=disabled"
+          bash "${GDIR}/lottus-gpu-unlock-ctl" enable --dry-run --root "${TMP_ROOT}" | grep -Fq "result=dry_run_enable_ready"
+          bash "${GDIR}/lottus-gpu-unlock-ctl" status --root "${TMP_ROOT}" | grep -Fxq "state=disabled"
+          bash "${GDIR}/lottus-gpu-unlock-ctl" enable --root "${TMP_ROOT}" | grep -Fxq "result=enabled"
+          bash "${GDIR}/lottus-gpu-unlock-ctl" status --root "${TMP_ROOT}" | grep -Fxq "state=enabled"
+          bash "${GDIR}/lottus-gpu-unlock-ctl" rollback --root "${TMP_ROOT}" | grep -Fxq "result=rolled_back_disabled"
+          bash "${GDIR}/lottus-gpu-unlock-ctl" status --root "${TMP_ROOT}" | grep -Fxq "state=disabled"
+
+          echo "quiet splash lottus.gpu_unlock=0" > "${TMP_ROOT}/proc/cmdline"
+          bash "${GDIR}/lottus-gpu-unlock-ctl" status --root "${TMP_ROOT}" | grep -Fxq "state=blocked_by_safe_mode"
+          if bash "${GDIR}/lottus-gpu-unlock-ctl" enable --root "${TMP_ROOT}" >/dev/null 2>&1; then
+            echo "ERROR: lottus-gpu-unlock-ctl allowed enable while lottus.gpu_unlock=0 was active!" >&2
+            exit 1
+          fi
+          rm -rf "${TMP_ROOT}"
+
       - name: Validate archiso profile & Purple Obsidian boot theme
         shell: bash
         run: |
@@ -141,10 +194,17 @@ jobs:
           bash -n iso/profile/profiledef.sh
           bash -n iso/scripts/stage-lottus-payload.sh
           bash -n iso/scripts/lottus-first-boot-check
-          if grep -RniE "gpu[-_ ]?unlock" iso packaging/boot; then
-            echo "ERROR: Prohibited gpu-unlock reference in iso/ or packaging/boot/!" >&2
+          if grep -niE "gpu[-_ ]?unlock" iso/profile/packages.x86_64; then
+            echo "ERROR: Live ISO packages.x86_64 must NOT pre-install gpu-unlock by default!" >&2
             exit 1
           fi
+          if grep -RniE "gpu_unlock=1" iso packaging/boot; then
+            echo "ERROR: Boot configs must NEVER force lottus.gpu_unlock=1!" >&2
+            exit 1
+          fi
+          grep -Fq "lottus.gpu_unlock=0" iso/profile/grub/grub.cfg
+          grep -Fq "lottus.gpu_unlock=0" iso/profile/grub/loopback.cfg
+          grep -Fq "lottus.gpu_unlock=0" iso/profile/syslinux/archiso_sys-linux.cfg
           CR="$(printf "\r")"
           while IFS= read -r -d "" f; do
             case "${f}" in

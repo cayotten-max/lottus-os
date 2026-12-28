@@ -1,6 +1,9 @@
 //! Versioned NDJSON request/response protocol and typed snapshots shared by `lottusd` and `lottus`.
 
-use lottus_core::{DisplayInfo, DoctorReport, GpuTelemetry, KernelInfo, SchedulerStatus};
+use lottus_core::{
+    DisplayInfo, DoctorReport, GpuTelemetry, GpuUnlockAction, GpuUnlockPreflight,
+    GpuUnlockTransactionReport, KernelInfo, SchedulerStatus,
+};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
@@ -188,8 +191,17 @@ pub enum IpcRequest {
     KernelInfo,
     /// Queries `lottus-shell` Wayland session, compositor, 2-monitor layout, and 4K HDR/165Hz status.
     ShellStatus,
-    /// Runs the 6-pillar first-boot hardware & session diagnostic (`lottus doctor`).
+    /// Runs the 7-pillar first-boot & Phase 7 hardware diagnostic (`lottus doctor`).
     Doctor,
+    /// Queries Phase 7 atomic **`lottus-gpu-unlock`** preflight & status (`lottus gpu-unlock status`).
+    GpuUnlockStatus,
+    /// Executes an atomic **`lottus-gpu-unlock`** transaction (`enable`, `disable`, `rollback`).
+    GpuUnlockAction {
+        /// Requested atomic action.
+        action: GpuUnlockAction,
+        /// When `true`, validates and previews touched files without mutating disk.
+        dry_run: bool,
+    },
 }
 
 /// Structured remote error returned inside [`IpcResponse::Error`].
@@ -588,6 +600,10 @@ pub enum IpcResponse {
     ShellStatus(ShellStatusSnapshot),
     /// Reply to [`IpcRequest::Doctor`].
     Doctor(DoctorReport),
+    /// Reply to [`IpcRequest::GpuUnlockStatus`].
+    GpuUnlockStatus(GpuUnlockPreflight),
+    /// Reply to [`IpcRequest::GpuUnlockAction`].
+    GpuUnlockAction(GpuUnlockTransactionReport),
     /// Structured domain/protocol error returned by `lottusd`.
     Error(IpcErrorPayload),
 }

@@ -1,9 +1,14 @@
-//! Local AI runtime configurations (`Ollama`, `llama.cpp`, `ComfyUI`) and Phase 7 `gpu-unlock` placeholder.
+//! Local AI runtime configurations (`Ollama`, `llama.cpp`, `ComfyUI`) and Phase 7 atomic
+//! **`lottus-gpu-unlock`** integration.
 //!
-//! Per Golden Rule 4 of `AI_ROADMAP.md`, no `gpu-unlock` kernel module is compiled or activated
-//! prior to Phase 7 (90% -> 100%, after real Linux bare-metal boot).
+//! Enforces the Phase 7 Atomic Safety Contract: `lottus-gpu-unlock` is strictly opt-in,
+//! disabled by default, decoupled from `linux-lottus`, and supports instant rollback.
 
+use lottus_core::{GpuUnlockAction, GpuUnlockPreflight, GpuUnlockTransactionReport};
 use serde::{Deserialize, Serialize};
+
+use crate::error::ControlResult;
+use crate::gpu_unlock::GpuUnlockController;
 
 /// Supported local AI inference and image-generation runtimes managed by **`Lottus Control`**.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -72,35 +77,12 @@ pub struct LocalAiServiceConfig {
     pub vram_budget_mib: u32,
 }
 
-/// Strictly informational Phase 7 placeholder obeying Golden Rule 4 (`AI_ROADMAP.md`).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct GpuUnlockPlaceholder {
-    /// Always `false` prior to Phase 7.
-    pub kernel_module_compiled: bool,
-    /// Always `false` prior to Phase 7.
-    pub active: bool,
-    /// Official phase gate message displayed in **`Lottus Control`**.
-    pub status_badge: &'static str,
-    /// Architectural explanation for the user.
-    pub notice: &'static str,
-}
-
-impl Default for GpuUnlockPlaceholder {
-    fn default() -> Self {
-        Self {
-            kernel_module_compiled: false,
-            active: false,
-            status_badge: "Reservado para Fase 7 (após boot real Linux)",
-            notice: "Regra 4 do AI_ROADMAP.md: nenhum módulo de kernel gpu-unlock é compilado ou ativado durante o desenvolvimento no Windows. A integração atômica com linux-lottus e perfis de boot (IA + Gaming / Gaming Puro) ocorrerá na Etapa 7.1.",
-        }
-    }
-}
-
-/// Manages local AI service preferences (`Ollama`, `llama.cpp`, `ComfyUI`) and Phase 7 guardrails.
+/// Manages local AI service preferences (`Ollama`, `llama.cpp`, `ComfyUI`) and the Phase 7
+/// atomic **`lottus-gpu-unlock`** controller.
 #[derive(Debug, Clone)]
 pub struct AiConfigManager {
     services: Vec<LocalAiServiceConfig>,
-    gpu_unlock: GpuUnlockPlaceholder,
+    gpu_unlock: GpuUnlockController,
 }
 
 impl Default for AiConfigManager {
@@ -110,8 +92,18 @@ impl Default for AiConfigManager {
 }
 
 impl AiConfigManager {
-    /// Initializes tuned default settings for `RTX 3060 12GB` + `Intel Xeon`.
+    /// Initializes tuned default settings for `RTX 3060 12GB` + `Intel Xeon` with host `gpu-unlock` probes.
     pub fn new() -> Self {
+        Self::with_gpu_unlock_controller(GpuUnlockController::new())
+    }
+
+    /// Initializes deterministic simulated settings (used by headless unit tests).
+    pub fn simulated() -> Self {
+        Self::with_gpu_unlock_controller(GpuUnlockController::simulated())
+    }
+
+    /// Initializes with an explicit [`GpuUnlockController`].
+    pub fn with_gpu_unlock_controller(gpu_unlock: GpuUnlockController) -> Self {
         Self {
             services: vec![
                 LocalAiServiceConfig {
@@ -150,7 +142,7 @@ impl AiConfigManager {
                     vram_budget_mib: 11_000,
                 },
             ],
-            gpu_unlock: GpuUnlockPlaceholder::default(),
+            gpu_unlock,
         }
     }
 
@@ -159,9 +151,25 @@ impl AiConfigManager {
         &self.services
     }
 
-    /// Returns the Phase 7 read-only `gpu-unlock` placeholder info.
-    pub const fn gpu_unlock_info(&self) -> &GpuUnlockPlaceholder {
-        &self.gpu_unlock
+    /// Runs the Phase 7 atomic **`lottus-gpu-unlock`** preflight probe.
+    pub fn gpu_unlock_preflight(&self, nvidia_gpu_model: Option<&str>) -> GpuUnlockPreflight {
+        self.gpu_unlock.preflight(nvidia_gpu_model)
+    }
+
+    /// Returns the most recent atomic **`lottus-gpu-unlock`** transaction report, if any.
+    pub const fn gpu_unlock_last_transaction(&self) -> Option<&GpuUnlockTransactionReport> {
+        self.gpu_unlock.last_transaction()
+    }
+
+    /// Applies an atomic `enable`, `disable`, or `rollback` action (live or `--dry-run`).
+    pub fn apply_gpu_unlock_action(
+        &mut self,
+        action: GpuUnlockAction,
+        dry_run: bool,
+        nvidia_gpu_model: Option<&str>,
+    ) -> ControlResult<GpuUnlockTransactionReport> {
+        self.gpu_unlock
+            .apply_action(action, dry_run, nvidia_gpu_model)
     }
 
     /// Toggles whether a local AI service is enabled.
@@ -195,15 +203,38 @@ impl AiConfigManager {
 
 #[cfg(test)]
 mod tests {
+    use lottus_core::GpuUnlockState;
+
     use super::*;
 
     #[test]
-    fn ai_hub_manages_toggles_and_enforces_phase_7_gpu_unlock_guardrail() {
-        let mut hub = AiConfigManager::new();
+    fn ai_hub_manages_toggles_and_atomic_phase_7_gpu_unlock() {
+        let mut hub = AiConfigManager::simulated();
         assert_eq!(hub.services().len(), 3);
-        assert!(!hub.gpu_unlock_info().kernel_module_compiled);
-        assert!(!hub.gpu_unlock_info().active);
-        assert!(hub.gpu_unlock_info().status_badge.contains("Fase 7"));
+        assert_eq!(
+            hub.gpu_unlock_preflight(Some("NVIDIA GeForce RTX 3060"))
+                .state,
+            GpuUnlockState::Disabled
+        );
+
+        let tx = hub
+            .apply_gpu_unlock_action(
+                GpuUnlockAction::Enable,
+                false,
+                Some("NVIDIA GeForce RTX 3060"),
+            )
+            .expect("atomic enable");
+        assert_eq!(tx.resulting_state, GpuUnlockState::Enabled);
+        assert!(hub.gpu_unlock_last_transaction().is_some());
+
+        let rb = hub
+            .apply_gpu_unlock_action(
+                GpuUnlockAction::Rollback,
+                false,
+                Some("NVIDIA GeForce RTX 3060"),
+            )
+            .expect("atomic rollback");
+        assert_eq!(rb.resulting_state, GpuUnlockState::Disabled);
 
         hub.set_flash_attention(LocalAiServiceKind::Ollama, false);
         assert!(!hub.services()[0].flash_attention);

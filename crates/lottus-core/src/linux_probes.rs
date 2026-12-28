@@ -374,9 +374,9 @@ pub fn read_drm_displays(sys_root: &Path, wayland_display: Option<&str>) -> Vec<
     displays
 }
 
-/// Official Rule 4 guardrail notice stating that `gpu-unlock` stays deferred until Phase 7.
+/// Official Phase 7 Atomic Safety Contract summary for **`lottus-gpu-unlock`**.
 pub const GPU_UNLOCK_PHASE7_NOTICE: &str =
-    "Reservado para Fase 7 (após boot real Linux — Regra 4 do AI_ROADMAP.md)";
+    "Fase 7 — Módulo atômico opt-in (desativado por padrão; `lottus gpu-unlock status`)";
 
 /// Kernel preemption model detected from `/proc/cmdline` and `/proc/version`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -483,6 +483,11 @@ pub fn probe_kernel_info_from_root(root: &Path) -> KernelInfo {
     let is_lottus_kernel = os_release.to_ascii_lowercase().contains("lottus")
         || version_string.to_ascii_lowercase().contains("lottus");
     let preempt_mode = detect_preempt_mode(&version_string, &cmdline);
+    let gpu_unlock_preflight = crate::gpu_unlock::probe_gpu_unlock_from_root(root, None);
+    let gpu_unlock_status = format!(
+        "Fase 7 (Atômico Opt-in) — {}",
+        gpu_unlock_preflight.state.label()
+    );
 
     KernelInfo {
         os_release,
@@ -494,7 +499,7 @@ pub fn probe_kernel_info_from_root(root: &Path) -> KernelInfo {
         sched_ext_available,
         bore_enabled: sched.bore_enabled,
         ntsync_available,
-        gpu_unlock_status: GPU_UNLOCK_PHASE7_NOTICE.to_owned(),
+        gpu_unlock_status,
     }
 }
 
@@ -612,9 +617,9 @@ pub struct DoctorReport {
     pub warn_count: usize,
     /// Count of checks in [`DoctorSeverity::Fail`].
     pub fail_count: usize,
-    /// Ordered list of the 6 first-boot diagnostic pillars.
+    /// Ordered list of the 7 first-boot & Phase 7 diagnostic pillars.
     pub checks: Vec<DoctorCheck>,
-    /// Explicit Rule 4 reminder stating `gpu-unlock` stays deferred to Phase 7.
+    /// Phase 7 atomic `lottus-gpu-unlock` opt-in status summary.
     pub gpu_unlock_notice: String,
 }
 
@@ -694,6 +699,8 @@ pub fn probe_first_boot_pillars_from_root(
 
     let umu_ok = path_dirs.iter().any(|d| d.join("umu-run").is_file());
     let vulkan_icds = count_vulkan_icds(&root.join("usr/share/vulkan/icd.d"));
+    let gpu_unlock = crate::gpu_unlock::probe_gpu_unlock_from_root(root, None);
+    let gpu_unlock_notice = format!("Fase 7 (Atômico Opt-in) — {}", gpu_unlock.summary);
 
     let checks = vec![
         build_kernel_doctor_check(&kernel),
@@ -746,6 +753,7 @@ pub fn probe_first_boot_pillars_from_root(
             detail: "Verifica /usr/share/vulkan/icd.d/*.json (nvidia_icd.json) e umu-run no PATH."
                 .to_owned(),
         },
+        build_gpu_unlock_doctor_check(&gpu_unlock),
     ];
 
     let mut report = DoctorReport {
@@ -758,7 +766,7 @@ pub fn probe_first_boot_pillars_from_root(
         warn_count: 0,
         fail_count: 0,
         checks,
-        gpu_unlock_notice: GPU_UNLOCK_PHASE7_NOTICE.to_owned(),
+        gpu_unlock_notice,
     };
     report.recompute_totals();
     report
@@ -832,6 +840,15 @@ pub fn probe_host_doctor_base() -> DoctorReport {
                 summary: "Windows Dev (umu-run, Proton-CachyOS e Vulkan ICD ativos no Linux)"
                     .to_owned(),
                 detail: "Use `lottus game stack` para detalhes completos por componente.".to_owned(),
+            },
+            DoctorCheck {
+                id: "gpu_unlock".to_owned(),
+                pillar: "7. Modulo lottus-gpu-unlock (Atomico Opt-in)".to_owned(),
+                severity: DoctorSeverity::DevMode,
+                summary: "Modo Windows Dev (opt-in desativado por padrao; simulacao segura)"
+                    .to_owned(),
+                detail: "Use `lottus gpu-unlock status` ou Lottus Control (reversivel via `lottus.gpu_unlock=0`)."
+                    .to_owned(),
             },
         ];
 
@@ -943,6 +960,30 @@ fn build_displays_doctor_check(displays: &[DisplayInfo]) -> DoctorCheck {
         },
         summary,
         detail: "Leitura direta de /sys/class/drm/card*-*/{status,modes,vrr_capable}.".to_owned(),
+    }
+}
+
+fn build_gpu_unlock_doctor_check(preflight: &crate::gpu_unlock::GpuUnlockPreflight) -> DoctorCheck {
+    use crate::gpu_unlock::GpuUnlockState;
+
+    let severity = match preflight.state {
+        GpuUnlockState::Disabled | GpuUnlockState::Enabled | GpuUnlockState::BlockedBySafeMode => {
+            DoctorSeverity::Pass
+        }
+        GpuUnlockState::MissingHeaders => DoctorSeverity::Warn,
+        GpuUnlockState::WindowsDevMode => DoctorSeverity::DevMode,
+    };
+
+    DoctorCheck {
+        id: "gpu_unlock".to_owned(),
+        pillar: "7. Modulo lottus-gpu-unlock (Atomico Opt-in)".to_owned(),
+        severity,
+        summary: preflight.summary.clone(),
+        detail: format!(
+            "Config: {} • Secure Boot: {} • Controle: `lottus gpu-unlock status`",
+            preflight.config_state.label(),
+            preflight.secure_boot.label()
+        ),
     }
 }
 
@@ -1395,11 +1436,20 @@ mod tests {
         assert!(grub_cfg.contains("LottusOS (Safe Graphics / nomodeset)"));
         assert!(grub_cfg.contains("quiet splash"));
         assert!(grub_cfg.contains("nvidia_drm.modeset=1 nvidia_drm.fbdev=1"));
+        assert!(grub_cfg.contains("lottus.gpu_unlock=0"));
+        assert!(!grub_cfg.contains("lottus.gpu_unlock=1"));
         assert!(mkinit.contains("nvidia nvidia_modeset nvidia_uvm nvidia_drm"));
         assert!(mkinit.contains("plymouth"));
         assert!(modprobe.contains("options nvidia_drm modeset=1 fbdev=1"));
         assert!(preset.contains("enable lottusd.service"));
         assert!(preset.contains("enable greetd.service"));
+
+        // Phase 7 Atomic Safety Contract: Live ISO never pre-installs gpu-unlock by default
+        assert!(
+            !packages.to_ascii_lowercase().contains("gpu-unlock")
+                && !packages.to_ascii_lowercase().contains("gpu_unlock"),
+            "Phase 7 Safety Contract violation: Live ISO packages.x86_64 must stay opt-in clean"
+        );
 
         for (name, content) in [
             ("profiledef.sh", &profiledef),
@@ -1412,10 +1462,9 @@ mod tests {
             ("stage-lottus-payload.sh", &stage_sh),
         ] {
             assert!(!content.contains('\r'), "CRLF found in {name}");
-            let lower = content.to_ascii_lowercase();
             assert!(
-                !lower.contains("gpu-unlock") && !lower.contains("gpu_unlock"),
-                "Rule 4 violation in {name}"
+                !content.to_ascii_lowercase().contains("gpu_unlock=1"),
+                "Phase 7 Safety Contract violation: {name} must never force gpu_unlock=1"
             );
         }
     }
@@ -1439,6 +1488,13 @@ mod tests {
         fs::create_dir_all(&bin_dir).expect("bin");
 
         fs::write(root.join("proc/sys/kernel/osrelease"), "6.14.11-1-lottus\n").expect("osrel");
+        fs::create_dir_all(root.join("usr/lib/modules/6.14.11-1-lottus/build")).expect("headers");
+        fs::create_dir_all(root.join("etc/modprobe.d")).expect("modprobe");
+        fs::write(
+            root.join(crate::gpu_unlock::GPU_UNLOCK_BLACKLIST_REL),
+            crate::gpu_unlock::DEFAULT_BLACKLIST_CONF,
+        )
+        .expect("gpu unlock blacklist");
         fs::write(
             root.join("proc/version"),
             "Linux 6.14.11-1-lottus PREEMPT_DYNAMIC\n",
@@ -1446,7 +1502,7 @@ mod tests {
         .expect("ver");
         fs::write(
             root.join("proc/cmdline"),
-            "quiet splash nvidia_drm.modeset=1\n",
+            "quiet splash nvidia_drm.modeset=1 lottus.gpu_unlock=0\n",
         )
         .expect("cmd");
         fs::write(root.join("sys/kernel/sched_ext/state"), "enabled\n").expect("scx");
@@ -1478,8 +1534,8 @@ mod tests {
         let report =
             probe_first_boot_pillars_from_root(&root, Some("wayland-0"), Some(&rt_dir), &[bin_dir]);
         assert!(report.is_live_iso);
-        assert_eq!(report.checks.len(), 6);
-        assert_eq!(report.pass_count, 6);
+        assert_eq!(report.checks.len(), 7);
+        assert_eq!(report.pass_count, 7);
         assert_eq!(report.fail_count, 0);
         assert_eq!(report.overall_status, DoctorSeverity::Pass);
         assert!(report.gpu_unlock_notice.contains("Fase 7"));

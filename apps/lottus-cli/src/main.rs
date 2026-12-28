@@ -97,8 +97,10 @@ fn save_report_file(path: &Path, content: &str) -> std::io::Result<()> {
 mod tests {
     use clap::Parser;
     use lottus_core::{
-        ColorSpace, DisplayInfo, GPU_UNLOCK_PHASE7_NOTICE, GpuTelemetry, HdrStatus, KernelInfo,
-        KernelPreemptMode, SyncFeatures,
+        AtomicFileOp, ColorSpace, DisplayInfo, DkmsStatus, GPU_UNLOCK_PHASE7_NOTICE, GpuTelemetry,
+        GpuUnlockAction, GpuUnlockConfigState, GpuUnlockPreflight, GpuUnlockState,
+        GpuUnlockTransactionReport, HdrStatus, KernelInfo, KernelPreemptMode, SecureBootState,
+        SyncFeatures,
     };
     use lottus_ipc::{
         DaemonStatus, DisplayProfileArg, GameLaunchPlanSnapshot, GameLaunchResultSnapshot,
@@ -234,6 +236,35 @@ mod tests {
             (
                 &["lottus", "--json", "doctor", "--save-report", "report.json"],
                 IpcRequest::Doctor,
+            ),
+            (
+                &["lottus", "gpu-unlock", "status"],
+                IpcRequest::GpuUnlockStatus,
+            ),
+            (
+                &["lottus", "--json", "gpu-unlock", "status"],
+                IpcRequest::GpuUnlockStatus,
+            ),
+            (
+                &["lottus", "gpu-unlock", "enable", "--dry-run"],
+                IpcRequest::GpuUnlockAction {
+                    action: GpuUnlockAction::Enable,
+                    dry_run: true,
+                },
+            ),
+            (
+                &["lottus", "gpu-unlock", "disable", "--dry-run"],
+                IpcRequest::GpuUnlockAction {
+                    action: GpuUnlockAction::Disable,
+                    dry_run: true,
+                },
+            ),
+            (
+                &["lottus", "gpu-unlock", "rollback"],
+                IpcRequest::GpuUnlockAction {
+                    action: GpuUnlockAction::Rollback,
+                    dry_run: false,
+                },
             ),
         ];
         for (argv, expected) in cases {
@@ -490,9 +521,61 @@ mod tests {
         let parsed: serde_json::Value =
             serde_json::from_str(&json_out).expect("doctor --json must be valid JSON");
         assert_eq!(parsed["kind"], "doctor");
-        assert_eq!(parsed["data"]["checks"].as_array().map(Vec::len), Some(6));
+        assert_eq!(parsed["data"]["checks"].as_array().map(Vec::len), Some(7));
 
         let _ = std::fs::remove_file(&report_path);
+    }
+
+    #[test]
+    fn gpu_unlock_formatters_produce_valid_human_and_json_output() {
+        let preflight = GpuUnlockPreflight {
+            platform_os: "linux".to_owned(),
+            kernel_release: "6.14.11-1-lottus".to_owned(),
+            nvidia_gpu_detected: true,
+            nvidia_gpu_model: Some("NVIDIA GeForce RTX 3060".to_owned()),
+            kernel_headers_installed: true,
+            kernel_headers_path: Some("/usr/lib/modules/6.14.11-1-lottus/build".to_owned()),
+            dkms_status: DkmsStatus::Installed("0.1.0".to_owned()),
+            secure_boot: SecureBootState::Disabled,
+            cmdline_safe_block: None,
+            module_loaded: false,
+            config_state: GpuUnlockConfigState::BlacklistedDisabled,
+            state: GpuUnlockState::Disabled,
+            warnings: Vec::new(),
+            summary: "Desativado (Opt-in Padrão) • Perfil: Gaming Puro".to_owned(),
+        };
+
+        let status_resp = IpcResponse::GpuUnlockStatus(preflight.clone());
+        let (human, err) = format_response(&status_resp, false);
+        assert!(!err);
+        assert!(human.contains("RTX 3060"));
+        assert!(human.contains("DKMS v0.1.0"));
+
+        let (json_out, _) = format_response(&status_resp, true);
+        let parsed: serde_json::Value =
+            serde_json::from_str(&json_out).expect("gpu-unlock status --json must be valid JSON");
+        assert_eq!(parsed["kind"], "gpu_unlock_status");
+        assert_eq!(parsed["data"]["state"], "disabled");
+
+        let tx_resp = IpcResponse::GpuUnlockAction(GpuUnlockTransactionReport {
+            action: GpuUnlockAction::Enable,
+            dry_run: true,
+            applied: false,
+            previous_state: GpuUnlockState::Disabled,
+            resulting_state: GpuUnlockState::Enabled,
+            backup_path: Some("/var/lib/lottus/gpu-unlock/backup-latest".to_owned()),
+            planned_ops: vec![AtomicFileOp {
+                path: "/etc/modules-load.d/lottus-gpu-unlock.conf".to_owned(),
+                operation: "write_atomic".to_owned(),
+                detail: "Opt-in".to_owned(),
+            }],
+            summary: "[Dry-Run] Plano validado".to_owned(),
+            preflight,
+        });
+        let (tx_human, tx_err) = format_response(&tx_resp, false);
+        assert!(!tx_err);
+        assert!(tx_human.contains("DRY-RUN"));
+        assert!(tx_human.contains("write_atomic"));
     }
 
     #[tokio::test]

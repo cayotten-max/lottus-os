@@ -9,6 +9,7 @@
 #![forbid(unsafe_code)]
 
 pub mod error;
+pub mod gpu_unlock;
 pub mod identity;
 pub mod linux_probes;
 pub mod paths;
@@ -16,6 +17,13 @@ pub mod platform;
 pub mod traits;
 
 pub use error::{CoreResult, PlatformError};
+pub use gpu_unlock::{
+    AtomicFileOp, DEFAULT_BLACKLIST_CONF, DEFAULT_MODULES_LOAD_CONF, DkmsStatus,
+    GPU_UNLOCK_BACKUP_REL, GPU_UNLOCK_BLACKLIST_REL, GPU_UNLOCK_MODULES_LOAD_REL, GpuUnlockAction,
+    GpuUnlockConfigState, GpuUnlockPreflight, GpuUnlockState, GpuUnlockTransactionReport,
+    SecureBootState, execute_gpu_unlock_transaction_in_root, probe_gpu_unlock_from_root,
+    probe_host_gpu_unlock,
+};
 pub use identity::{
     CoreThemePalette, FRAME_BUDGET_165HZ, FrameBudget, OS_CODENAME, OS_NAME, RgbaColor,
     TARGET_REFRESH_RATE_HZ, ThemeMode, palette,

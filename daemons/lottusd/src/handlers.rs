@@ -4,7 +4,8 @@ use std::sync::Arc;
 
 use lottus_control_core::{DisplayPreset, GpuTelemetrySource, SchedulerEngine, profile_label};
 use lottus_core::{
-    DoctorSeverity, OS_CODENAME, OS_NAME, probe_host_doctor_base, probe_host_kernel_info,
+    DoctorSeverity, GpuUnlockAction, GpuUnlockState, OS_CODENAME, OS_NAME, probe_host_doctor_base,
+    probe_host_kernel_info,
 };
 use lottus_fps_core::build_overlay_env_plan;
 use lottus_games_core::{
@@ -55,6 +56,10 @@ pub(crate) async fn dispatch(state: Arc<DaemonState>, request: IpcRequest) -> Ip
         IpcRequest::KernelInfo => handle_kernel_info().await,
         IpcRequest::ShellStatus => handle_shell_status(&state).await,
         IpcRequest::Doctor => handle_doctor(&state).await,
+        IpcRequest::GpuUnlockStatus => handle_gpu_unlock_status(&state).await,
+        IpcRequest::GpuUnlockAction { action, dry_run } => {
+            handle_gpu_unlock_action(&state, action, dry_run).await
+        }
     }
 }
 
@@ -506,18 +511,20 @@ async fn handle_doctor(state: &DaemonState) -> IpcResponse {
         Err(err) => return err_response("doctor_error", err.to_string()),
     };
 
-    if let Ok(sample) = state.telemetry.sample_async().await
-        && let Some(video) = report.check_mut("video_wayland")
-    {
-        video.detail = format!(
-            "GPU: {} [{}] ({}°C, VRAM {}/{} MiB) • {}",
-            sample.gpu.name,
-            sample.gpu_source.badge_label(),
-            sample.gpu.temperature_celsius,
-            sample.gpu.vram_used_mib,
-            sample.gpu.vram_total_mib,
-            video.detail
-        );
+    let mut detected_gpu_model: Option<String> = None;
+    if let Ok(sample) = state.telemetry.sample_async().await {
+        detected_gpu_model = Some(sample.gpu.name.clone());
+        if let Some(video) = report.check_mut("video_wayland") {
+            video.detail = format!(
+                "GPU: {} [{}] ({}°C, VRAM {}/{} MiB) • {}",
+                sample.gpu.name,
+                sample.gpu_source.badge_label(),
+                sample.gpu.temperature_celsius,
+                sample.gpu.vram_used_mib,
+                sample.gpu.vram_total_mib,
+                video.detail
+            );
+        }
     }
 
     if let Some(daemon_chk) = report.check_mut("daemon_ipc") {
@@ -536,8 +543,58 @@ async fn handle_doctor(state: &DaemonState) -> IpcResponse {
         gaming_chk.detail = stack.summary_line();
     }
 
+    let unlock_preflight = {
+        let ctrl = state.gpu_unlock.lock().await;
+        ctrl.preflight(detected_gpu_model.as_deref())
+    };
+    report.gpu_unlock_notice = format!("Fase 7 (Atômico Opt-in) — {}", unlock_preflight.summary);
+    if let Some(unlock_chk) = report.check_mut("gpu_unlock") {
+        unlock_chk.severity = match unlock_preflight.state {
+            GpuUnlockState::Disabled
+            | GpuUnlockState::Enabled
+            | GpuUnlockState::BlockedBySafeMode => DoctorSeverity::Pass,
+            GpuUnlockState::MissingHeaders => DoctorSeverity::Warn,
+            GpuUnlockState::WindowsDevMode => DoctorSeverity::DevMode,
+        };
+        unlock_chk.summary = unlock_preflight.summary;
+        unlock_chk.detail = format!(
+            "Config: {} • Secure Boot: {} • Controle: `lottus gpu-unlock status`",
+            unlock_preflight.config_state.label(),
+            unlock_preflight.secure_boot.label()
+        );
+    }
+
     report.recompute_totals();
     IpcResponse::Doctor(report)
+}
+
+async fn handle_gpu_unlock_status(state: &DaemonState) -> IpcResponse {
+    let gpu_model = state
+        .telemetry
+        .sample_async()
+        .await
+        .ok()
+        .map(|s| s.gpu.name);
+    let ctrl = state.gpu_unlock.lock().await;
+    IpcResponse::GpuUnlockStatus(ctrl.preflight(gpu_model.as_deref()))
+}
+
+async fn handle_gpu_unlock_action(
+    state: &DaemonState,
+    action: GpuUnlockAction,
+    dry_run: bool,
+) -> IpcResponse {
+    let gpu_model = state
+        .telemetry
+        .sample_async()
+        .await
+        .ok()
+        .map(|s| s.gpu.name);
+    let mut ctrl = state.gpu_unlock.lock().await;
+    match ctrl.apply_action(action, dry_run, gpu_model.as_deref()) {
+        Ok(report) => IpcResponse::GpuUnlockAction(report),
+        Err(err) => err_response("gpu_unlock_error", err.to_string()),
+    }
 }
 
 fn map_package_summary(app: &UnifiedApp) -> Option<PackageSummary> {

@@ -366,12 +366,11 @@ fn view_scheduler_engine_card<'a>(
     .into()
 }
 
-/// Renders Tab 4: **IA Local & GPU Unlock** (Ollama, `llama.cpp`, `ComfyUI` + Phase 7 guardrail).
+/// Renders Tab 4: **IA Local & GPU Unlock** (Ollama, `llama.cpp`, `ComfyUI` + Phase 7 Atomic GPU Unlock).
 pub fn view_ai_tab<'a>(
     app: &'a LottusControlApp,
     tokens: &PurpleObsidianTokens,
 ) -> Element<'a, Message> {
-    let tokens_copy = *tokens;
     let mut services_col = column![].spacing(spacing::MD).width(Length::Fill);
 
     for svc in app.ai_hub.services() {
@@ -427,48 +426,143 @@ pub fn view_ai_tab<'a>(
         );
     }
 
-    let unlock = app.ai_hub.gpu_unlock_info();
-    let unlock_card = container(
-        column![
-            row![
-                text("Módulo lottus-gpu-unlock (FP16 / IA Local)")
-                    .size(16)
-                    .color(tokens.text_primary),
-                space::horizontal(),
-                status_badge_themed(unlock.status_badge, BadgeTone::Warning, tokens),
-            ]
-            .align_y(Alignment::Center),
-            text(unlock.notice).size(12.5).color(tokens.text_secondary),
-            row![
-                status_badge_themed("Módulo Kernel: NÃO COMPILADO", BadgeTone::Neutral, tokens),
-                status_badge_themed(
-                    "Status: Inativo (Placeholder Seguro)",
-                    BadgeTone::Neutral,
-                    tokens
-                ),
-            ]
-            .spacing(8),
-        ]
-        .spacing(8),
-    )
-    .width(Length::Fill)
-    .padding(Padding::new(spacing::MD))
-    .style(move |_| container::Style {
-        background: Some(Background::Color(with_alpha(
-            tokens_copy.obsidian_surface,
-            0.78,
-        ))),
-        border: Border {
-            color: with_alpha(tokens_copy.warning, 0.55),
-            width: 1.2,
-            radius: radius::MD.into(),
-        },
-        ..container::Style::default()
-    });
+    let unlock_card = view_gpu_unlock_card(app, tokens);
 
     column![services_col, unlock_card]
         .spacing(spacing::MD)
         .width(Length::Fill)
+        .into()
+}
+
+fn gpu_unlock_preflight_badges<'a>(
+    preflight: &lottus_core::GpuUnlockPreflight,
+    tokens: &PurpleObsidianTokens,
+) -> Element<'a, Message> {
+    use lottus_core::SecureBootState;
+
+    let sb_tone = match preflight.secure_boot {
+        SecureBootState::Enabled => BadgeTone::Warning,
+        SecureBootState::Disabled => BadgeTone::Success,
+        SecureBootState::UnsupportedOrUnknown => BadgeTone::Neutral,
+    };
+
+    row![
+        status_badge_themed(
+            format!("Perfil: {}", preflight.state.boot_profile_label()),
+            BadgeTone::Accent,
+            tokens,
+        ),
+        status_badge_themed(
+            format!(
+                "Headers DKMS: {}",
+                if preflight.kernel_headers_installed {
+                    "OK"
+                } else {
+                    "Ausentes"
+                }
+            ),
+            if preflight.kernel_headers_installed {
+                BadgeTone::Success
+            } else {
+                BadgeTone::Warning
+            },
+            tokens,
+        ),
+        status_badge_themed(
+            format!("DKMS: {}", preflight.dkms_status.label()),
+            BadgeTone::Neutral,
+            tokens,
+        ),
+        status_badge_themed(
+            format!("Secure Boot: {}", preflight.secure_boot.label()),
+            sb_tone,
+            tokens,
+        ),
+    ]
+    .spacing(8)
+    .into()
+}
+
+fn view_gpu_unlock_card<'a>(
+    app: &'a LottusControlApp,
+    tokens: &PurpleObsidianTokens,
+) -> Element<'a, Message> {
+    use lottus_core::{GpuUnlockAction, GpuUnlockState};
+
+    let tokens_copy = *tokens;
+    let gpu_model = app.latest_sample.as_ref().map(|s| s.gpu.name.as_str());
+    let preflight = app.ai_hub.gpu_unlock_preflight(gpu_model);
+
+    let (state_tone, border_accent) = match preflight.state {
+        GpuUnlockState::Enabled => (BadgeTone::Success, tokens_copy.success),
+        GpuUnlockState::Disabled => (BadgeTone::Neutral, tokens_copy.amethyst_primary),
+        GpuUnlockState::BlockedBySafeMode | GpuUnlockState::MissingHeaders => {
+            (BadgeTone::Warning, tokens_copy.warning)
+        }
+        GpuUnlockState::WindowsDevMode => (BadgeTone::Accent, tokens_copy.warning),
+    };
+
+    let mut card_col = column![
+        row![
+            text("GPU Unlock (Atômico — RTX 3060)")
+                .size(16)
+                .color(tokens.text_primary),
+            space::horizontal(),
+            status_badge_themed(preflight.state.label(), state_tone, tokens),
+        ]
+        .align_y(Alignment::Center),
+        text(
+            "Contrato de Segurança Atômica (Fase 7): módulo DKMS estritamente opt-in, desativado por padrão no boot/Live ISO e independente do kernel linux-lottus. Emergência via GRUB: `lottus.gpu_unlock=0`."
+        )
+        .size(12.5)
+        .color(tokens.text_secondary),
+        gpu_unlock_preflight_badges(&preflight, tokens),
+        row![
+            glass_toggle(
+                "Simulação Segura (--dry-run)",
+                app.gpu_unlock_dry_run,
+                Message::ToggleGpuUnlockDryRun,
+            ),
+            space::horizontal(),
+            lottus_button("Ativar (Opt-in)", ButtonVariant::Primary)
+                .on_press(Message::TriggerGpuUnlockAction(GpuUnlockAction::Enable)),
+            lottus_button("Desativar", ButtonVariant::Secondary)
+                .on_press(Message::TriggerGpuUnlockAction(GpuUnlockAction::Disable)),
+            lottus_button("Rollback de Emergência", ButtonVariant::Ghost)
+                .on_press(Message::TriggerGpuUnlockAction(GpuUnlockAction::Rollback)),
+        ]
+        .spacing(10)
+        .align_y(Alignment::Center),
+    ]
+    .spacing(10);
+
+    if let Some(tx) = app.ai_hub.gpu_unlock_last_transaction() {
+        card_col = card_col.push(
+            text(format!(
+                "Última auditoria: {} ({} operações planejadas)",
+                tx.summary,
+                tx.planned_ops.len()
+            ))
+            .size(12)
+            .color(tokens.text_muted),
+        );
+    }
+
+    container(card_col)
+        .width(Length::Fill)
+        .padding(Padding::new(spacing::MD))
+        .style(move |_| container::Style {
+            background: Some(Background::Color(with_alpha(
+                tokens_copy.obsidian_surface,
+                0.80,
+            ))),
+            border: Border {
+                color: with_alpha(border_accent, 0.58),
+                width: 1.25,
+                radius: radius::MD.into(),
+            },
+            ..container::Style::default()
+        })
         .into()
 }
 

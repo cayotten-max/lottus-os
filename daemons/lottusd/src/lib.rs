@@ -19,7 +19,9 @@ mod handlers;
 use std::sync::Arc;
 use std::time::Instant;
 
-use lottus_control_core::{DisplayController, SchedulerController, TelemetryCollector};
+use lottus_control_core::{
+    DisplayController, GpuUnlockController, SchedulerController, TelemetryCollector,
+};
 use lottus_core::active_platform_boxed;
 use lottus_fps_core::{OverlayConfig, OverlayHostBackend, default_overlay_host};
 use lottus_games_core::GamesDatabase;
@@ -68,6 +70,7 @@ pub(crate) struct DaemonState {
     pub telemetry: TelemetryCollector,
     pub displays: Mutex<DisplayController>,
     pub scheduler: Mutex<SchedulerController>,
+    pub gpu_unlock: Mutex<GpuUnlockController>,
     pub store: StoreService,
     pub games: GamesDatabase,
     pub fps_config: OverlayConfig,
@@ -97,6 +100,12 @@ impl DaemonState {
             SchedulerController::simulated()
         } else {
             SchedulerController::new()
+        };
+
+        let gpu_unlock = if config.simulated_hardware {
+            GpuUnlockController::simulated()
+        } else {
+            GpuUnlockController::new()
         };
 
         let store = if config.in_memory_db {
@@ -131,6 +140,7 @@ impl DaemonState {
             telemetry,
             displays: Mutex::new(displays),
             scheduler: Mutex::new(scheduler),
+            gpu_unlock: Mutex::new(gpu_unlock),
             store,
             games,
             fps_config,

@@ -3,7 +3,7 @@
 
 #![forbid(unsafe_code)]
 
-use lottus_core::HdrStatus;
+use lottus_core::{GpuUnlockAction, GpuUnlockState, HdrStatus};
 use lottus_ipc::{
     DisplayProfileArg, IPC_PROTOCOL_VERSION, IpcClient, IpcRequest, IpcResponse,
     SchedulerChoiceArg, unique_test_endpoint,
@@ -336,15 +336,91 @@ async fn end_to_end_ipc_daemon_handles_kernel_shell_and_doctor() {
         .expect("lottus doctor")
     {
         IpcResponse::Doctor(doc) => {
-            assert_eq!(doc.checks.len(), 6);
+            assert_eq!(doc.checks.len(), 7);
             assert!(
                 doc.checks.iter().any(
                     |c| c.id == "daemon_ipc" && c.severity == lottus_core::DoctorSeverity::Pass
                 )
             );
+            assert!(doc.checks.iter().any(|c| c.id == "gpu_unlock"));
             assert!(doc.gpu_unlock_notice.contains("Fase 7"));
         }
         other => panic!("unexpected doctor response: {other:?}"),
+    }
+
+    let stop = client.send(IpcRequest::DaemonStop).await.expect("stop");
+    assert!(matches!(stop, IpcResponse::ShuttingDown { .. }));
+    daemon.wait().await.expect("clean daemon shutdown");
+}
+
+#[tokio::test]
+async fn end_to_end_ipc_daemon_handles_gpu_unlock_atomic_lifecycle() {
+    let endpoint = unique_test_endpoint("e2e-gpu-unlock");
+    let daemon = start_daemon(&DaemonConfig::for_test(&endpoint)).expect("daemon must start");
+    let client = IpcClient::new(daemon.endpoint());
+
+    // 1. Initial status must be strictly opt-in Disabled
+    match client
+        .send(IpcRequest::GpuUnlockStatus)
+        .await
+        .expect("gpu-unlock status")
+    {
+        IpcResponse::GpuUnlockStatus(p) => {
+            assert_eq!(p.state, GpuUnlockState::Disabled);
+            assert!(p.nvidia_gpu_detected);
+            assert!(p.can_enable());
+        }
+        other => panic!("unexpected gpu-unlock status: {other:?}"),
+    }
+
+    // 2. Dry-run enable previews atomic ops without activating
+    match client
+        .send(IpcRequest::GpuUnlockAction {
+            action: GpuUnlockAction::Enable,
+            dry_run: true,
+        })
+        .await
+        .expect("gpu-unlock dry-run enable")
+    {
+        IpcResponse::GpuUnlockAction(tx) => {
+            assert!(tx.dry_run);
+            assert!(!tx.applied);
+            assert_eq!(tx.planned_ops.len(), 3);
+            assert_eq!(tx.resulting_state, GpuUnlockState::Enabled);
+        }
+        other => panic!("unexpected gpu-unlock dry-run enable: {other:?}"),
+    }
+
+    // 3. Explicit opt-in enable -> disable -> emergency rollback
+    match client
+        .send(IpcRequest::GpuUnlockAction {
+            action: GpuUnlockAction::Enable,
+            dry_run: false,
+        })
+        .await
+        .expect("gpu-unlock enable")
+    {
+        IpcResponse::GpuUnlockAction(tx) => {
+            assert!(tx.applied);
+            assert_eq!(tx.resulting_state, GpuUnlockState::Enabled);
+        }
+        other => panic!("unexpected gpu-unlock enable: {other:?}"),
+    }
+
+    match client
+        .send(IpcRequest::GpuUnlockAction {
+            action: GpuUnlockAction::Rollback,
+            dry_run: false,
+        })
+        .await
+        .expect("gpu-unlock rollback")
+    {
+        IpcResponse::GpuUnlockAction(tx) => {
+            assert!(tx.applied);
+            assert_eq!(tx.previous_state, GpuUnlockState::Enabled);
+            assert_eq!(tx.resulting_state, GpuUnlockState::Disabled);
+        }
+        other => panic!("unexpected gpu-unlock rollback: {other:?}"),
     }
 
     let stop = client.send(IpcRequest::DaemonStop).await.expect("stop");

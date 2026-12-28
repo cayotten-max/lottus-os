@@ -86,11 +86,18 @@ jobs:
               bash -n /work/iso/scripts/stage-lottus-payload.sh
               bash -n /work/iso/scripts/lottus-first-boot-check
 
-              echo "=== [2/6] Rule 4 audit (zero gpu-unlock references in iso/ and packaging/boot/) ==="
-              if grep -RniE "gpu[-_ ]?unlock" /work/iso /work/packaging/boot; then
-                echo "ERROR: Prohibited gpu-unlock reference detected!" >&2
+              echo "=== [2/6] Phase 7 Atomic Safety Contract (opt-in disabled by default on Live ISO) ==="
+              if grep -niE "gpu[-_ ]?unlock" /work/iso/profile/packages.x86_64; then
+                echo "ERROR: Live ISO packages.x86_64 must NOT pre-install gpu-unlock by default!" >&2
                 exit 1
               fi
+              if grep -RniE "gpu_unlock=1" /work/iso /work/packaging/boot; then
+                echo "ERROR: Boot configs must NEVER force lottus.gpu_unlock=1!" >&2
+                exit 1
+              fi
+              grep -Fq "lottus.gpu_unlock=0" /work/iso/profile/grub/grub.cfg
+              grep -Fq "lottus.gpu_unlock=0" /work/iso/profile/grub/loopback.cfg
+              grep -Fq "lottus.gpu_unlock=0" /work/iso/profile/syslinux/archiso_sys-linux.cfg
 
               echo "=== [3/6] Verifying LF line endings across all text scripts & configs ==="
               CR="$(printf "\r")"
