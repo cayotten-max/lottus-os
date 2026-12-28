@@ -82,6 +82,12 @@ pub enum Command {
         #[command(subcommand)]
         action: GpuUnlockCommand,
     },
+    /// **Lottus AI Hub** — runtimes locais (`Ollama`, `ComfyUI`, `llama.cpp`), orçamento VRAM 12 GB e Benchmark FP16.
+    Ai {
+        /// Ação do Lottus AI Hub.
+        #[command(subcommand)]
+        action: AiCommand,
+    },
     /// Controle e diagnóstico de conectividade do daemon `lottusd`.
     Daemon {
         /// Ação do daemon.
@@ -240,6 +246,21 @@ pub enum GpuUnlockCommand {
     },
 }
 
+/// Subcommands under `lottus ai`.
+#[derive(Debug, Subcommand)]
+pub enum AiCommand {
+    /// Exibe runtimes locais de IA, telemetria de VRAM 12 GB, orçamento de modelos e estado do `gpu-unlock`.
+    Status,
+    /// Executa o benchmark FP16 / Compute, grava no histórico JSON e exibe o comparativo A/B.
+    Bench {
+        /// Força o modo rápido determinístico (`CpuFp16Emulated`, ideal para CI e checagem instantânea).
+        #[arg(long)]
+        quick: bool,
+    },
+    /// Lista os últimos resultados salvos em `fp16_history.json` com comparativo A/B.
+    History,
+}
+
 /// Subcommands under `lottus daemon`.
 #[derive(Debug, Subcommand)]
 pub enum DaemonCommand {
@@ -299,6 +320,11 @@ impl Command {
                     action: GpuUnlockAction::Rollback,
                     dry_run,
                 },
+            },
+            Self::Ai { action } => match action {
+                AiCommand::Status => IpcRequest::AiStatus,
+                AiCommand::Bench { quick } => IpcRequest::AiBench { quick },
+                AiCommand::History => IpcRequest::AiHistory,
             },
             Self::Daemon { action } => match action {
                 DaemonCommand::Ping => IpcRequest::Ping,

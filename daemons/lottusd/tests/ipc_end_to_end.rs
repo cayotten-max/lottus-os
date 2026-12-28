@@ -427,3 +427,89 @@ async fn end_to_end_ipc_daemon_handles_gpu_unlock_atomic_lifecycle() {
     assert!(matches!(stop, IpcResponse::ShuttingDown { .. }));
     daemon.wait().await.expect("clean daemon shutdown");
 }
+
+#[tokio::test]
+async fn end_to_end_ipc_daemon_handles_ai_hub_status_bench_and_history() {
+    let endpoint = unique_test_endpoint("e2e-ai-hub");
+    let daemon = start_daemon(&DaemonConfig::for_test(&endpoint)).expect("daemon must start");
+    let client = IpcClient::new(daemon.endpoint());
+
+    // 1. `lottus ai status` reports runtimes, 12 GB VRAM budget, and disabled gpu-unlock
+    match client
+        .send(IpcRequest::AiStatus)
+        .await
+        .expect("lottus ai status")
+    {
+        IpcResponse::AiStatus(st) => {
+            assert_eq!(st.execution_profile, "Balanced");
+            assert_eq!(st.runtimes.len(), 3);
+            assert_eq!(st.vram_budget.total_mib, 12_288);
+            assert!(st.vram_budget.recommendations.len() >= 3);
+            assert_eq!(st.gpu_unlock.state, GpuUnlockState::Disabled);
+            assert_eq!(st.history_count, 0);
+        }
+        other => panic!("unexpected ai status response: {other:?}"),
+    }
+
+    // 2. Run Baseline quick benchmark (`gpu_unlock=Disabled`)
+    match client
+        .send(IpcRequest::AiBench { quick: true })
+        .await
+        .expect("baseline quick bench")
+    {
+        IpcResponse::AiBench(b) => {
+            assert_eq!(b.result.cohort_label, "Baseline");
+            assert!(!b.result.gpu_unlock_enabled);
+            assert!(b.result.measured_gflops > 0.0);
+            assert_eq!(b.history_count, 1);
+            assert!(b.ab_comparison.is_none());
+        }
+        other => panic!("unexpected baseline ai bench response: {other:?}"),
+    }
+
+    // 3. Enable atomic gpu-unlock (simulated test daemon) -> run Unlocked quick benchmark -> A/B computed!
+    match client
+        .send(IpcRequest::GpuUnlockAction {
+            action: GpuUnlockAction::Enable,
+            dry_run: false,
+        })
+        .await
+        .expect("enable gpu unlock")
+    {
+        IpcResponse::GpuUnlockAction(tx) => assert_eq!(tx.resulting_state, GpuUnlockState::Enabled),
+        other => panic!("unexpected gpu unlock enable: {other:?}"),
+    }
+
+    match client
+        .send(IpcRequest::AiBench { quick: true })
+        .await
+        .expect("unlocked quick bench")
+    {
+        IpcResponse::AiBench(b) => {
+            assert_eq!(b.result.cohort_label, "Unlocked");
+            assert!(b.result.gpu_unlock_enabled);
+            assert_eq!(b.history_count, 2);
+            assert!(b.ab_comparison.is_some());
+        }
+        other => panic!("unexpected unlocked ai bench response: {other:?}"),
+    }
+
+    // 4. `lottus ai history` returns both entries newest-first with A/B summary
+    match client
+        .send(IpcRequest::AiHistory)
+        .await
+        .expect("lottus ai history")
+    {
+        IpcResponse::AiHistory(h) => {
+            assert_eq!(h.entries.len(), 2);
+            assert_eq!(h.entries[0].cohort_label, "Unlocked");
+            assert_eq!(h.entries[1].cohort_label, "Baseline");
+            assert!(h.ab_comparison.is_some());
+        }
+        other => panic!("unexpected ai history response: {other:?}"),
+    }
+
+    let stop = client.send(IpcRequest::DaemonStop).await.expect("stop");
+    assert!(matches!(stop, IpcResponse::ShuttingDown { .. }));
+    daemon.wait().await.expect("clean daemon shutdown");
+}

@@ -202,6 +202,15 @@ pub enum IpcRequest {
         /// When `true`, validates and previews touched files without mutating disk.
         dry_run: bool,
     },
+    /// Queries **Lottus AI Hub** runtimes (`Ollama`, `ComfyUI`, `llama.cpp`), 12 GB VRAM budget, and `gpu-unlock` status.
+    AiStatus,
+    /// Executes the FP16 / Compute benchmark, persists it to `fp16_history.json`, and returns A/B delta.
+    AiBench {
+        /// When `true`, runs the fast deterministic `--quick` FP16 emulated kernel.
+        quick: bool,
+    },
+    /// Lists saved FP16 benchmark runs and current A/B comparison (`Baseline` vs `Unlocked`).
+    AiHistory,
 }
 
 /// Structured remote error returned inside [`IpcResponse::Error`].
@@ -542,6 +551,162 @@ pub struct ShellStatusSnapshot {
     pub note: String,
 }
 
+/// Local AI runtime discovery row returned inside [`AiStatusSnapshot`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AiRuntimeSnapshot {
+    /// Runtime slug (`ollama`, `comfyui`, `llama_cpp`).
+    pub kind: String,
+    /// Display name.
+    pub name: String,
+    /// State slug (`running`, `installed_stopped`, `not_found`).
+    pub state: String,
+    /// Localized Portuguese badge label.
+    pub state_label: String,
+    /// Resolved executable or installation path, if detected.
+    pub detected_path: Option<String>,
+    /// Local loopback API URL.
+    pub endpoint: String,
+    /// `true` when loopback API port accepted a quick TCP handshake.
+    pub api_reachable: bool,
+    /// Concise diagnostic note.
+    pub detail: String,
+}
+
+/// Model-tier VRAM fit recommendation returned inside [`AiVramBudgetSnapshot`].
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AiVramModelTierSnapshot {
+    /// Model family name.
+    pub family: String,
+    /// Recommended quantization / precision.
+    pub quantization: String,
+    /// Required VRAM in MiB.
+    pub required_vram_mib: u64,
+    /// Fit badge (`Ideal`, `Ajustado`, `Offload CPU`).
+    pub fit_label: String,
+    /// Concise sizing note.
+    pub note: String,
+}
+
+/// Live VRAM budget and model sizing report (`lottus ai status`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AiVramBudgetSnapshot {
+    /// GPU model name.
+    pub gpu_model: String,
+    /// `"NVML Real"` vs `"Modo Simulado"`.
+    pub gpu_source: String,
+    /// Total VRAM in MiB.
+    pub total_mib: u64,
+    /// Used VRAM in MiB.
+    pub used_mib: u64,
+    /// Free VRAM in MiB.
+    pub free_mib: u64,
+    /// Safe AI VRAM budget in MiB after desktop compositor reserve.
+    pub safe_ai_budget_mib: u64,
+    /// Hardware class headline.
+    pub tier_label: String,
+    /// Ordered model recommendations.
+    pub recommendations: Vec<AiVramModelTierSnapshot>,
+}
+
+/// Persisted FP16 benchmark run returned by `lottus ai bench` and `lottus ai history`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AiBenchEntrySnapshot {
+    /// Unix epoch timestamp (seconds).
+    pub timestamp_epoch_secs: u64,
+    /// Mode slug (`fp16_compute` or `cpu_fp16_emulated`).
+    pub mode: String,
+    /// Localized mode label.
+    pub mode_label: String,
+    /// GPU model recorded during the run.
+    pub gpu_model: String,
+    /// Timed iterations executed.
+    pub iterations: u32,
+    /// Square matrix dimension (`N x N`).
+    pub matrix_dim: usize,
+    /// Median iteration latency (ms).
+    pub p50_ms: f64,
+    /// 95th percentile iteration latency (ms).
+    pub p95_ms: f64,
+    /// Measured compute throughput (GFLOPS).
+    pub measured_gflops: f64,
+    /// Estimated FP16 throughput (TFLOPS).
+    pub estimated_tflops: f64,
+    /// Estimated 8B `Q4_K_M` LLM decode speed (`tokens/s`).
+    pub estimated_tokens_per_sec: f64,
+    /// Peak VRAM in MiB.
+    pub peak_vram_mib: u64,
+    /// GPU temperature (°C).
+    pub gpu_temp_c: u32,
+    /// GPU graphics clock (MHz).
+    pub gpu_clock_mhz: u32,
+    /// Recorded `lottus-gpu-unlock` state label.
+    pub gpu_unlock_state: String,
+    /// `true` when executed with `lottus-gpu-unlock` active (`Unlocked`).
+    pub gpu_unlock_enabled: bool,
+    /// Cohort label (`Baseline` vs `Unlocked`).
+    pub cohort_label: String,
+}
+
+/// Automatic A/B delta comparing latest `Baseline` vs latest `Unlocked` FP16 run.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AiAbComparisonSnapshot {
+    /// Latest `Baseline` TFLOPS.
+    pub baseline_tflops: f64,
+    /// Latest `Unlocked` TFLOPS.
+    pub unlocked_tflops: f64,
+    /// Percentage delta (`+X.X%`).
+    pub delta_percent: f64,
+    /// Latest `Baseline` estimated `tokens/s`.
+    pub baseline_tokens_per_sec: f64,
+    /// Latest `Unlocked` estimated `tokens/s`.
+    pub unlocked_tokens_per_sec: f64,
+    /// Formatted Portuguese comparison headline.
+    pub summary: String,
+}
+
+/// Complete **Lottus AI Hub** diagnostic status (`lottus ai status`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AiStatusSnapshot {
+    /// Active AI execution profile (`Balanced`, `MaxVRAM`, `LowLatency`).
+    pub execution_profile: String,
+    /// Active AI execution profile description.
+    pub execution_profile_desc: String,
+    /// Discovered local AI runtimes (`Ollama`, `ComfyUI`, `llama.cpp`).
+    pub runtimes: Vec<AiRuntimeSnapshot>,
+    /// Live VRAM capacity & model recommendations.
+    pub vram_budget: AiVramBudgetSnapshot,
+    /// Current Phase 7 atomic `lottus-gpu-unlock` preflight state.
+    pub gpu_unlock: GpuUnlockPreflight,
+    /// Current A/B comparison if both `Baseline` and `Unlocked` runs exist.
+    pub ab_comparison: Option<AiAbComparisonSnapshot>,
+    /// Total benchmark runs stored in history.
+    pub history_count: usize,
+}
+
+/// Reply returned after executing `lottus ai bench [--quick]`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AiBenchSnapshot {
+    /// Newly recorded benchmark entry.
+    pub result: AiBenchEntrySnapshot,
+    /// Updated A/B comparison if both `Baseline` and `Unlocked` runs exist.
+    pub ab_comparison: Option<AiAbComparisonSnapshot>,
+    /// Total entries now stored in history.
+    pub history_count: usize,
+    /// Backing `fp16_history.json` path (or `None` when running `--in-memory-db`).
+    pub history_path: Option<String>,
+}
+
+/// Reply returned by `lottus ai history`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AiHistorySnapshot {
+    /// Saved benchmark entries ordered newest-first.
+    pub entries: Vec<AiBenchEntrySnapshot>,
+    /// Current A/B comparison if both `Baseline` and `Unlocked` runs exist.
+    pub ab_comparison: Option<AiAbComparisonSnapshot>,
+    /// Backing `fp16_history.json` path (or `None` when running `--in-memory-db`).
+    pub history_path: Option<String>,
+}
+
 /// Structured responses sent by `lottusd` to `lottus` CLI and native apps.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "data", rename_all = "snake_case")]
@@ -604,6 +769,12 @@ pub enum IpcResponse {
     GpuUnlockStatus(GpuUnlockPreflight),
     /// Reply to [`IpcRequest::GpuUnlockAction`].
     GpuUnlockAction(GpuUnlockTransactionReport),
+    /// Reply to [`IpcRequest::AiStatus`].
+    AiStatus(AiStatusSnapshot),
+    /// Reply to [`IpcRequest::AiBench`].
+    AiBench(AiBenchSnapshot),
+    /// Reply to [`IpcRequest::AiHistory`].
+    AiHistory(AiHistorySnapshot),
     /// Structured domain/protocol error returned by `lottusd`.
     Error(IpcErrorPayload),
 }

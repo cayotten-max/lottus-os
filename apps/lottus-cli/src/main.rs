@@ -103,6 +103,8 @@ mod tests {
         SyncFeatures,
     };
     use lottus_ipc::{
+        AiAbComparisonSnapshot, AiBenchEntrySnapshot, AiBenchSnapshot, AiHistorySnapshot,
+        AiRuntimeSnapshot, AiStatusSnapshot, AiVramBudgetSnapshot, AiVramModelTierSnapshot,
         DaemonStatus, DisplayProfileArg, GameLaunchPlanSnapshot, GameLaunchResultSnapshot,
         GameStackComponentSnapshot, GameStackSnapshot, GpuSnapshot, IPC_PROTOCOL_VERSION, IpcError,
         IpcRequest, IpcResponse, KernelSnapshot, ProtonRuntimeSnapshot, SchedulerChoiceArg,
@@ -266,6 +268,17 @@ mod tests {
                     dry_run: false,
                 },
             ),
+            (&["lottus", "ai", "status"], IpcRequest::AiStatus),
+            (&["lottus", "--json", "ai", "status"], IpcRequest::AiStatus),
+            (
+                &["lottus", "ai", "bench", "--quick"],
+                IpcRequest::AiBench { quick: true },
+            ),
+            (
+                &["lottus", "ai", "bench"],
+                IpcRequest::AiBench { quick: false },
+            ),
+            (&["lottus", "ai", "history"], IpcRequest::AiHistory),
         ];
         for (argv, expected) in cases {
             let parsed = LottusCli::try_parse_from(*argv)
@@ -526,9 +539,8 @@ mod tests {
         let _ = std::fs::remove_file(&report_path);
     }
 
-    #[test]
-    fn gpu_unlock_formatters_produce_valid_human_and_json_output() {
-        let preflight = GpuUnlockPreflight {
+    fn sample_gpu_unlock_preflight() -> GpuUnlockPreflight {
+        GpuUnlockPreflight {
             platform_os: "linux".to_owned(),
             kernel_release: "6.14.11-1-lottus".to_owned(),
             nvidia_gpu_detected: true,
@@ -543,7 +555,12 @@ mod tests {
             state: GpuUnlockState::Disabled,
             warnings: Vec::new(),
             summary: "Desativado (Opt-in Padrão) • Perfil: Gaming Puro".to_owned(),
-        };
+        }
+    }
+
+    #[test]
+    fn gpu_unlock_formatters_produce_valid_human_and_json_output() {
+        let preflight = sample_gpu_unlock_preflight();
 
         let status_resp = IpcResponse::GpuUnlockStatus(preflight.clone());
         let (human, err) = format_response(&status_resp, false);
@@ -570,12 +587,105 @@ mod tests {
                 detail: "Opt-in".to_owned(),
             }],
             summary: "[Dry-Run] Plano validado".to_owned(),
-            preflight,
+            preflight: preflight.clone(),
         });
         let (tx_human, tx_err) = format_response(&tx_resp, false);
         assert!(!tx_err);
         assert!(tx_human.contains("DRY-RUN"));
         assert!(tx_human.contains("write_atomic"));
+    }
+
+    #[test]
+    fn ai_hub_formatters_produce_valid_human_and_json_output() {
+        let preflight = sample_gpu_unlock_preflight();
+        let bench_entry = AiBenchEntrySnapshot {
+            timestamp_epoch_secs: 1_798_400_000,
+            mode: "fp16_compute".to_owned(),
+            mode_label: "GPU FP16 Compute (Calibrado NVML)".to_owned(),
+            gpu_model: "NVIDIA GeForce RTX 3060".to_owned(),
+            iterations: 16,
+            matrix_dim: 64,
+            p50_ms: 1.42,
+            p95_ms: 1.65,
+            measured_gflops: 12.5,
+            estimated_tflops: 24.4,
+            estimated_tokens_per_sec: 107.0,
+            peak_vram_mib: 2_048,
+            gpu_temp_c: 55,
+            gpu_clock_mhz: 1_860,
+            gpu_unlock_state: "Ativo (Opt-in • IA + Gaming)".to_owned(),
+            gpu_unlock_enabled: true,
+            cohort_label: "Unlocked".to_owned(),
+        };
+        let ab = AiAbComparisonSnapshot {
+            baseline_tflops: 12.7,
+            unlocked_tflops: 24.4,
+            delta_percent: 92.1,
+            baseline_tokens_per_sec: 55.8,
+            unlocked_tokens_per_sec: 107.0,
+            summary: "+92.1% FP16 (Baseline 12.70 -> Unlocked 24.40 TFLOPS)".to_owned(),
+        };
+        let ai_status = IpcResponse::AiStatus(AiStatusSnapshot {
+            execution_profile: "Balanced".to_owned(),
+            execution_profile_desc: "Equilibra VRAM e 165Hz".to_owned(),
+            runtimes: vec![AiRuntimeSnapshot {
+                kind: "ollama".to_owned(),
+                name: "Ollama".to_owned(),
+                state: "running".to_owned(),
+                state_label: "Em Execução".to_owned(),
+                detected_path: Some("/usr/bin/ollama".to_owned()),
+                endpoint: "http://127.0.0.1:11434".to_owned(),
+                api_reachable: true,
+                detail: "API ativa".to_owned(),
+            }],
+            vram_budget: AiVramBudgetSnapshot {
+                gpu_model: "NVIDIA GeForce RTX 3060".to_owned(),
+                gpu_source: "NVML Real".to_owned(),
+                total_mib: 12_288,
+                used_mib: 1_536,
+                free_mib: 10_752,
+                safe_ai_budget_mib: 11_520,
+                tier_label: "RTX 3060 12 GB".to_owned(),
+                recommendations: vec![AiVramModelTierSnapshot {
+                    family: "LLM 7B–8B".to_owned(),
+                    quantization: "Q4_K_M / Q8_0".to_owned(),
+                    required_vram_mib: 6_144,
+                    fit_label: "Ideal".to_owned(),
+                    note: "100% em VRAM".to_owned(),
+                }],
+            },
+            gpu_unlock: preflight,
+            ab_comparison: Some(ab.clone()),
+            history_count: 2,
+        });
+        let (ai_human, ai_err) = format_response(&ai_status, false);
+        assert!(!ai_err);
+        assert!(ai_human.contains("Lottus AI Hub"));
+        assert!(ai_human.contains("Ollama"));
+        assert!(ai_human.contains("+92.1% FP16"));
+
+        let ai_bench = IpcResponse::AiBench(AiBenchSnapshot {
+            result: bench_entry.clone(),
+            ab_comparison: Some(ab.clone()),
+            history_count: 2,
+            history_path: Some(
+                "/home/lottus/.local/share/lottus/benchmarks/fp16_history.json".to_owned(),
+            ),
+        });
+        let (bench_json, bench_err) = format_response(&ai_bench, true);
+        assert!(!bench_err);
+        let bench_val: serde_json::Value =
+            serde_json::from_str(&bench_json).expect("ai bench --json must be valid JSON");
+        assert_eq!(bench_val["kind"], "ai_bench");
+
+        let ai_hist = IpcResponse::AiHistory(AiHistorySnapshot {
+            entries: vec![bench_entry],
+            ab_comparison: Some(ab),
+            history_path: None,
+        });
+        let (hist_human, hist_err) = format_response(&ai_hist, false);
+        assert!(!hist_err);
+        assert!(hist_human.contains("Histórico (1 registros)"));
     }
 
     #[tokio::test]

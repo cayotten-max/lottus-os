@@ -4,9 +4,10 @@ use std::fmt::Write as _;
 
 use lottus_core::{DoctorReport, GpuUnlockPreflight, GpuUnlockTransactionReport, HdrStatus};
 use lottus_ipc::{
-    DaemonStatus, DisplaySnapshot, FpsOverlaySnapshot, GameLaunchPlanSnapshot,
-    GameLaunchResultSnapshot, GameStackSnapshot, GameSummary, GpuSnapshot, IpcError, IpcResponse,
-    KernelSnapshot, PackageActionReport, PackageSummary, SchedulerSnapshot, ShellStatusSnapshot,
+    AiBenchSnapshot, AiHistorySnapshot, AiStatusSnapshot, DaemonStatus, DisplaySnapshot,
+    FpsOverlaySnapshot, GameLaunchPlanSnapshot, GameLaunchResultSnapshot, GameStackSnapshot,
+    GameSummary, GpuSnapshot, IpcError, IpcResponse, KernelSnapshot, PackageActionReport,
+    PackageSummary, SchedulerSnapshot, ShellStatusSnapshot,
 };
 use serde::Serialize;
 
@@ -65,6 +66,9 @@ pub fn format_response(response: &IpcResponse, as_json: bool) -> (String, bool) 
         IpcResponse::Doctor(report) => format_doctor(report),
         IpcResponse::GpuUnlockStatus(preflight) => format_gpu_unlock_status(preflight),
         IpcResponse::GpuUnlockAction(report) => format_gpu_unlock_action(report),
+        IpcResponse::AiStatus(status) => format_ai_status(status),
+        IpcResponse::AiBench(bench) => format_ai_bench(bench),
+        IpcResponse::AiHistory(history) => format_ai_history(history),
         IpcResponse::Error(err) => format!("Erro [{}]: {}", err.code, err.message),
     };
 
@@ -634,6 +638,125 @@ fn format_gpu_unlock_action(r: &GpuUnlockTransactionReport) -> String {
         let _ = writeln!(out, "  Plano atômico de arquivos:");
         for op in &r.planned_ops {
             let _ = writeln!(out, "    • [{}] {} — {}", op.operation, op.path, op.detail);
+        }
+    }
+    out.trim_end().to_owned()
+}
+
+fn format_ai_status(s: &AiStatusSnapshot) -> String {
+    let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "Lottus AI Hub — Perfil: {} (Histórico: {} execuções)",
+        s.execution_profile, s.history_count
+    );
+    let _ = writeln!(out, "  Descrição:   {}", s.execution_profile_desc);
+    let _ = writeln!(
+        out,
+        "  GPU / VRAM:  {} [{}] — {}/{} MiB usados ({} MiB livres | Orçamento IA: {} MiB)",
+        s.vram_budget.gpu_model,
+        s.vram_budget.gpu_source,
+        s.vram_budget.used_mib,
+        s.vram_budget.total_mib,
+        s.vram_budget.free_mib,
+        s.vram_budget.safe_ai_budget_mib
+    );
+    let _ = writeln!(out, "  Classe VRAM: {}", s.vram_budget.tier_label);
+    let _ = writeln!(out, "  GPU Unlock:  {}", s.gpu_unlock.summary);
+    let _ = writeln!(out, "  Runtimes Locais:");
+    for rt in &s.runtimes {
+        let _ = writeln!(
+            out,
+            "    • {:<10} [{}] {} — {}",
+            rt.name, rt.state_label, rt.endpoint, rt.detail
+        );
+    }
+    let _ = writeln!(out, "  Modelos Recomendados (12 GB):");
+    for rec in &s.vram_budget.recommendations {
+        let _ = writeln!(
+            out,
+            "    • [{}] {} ({}, ~{} MiB) — {}",
+            rec.fit_label, rec.family, rec.quantization, rec.required_vram_mib, rec.note
+        );
+    }
+    if let Some(ab) = &s.ab_comparison {
+        let _ = writeln!(out, "  Comparativo A/B: {}", ab.summary);
+    }
+    out.trim_end().to_owned()
+}
+
+fn format_ai_bench(b: &AiBenchSnapshot) -> String {
+    let mut out = String::new();
+    let r = &b.result;
+    let _ = writeln!(
+        out,
+        "Lottus AI Benchmark FP16 [{}] — {}",
+        r.cohort_label, r.mode_label
+    );
+    let _ = writeln!(
+        out,
+        "  GPU:        {} ({}°C • {} MHz • VRAM pico: {} MiB)",
+        r.gpu_model, r.gpu_temp_c, r.gpu_clock_mhz, r.peak_vram_mib
+    );
+    let _ = writeln!(
+        out,
+        "  Desempenho: {:.2} TFLOPS est. ({:.2} GFLOPS medidos) • ~{:.1} tokens/s",
+        r.estimated_tflops, r.measured_gflops, r.estimated_tokens_per_sec
+    );
+    let _ = writeln!(
+        out,
+        "  Latência:   p50 {:.2} ms • p95 {:.2} ms ({} iterações {}x{})",
+        r.p50_ms, r.p95_ms, r.iterations, r.matrix_dim, r.matrix_dim
+    );
+    let _ = writeln!(out, "  GPU Unlock: {}", r.gpu_unlock_state);
+    if let Some(ab) = &b.ab_comparison {
+        let _ = writeln!(out, "  Ganho A/B:  {}", ab.summary);
+    } else {
+        let _ = writeln!(
+            out,
+            "  Ganho A/B:  Aguardando par Baseline + Unlocked para comparativo automático."
+        );
+    }
+    if let Some(path) = &b.history_path {
+        let _ = writeln!(
+            out,
+            "  Histórico:  {} ({} registros)",
+            path, b.history_count
+        );
+    }
+    out.trim_end().to_owned()
+}
+
+fn format_ai_history(h: &AiHistorySnapshot) -> String {
+    let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "Lottus AI Benchmark — Histórico ({} registros)",
+        h.entries.len()
+    );
+    if let Some(ab) = &h.ab_comparison {
+        let _ = writeln!(out, "  Comparativo A/B: {}", ab.summary);
+    }
+    if h.entries.is_empty() {
+        let _ = writeln!(
+            out,
+            "  Nenhum benchmark salvo ainda. Execute `lottus ai bench --quick`."
+        );
+    } else {
+        for (idx, e) in h.entries.iter().take(15).enumerate() {
+            let _ = writeln!(
+                out,
+                "  {:>2}. [{}] {:.2} TFLOPS ({:.2} GFLOPS) | ~{:.1} tok/s | p50 {:.2} ms | {}°C | {} MiB | {}",
+                idx + 1,
+                e.cohort_label,
+                e.estimated_tflops,
+                e.measured_gflops,
+                e.estimated_tokens_per_sec,
+                e.p50_ms,
+                e.gpu_temp_c,
+                e.peak_vram_mib,
+                e.mode
+            );
         }
     }
     out.trim_end().to_owned()

@@ -12,6 +12,7 @@
 #![forbid(unsafe_code)]
 
 pub mod ai_hub;
+pub mod benchmark;
 pub mod display;
 pub mod error;
 pub mod gpu;
@@ -20,7 +21,18 @@ pub mod scheduler;
 pub mod system;
 pub mod telemetry;
 
-pub use ai_hub::{AiConfigManager, KvCacheQuantFormat, LocalAiServiceConfig, LocalAiServiceKind};
+pub use ai_hub::{
+    AiConfigManager, AiExecutionProfile, AiProbeConfig, AiRuntimeState,
+    COMPOSITOR_VRAM_RESERVE_MIB, DEFAULT_AI_PROBE_TIMEOUT, DEFAULT_OLLAMA_PORT, KvCacheQuantFormat,
+    LocalAiRuntimeStatus, LocalAiServiceConfig, LocalAiServiceKind, ModelFitLevel,
+    VramBudgetReport, VramModelRecommendation, compute_vram_budget, probe_ai_runtimes,
+    probe_host_ai_runtimes, probe_host_ai_runtimes_async,
+};
+pub use benchmark::{
+    AbComparison, BenchmarkHistoryStore, BenchmarkMode, BenchmarkRunOptions, Fp16BenchmarkResult,
+    MAX_BENCHMARK_HISTORY, compute_ab_comparison, run_fp16_benchmark_async,
+    run_fp16_benchmark_sync,
+};
 pub use display::{DisplayController, DisplayPreset};
 pub use error::{ControlError, ControlResult};
 pub use gpu::{AutoGpuBackend, GpuTelemetrySource, MockGpuBackend, NvmlGpuBackend};

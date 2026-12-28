@@ -2,7 +2,11 @@
 
 use std::sync::Arc;
 
-use lottus_control_core::{DisplayPreset, GpuTelemetrySource, SchedulerEngine, profile_label};
+use lottus_control_core::{
+    AbComparison, BenchmarkRunOptions, DisplayPreset, Fp16BenchmarkResult, GpuTelemetrySource,
+    LocalAiRuntimeStatus, SchedulerEngine, VramBudgetReport, compute_ab_comparison,
+    compute_vram_budget, probe_host_ai_runtimes_async, profile_label, run_fp16_benchmark_async,
+};
 use lottus_core::{
     DoctorSeverity, GpuUnlockAction, GpuUnlockState, OS_CODENAME, OS_NAME, probe_host_doctor_base,
     probe_host_kernel_info,
@@ -13,6 +17,8 @@ use lottus_games_core::{
     probe_gaming_stack,
 };
 use lottus_ipc::{
+    AiAbComparisonSnapshot, AiBenchEntrySnapshot, AiBenchSnapshot, AiHistorySnapshot,
+    AiRuntimeSnapshot, AiStatusSnapshot, AiVramBudgetSnapshot, AiVramModelTierSnapshot,
     DaemonStatus, DisplayProfileArg, DisplaySnapshot, FpsOverlaySnapshot, GameLaunchPlanSnapshot,
     GameLaunchResultSnapshot, GameStackComponentSnapshot, GameStackSnapshot, GameSummary,
     GpuSnapshot, IPC_PROTOCOL_VERSION, IpcErrorPayload, IpcRequest, IpcResponse, KernelSnapshot,
@@ -60,6 +66,9 @@ pub(crate) async fn dispatch(state: Arc<DaemonState>, request: IpcRequest) -> Ip
         IpcRequest::GpuUnlockAction { action, dry_run } => {
             handle_gpu_unlock_action(&state, action, dry_run).await
         }
+        IpcRequest::AiStatus => handle_ai_status(&state).await,
+        IpcRequest::AiBench { quick } => handle_ai_bench(&state, quick).await,
+        IpcRequest::AiHistory => handle_ai_history(&state).await,
     }
 }
 
@@ -594,6 +603,161 @@ async fn handle_gpu_unlock_action(
     match ctrl.apply_action(action, dry_run, gpu_model.as_deref()) {
         Ok(report) => IpcResponse::GpuUnlockAction(report),
         Err(err) => err_response("gpu_unlock_error", err.to_string()),
+    }
+}
+
+async fn handle_ai_status(state: &DaemonState) -> IpcResponse {
+    let sample = match state.telemetry.sample_async().await {
+        Ok(s) => s,
+        Err(err) => return err_response("ai_telemetry_error", err.to_string()),
+    };
+    let profile = *state.ai_profile.lock().await;
+    let vram_budget = compute_vram_budget(&sample.gpu, sample.gpu_source.badge_label(), profile);
+    let runtimes = probe_host_ai_runtimes_async().await;
+    let gpu_unlock = {
+        let ctrl = state.gpu_unlock.lock().await;
+        ctrl.preflight(Some(&sample.gpu.name))
+    };
+    let entries = {
+        let store = state.bench_store.lock().await;
+        store.load_entries().unwrap_or_default()
+    };
+    let ab = compute_ab_comparison(&entries).map(map_ab_comparison);
+
+    IpcResponse::AiStatus(AiStatusSnapshot {
+        execution_profile: profile.label().to_owned(),
+        execution_profile_desc: profile.description().to_owned(),
+        runtimes: runtimes.into_iter().map(map_ai_runtime).collect(),
+        vram_budget: map_vram_budget(vram_budget),
+        gpu_unlock,
+        ab_comparison: ab,
+        history_count: entries.len(),
+    })
+}
+
+async fn handle_ai_bench(state: &DaemonState, quick: bool) -> IpcResponse {
+    let sample = match state.telemetry.sample_async().await {
+        Ok(s) => s,
+        Err(err) => return err_response("ai_bench_error", err.to_string()),
+    };
+    let unlock_state = {
+        let ctrl = state.gpu_unlock.lock().await;
+        ctrl.preflight(Some(&sample.gpu.name)).state
+    };
+    let opts = BenchmarkRunOptions {
+        quick,
+        has_real_nvidia_gpu: sample.gpu_source.is_real_nvml(),
+        gpu_unlock_state: unlock_state,
+    };
+
+    let result = match run_fp16_benchmark_async(opts, sample.gpu).await {
+        Ok(res) => res,
+        Err(err) => return err_response("ai_bench_error", err.to_string()),
+    };
+
+    let (entries, history_path) = {
+        let mut store = state.bench_store.lock().await;
+        let path = store.path().map(|p| p.to_string_lossy().into_owned());
+        match store.record_entry(result.clone()) {
+            Ok(all) => (all, path),
+            Err(err) => return err_response("ai_bench_history_error", err.to_string()),
+        }
+    };
+    let ab_comparison = compute_ab_comparison(&entries).map(map_ab_comparison);
+
+    IpcResponse::AiBench(AiBenchSnapshot {
+        result: map_bench_entry(&result),
+        ab_comparison,
+        history_count: entries.len(),
+        history_path,
+    })
+}
+
+async fn handle_ai_history(state: &DaemonState) -> IpcResponse {
+    let (entries, history_path) = {
+        let store = state.bench_store.lock().await;
+        let path = store.path().map(|p| p.to_string_lossy().into_owned());
+        match store.load_entries() {
+            Ok(all) => (all, path),
+            Err(err) => return err_response("ai_history_error", err.to_string()),
+        }
+    };
+    let ab_comparison = compute_ab_comparison(&entries).map(map_ab_comparison);
+    let newest_first = entries.iter().rev().map(map_bench_entry).collect();
+
+    IpcResponse::AiHistory(AiHistorySnapshot {
+        entries: newest_first,
+        ab_comparison,
+        history_path,
+    })
+}
+
+fn map_ai_runtime(rt: LocalAiRuntimeStatus) -> AiRuntimeSnapshot {
+    AiRuntimeSnapshot {
+        kind: rt.kind.slug().to_owned(),
+        name: rt.name,
+        state: rt.state.slug().to_owned(),
+        state_label: rt.state.label().to_owned(),
+        detected_path: rt.detected_path,
+        endpoint: rt.endpoint,
+        api_reachable: rt.api_reachable,
+        detail: rt.detail,
+    }
+}
+
+fn map_vram_budget(b: VramBudgetReport) -> AiVramBudgetSnapshot {
+    AiVramBudgetSnapshot {
+        gpu_model: b.gpu_model,
+        gpu_source: b.gpu_source,
+        total_mib: b.total_mib,
+        used_mib: b.used_mib,
+        free_mib: b.free_mib,
+        safe_ai_budget_mib: b.safe_ai_budget_mib,
+        tier_label: b.tier_label,
+        recommendations: b
+            .recommendations
+            .into_iter()
+            .map(|r| AiVramModelTierSnapshot {
+                family: r.family,
+                quantization: r.quantization,
+                required_vram_mib: r.required_vram_mib,
+                fit_label: r.fit.label().to_owned(),
+                note: r.note,
+            })
+            .collect(),
+    }
+}
+
+fn map_bench_entry(e: &Fp16BenchmarkResult) -> AiBenchEntrySnapshot {
+    AiBenchEntrySnapshot {
+        timestamp_epoch_secs: e.timestamp_epoch_secs,
+        mode: e.mode.slug().to_owned(),
+        mode_label: e.mode.label().to_owned(),
+        gpu_model: e.gpu_model.clone(),
+        iterations: e.iterations,
+        matrix_dim: e.matrix_dim,
+        p50_ms: e.p50_ms,
+        p95_ms: e.p95_ms,
+        measured_gflops: e.measured_gflops,
+        estimated_tflops: e.estimated_tflops,
+        estimated_tokens_per_sec: e.estimated_tokens_per_sec,
+        peak_vram_mib: e.peak_vram_mib,
+        gpu_temp_c: e.gpu_temp_c,
+        gpu_clock_mhz: e.gpu_clock_mhz,
+        gpu_unlock_state: e.gpu_unlock_state.label().to_owned(),
+        gpu_unlock_enabled: e.gpu_unlock_enabled,
+        cohort_label: e.cohort_label.clone(),
+    }
+}
+
+fn map_ab_comparison(ab: AbComparison) -> AiAbComparisonSnapshot {
+    AiAbComparisonSnapshot {
+        baseline_tflops: ab.baseline_tflops,
+        unlocked_tflops: ab.unlocked_tflops,
+        delta_percent: ab.delta_percent,
+        baseline_tokens_per_sec: ab.baseline_tokens_per_sec,
+        unlocked_tokens_per_sec: ab.unlocked_tokens_per_sec,
+        summary: ab.summary,
     }
 }
 

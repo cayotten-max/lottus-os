@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 
 mod charts;
+mod tabs_ai;
 mod tabs_hardware;
 mod tabs_system;
 
@@ -15,10 +16,14 @@ use std::time::{Duration, Instant};
 use iced::widget::{column, container, row, scrollable, space, text};
 use iced::{Alignment, Element, Length, Padding, Size, Subscription, Task, Theme, time, window};
 use lottus_control_core::{
-    AiConfigManager, DisplayController, DisplayPreset, LocalAiServiceKind, SchedulerController,
-    SchedulerEngine, TelemetryCollector, TelemetryHistory, TelemetrySample,
+    AiConfigManager, AiExecutionProfile, BenchmarkHistoryStore, BenchmarkRunOptions,
+    DisplayController, DisplayPreset, Fp16BenchmarkResult, LocalAiRuntimeStatus,
+    LocalAiServiceKind, SchedulerController, SchedulerEngine, TelemetryCollector, TelemetryHistory,
+    TelemetrySample, probe_host_ai_runtimes_async, run_fp16_benchmark_async,
 };
-use lottus_core::{DisplayInfo, GpuUnlockAction, OS_NAME, SchedulerProfile, ThemeMode};
+use lottus_core::{
+    DisplayInfo, GpuTelemetry, GpuUnlockAction, OS_NAME, SchedulerProfile, ThemeMode,
+};
 use lottus_motion::{MotionClock, RestThresholds, Spring, SpringConfig};
 use lottus_ui_kit::{
     AnimatedTheme, BadgeTone, ButtonVariant, DEFAULT_SIDEBAR_WIDTH, WallpaperCatalog, WallpaperId,
@@ -73,7 +78,7 @@ impl ControlTab {
             Self::Hardware => "Hardware & GPU",
             Self::Displays => "Displays & HDR",
             Self::Performance => "Performance & sched_ext",
-            Self::AiLocal => "IA Local & GPU Unlock",
+            Self::AiLocal => "AI Hub & GPU Unlock",
             Self::Appearance => "Aparência",
         }
     }
@@ -116,6 +121,16 @@ pub enum Message {
     ToggleAiKvCache(LocalAiServiceKind, bool),
     /// Cycle KV Cache quantization format (`FP16`, `Q8_0`, `Q4_0`).
     CycleAiKvFormat(LocalAiServiceKind),
+    /// Switch active AI Hub execution profile (`Balanced`, `MaxVRAM`, `LowLatency`).
+    SelectAiProfile(AiExecutionProfile),
+    /// Trigger off-thread local AI runtime discovery (`Ollama`, `ComfyUI`, `llama.cpp`).
+    RefreshAiRuntimes,
+    /// Delivery of discovered local AI runtimes from background probe.
+    AiRuntimesReceived(Vec<LocalAiRuntimeStatus>),
+    /// Launch a quick pure-Rust FP16 benchmark off the UI thread (`tokio::task`).
+    RunQuickBenchmark,
+    /// Delivery of completed FP16 benchmark result from background worker.
+    BenchmarkFinished(Result<Fp16BenchmarkResult, String>),
     /// Toggle safe `--dry-run` simulation mode for atomic `gpu-unlock` actions.
     ToggleGpuUnlockDryRun(bool),
     /// Execute an atomic Phase 7 **`lottus-gpu-unlock`** action (`Enable`, `Disable`, `Rollback`).
@@ -146,6 +161,14 @@ pub struct LottusControlApp {
     pub scheduler_ctrl: SchedulerController,
     /// Local AI services (`Ollama`, `llama.cpp`, `ComfyUI`) & Phase 7 atomic **`lottus-gpu-unlock`**.
     pub ai_hub: AiConfigManager,
+    /// Discovered local AI runtimes (`Ollama`, `ComfyUI`, `llama.cpp`).
+    pub ai_runtimes: Vec<LocalAiRuntimeStatus>,
+    /// Persistent (or in-memory in tests) FP16 benchmark history store (`fp16_history.json`).
+    pub bench_store: BenchmarkHistoryStore,
+    /// Cached FP16 benchmark history entries (oldest -> newest).
+    pub bench_history: Vec<Fp16BenchmarkResult>,
+    /// `true` while an asynchronous FP16 benchmark task is running off-thread.
+    pub bench_running: bool,
     /// When `true`, atomic `gpu-unlock` actions execute in non-destructive `--dry-run` preview mode.
     pub gpu_unlock_dry_run: bool,
     /// 165Hz animated theme.
@@ -177,6 +200,7 @@ impl LottusControlApp {
             DisplayController::new(),
             SchedulerController::new(),
             AiConfigManager::new(),
+            BenchmarkHistoryStore::default_disk(),
         )
     }
 
@@ -188,20 +212,23 @@ impl LottusControlApp {
             DisplayController::simulated(),
             SchedulerController::simulated(),
             AiConfigManager::simulated(),
+            BenchmarkHistoryStore::in_memory(),
         )
     }
 
-    /// Initializes **`Lottus Control`** with explicit telemetry, display, scheduler, and AI controllers.
+    /// Initializes **`Lottus Control`** with explicit telemetry, display, scheduler, AI, and benchmark stores.
     pub fn boot_with_controllers(
         collector: TelemetryCollector,
         display_ctrl: DisplayController,
         scheduler_ctrl: SchedulerController,
         ai_hub: AiConfigManager,
+        bench_store: BenchmarkHistoryStore,
     ) -> (Self, Task<Message>) {
         let displays = display_ctrl.displays().unwrap_or_default();
         let selected_display_id = displays
             .first()
             .map_or_else(|| "DP-1".to_owned(), |d| d.id.clone());
+        let bench_history = bench_store.load_entries().unwrap_or_default();
 
         let mut meter_cfg = SpringConfig::gentle();
         meter_cfg.rest = RestThresholds::new(0.15, 0.25);
@@ -216,6 +243,10 @@ impl LottusControlApp {
             selected_display_id,
             scheduler_ctrl,
             ai_hub,
+            ai_runtimes: Vec::new(),
+            bench_store,
+            bench_history,
+            bench_running: false,
             gpu_unlock_dry_run: true,
             theme: AnimatedTheme::new(ThemeMode::Dark),
             wallpapers: WallpaperCatalog::bundled(),
@@ -230,7 +261,8 @@ impl LottusControlApp {
         };
 
         let first_poll = app.spawn_telemetry_poll();
-        (app, first_poll)
+        let scan_runtimes = Self::spawn_runtime_probe();
+        (app, Task::batch([first_poll, scan_runtimes]))
     }
 
     /// Window title.
@@ -304,6 +336,32 @@ impl LottusControlApp {
             Message::CycleAiKvFormat(kind) => {
                 self.ai_hub.cycle_kv_format(kind);
             }
+            Message::SelectAiProfile(profile) => {
+                self.ai_hub.set_execution_profile(profile);
+                self.select_scheduler_engine(profile.recommended_scheduler_engine());
+                self.status_message = format!(
+                    "Perfil AI Hub: {} ({}).",
+                    profile.label(),
+                    profile.recommended_scheduler_engine().id()
+                );
+            }
+            Message::RefreshAiRuntimes => {
+                "Escaneando runtimes locais de IA em background..."
+                    .clone_into(&mut self.status_message);
+                return Self::spawn_runtime_probe();
+            }
+            Message::AiRuntimesReceived(runtimes) => {
+                self.ai_runtimes = runtimes;
+            }
+            Message::RunQuickBenchmark => {
+                if !self.bench_running {
+                    self.bench_running = true;
+                    "Executando Benchmark FP16 fora da thread de UI (165Hz preservados)..."
+                        .clone_into(&mut self.status_message);
+                    return self.spawn_quick_benchmark();
+                }
+            }
+            Message::BenchmarkFinished(res) => self.handle_benchmark_finished(res),
             Message::ToggleGpuUnlockDryRun(on) => {
                 self.gpu_unlock_dry_run = on;
                 self.status_message = if on {
@@ -312,21 +370,7 @@ impl LottusControlApp {
                     "GPU Unlock em modo Transação Atômica Real (com backup automático).".to_owned()
                 };
             }
-            Message::TriggerGpuUnlockAction(action) => {
-                let gpu_model = self.latest_sample.as_ref().map(|s| s.gpu.name.as_str());
-                match self.ai_hub.apply_gpu_unlock_action(
-                    action,
-                    self.gpu_unlock_dry_run,
-                    gpu_model,
-                ) {
-                    Ok(report) => {
-                        self.status_message = report.summary;
-                    }
-                    Err(err) => {
-                        self.status_message = format!("GPU Unlock bloqueado: {err}");
-                    }
-                }
-            }
+            Message::TriggerGpuUnlockAction(action) => self.handle_gpu_unlock_action(action),
             Message::ToggleTheme => {
                 let next = self.theme.toggle();
                 self.status_message =
@@ -350,7 +394,7 @@ impl LottusControlApp {
             ControlTab::Hardware => tabs_hardware::view_hardware_tab(self, &tokens),
             ControlTab::Displays => tabs_system::view_displays_tab(self, &tokens),
             ControlTab::Performance => tabs_system::view_performance_tab(self, &tokens),
-            ControlTab::AiLocal => tabs_system::view_ai_tab(self, &tokens),
+            ControlTab::AiLocal => tabs_ai::view_ai_tab(self, &tokens),
             ControlTab::Appearance => tabs_system::view_appearance_tab(self, &tokens),
         };
 
@@ -473,6 +517,46 @@ impl LottusControlApp {
         )
     }
 
+    fn spawn_runtime_probe() -> Task<Message> {
+        Task::perform(probe_host_ai_runtimes_async(), Message::AiRuntimesReceived)
+    }
+
+    fn spawn_quick_benchmark(&self) -> Task<Message> {
+        let (gpu, is_real_nvml) = self.latest_sample.as_ref().map_or_else(
+            || {
+                (
+                    GpuTelemetry {
+                        name: "NVIDIA GeForce RTX 3060 (Simulado)".to_owned(),
+                        temperature_celsius: 48,
+                        utilization_percent: 20,
+                        vram_used_mib: 1_536,
+                        vram_total_mib: 12_288,
+                        graphics_clock_mhz: 1_860,
+                        memory_clock_mhz: 7_500,
+                        power_draw_mw: None,
+                        fan_speed_percent: None,
+                    },
+                    false,
+                )
+            },
+            |s| (s.gpu.clone(), s.gpu_source.is_real_nvml()),
+        );
+        let unlock_state = self.ai_hub.gpu_unlock_preflight(Some(&gpu.name)).state;
+        let opts = BenchmarkRunOptions {
+            quick: true,
+            has_real_nvidia_gpu: is_real_nvml,
+            gpu_unlock_state: unlock_state,
+        };
+        Task::perform(
+            async move {
+                run_fp16_benchmark_async(opts, gpu)
+                    .await
+                    .map_err(|e| e.to_string())
+            },
+            Message::BenchmarkFinished,
+        )
+    }
+
     fn apply_telemetry_result(&mut self, result: Result<TelemetrySample, String>) {
         match result {
             Ok(sample) => {
@@ -592,6 +676,49 @@ impl LottusControlApp {
                 self.status_message = format!("Escalonador selecionado: {}.", st.active_scheduler);
             }
             Err(err) => self.status_message = format!("Erro escalonador: {err}"),
+        }
+    }
+
+    fn handle_benchmark_finished(&mut self, res: Result<Fp16BenchmarkResult, String>) {
+        self.bench_running = false;
+        match res {
+            Ok(entry) => {
+                let summary = format!(
+                    "Benchmark FP16 [{}] concluído: {:.2} TFLOPS ({:.2} GFLOPS • ~{:.1} tok/s).",
+                    entry.cohort_label,
+                    entry.estimated_tflops,
+                    entry.measured_gflops,
+                    entry.estimated_tokens_per_sec
+                );
+                match self.bench_store.record_entry(entry) {
+                    Ok(all) => {
+                        self.bench_history = all;
+                        self.status_message = summary;
+                    }
+                    Err(err) => {
+                        self.status_message =
+                            format!("{summary} (aviso ao salvar histórico: {err})");
+                    }
+                }
+            }
+            Err(err) => {
+                self.status_message = format!("Erro no Benchmark FP16: {err}");
+            }
+        }
+    }
+
+    fn handle_gpu_unlock_action(&mut self, action: GpuUnlockAction) {
+        let gpu_model = self.latest_sample.as_ref().map(|s| s.gpu.name.as_str());
+        match self
+            .ai_hub
+            .apply_gpu_unlock_action(action, self.gpu_unlock_dry_run, gpu_model)
+        {
+            Ok(report) => {
+                self.status_message = report.summary;
+            }
+            Err(err) => {
+                self.status_message = format!("GPU Unlock bloqueado: {err}");
+            }
         }
     }
 
@@ -731,6 +858,35 @@ mod tests {
 
         let _ = app.update(Message::TriggerGpuUnlockAction(GpuUnlockAction::Rollback));
         assert!(!app.ai_hub.gpu_unlock_preflight(None).state.is_active());
+
+        // AI Hub execution profiles & off-thread quick FP16 benchmark state flow
+        let _ = app.update(Message::SelectAiProfile(AiExecutionProfile::MaxVram));
+        assert_eq!(app.ai_hub.execution_profile(), AiExecutionProfile::MaxVram);
+        let _ = app.update(Message::RunQuickBenchmark);
+        assert!(app.bench_running);
+
+        let sample_gpu = GpuTelemetry {
+            name: "NVIDIA GeForce RTX 3060".to_owned(),
+            temperature_celsius: 50,
+            utilization_percent: 30,
+            vram_used_mib: 2_048,
+            vram_total_mib: 12_288,
+            graphics_clock_mhz: 1_860,
+            memory_clock_mhz: 7_500,
+            power_draw_mw: None,
+            fan_speed_percent: None,
+        };
+        let bench_res = lottus_control_core::run_fp16_benchmark_sync(
+            BenchmarkRunOptions {
+                quick: true,
+                has_real_nvidia_gpu: false,
+                gpu_unlock_state: lottus_core::GpuUnlockState::Disabled,
+            },
+            &sample_gpu,
+        );
+        let _ = app.update(Message::BenchmarkFinished(Ok(bench_res)));
+        assert!(!app.bench_running);
+        assert_eq!(app.bench_history.len(), 1);
         assert!(!app.needs_frame_ticks());
     }
 }
