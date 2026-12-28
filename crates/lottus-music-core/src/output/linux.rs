@@ -102,7 +102,7 @@ impl AudioBackend for PipeWireOutputSink {
             "ALSA"
         };
         let name = device.description().map_or_else(
-            || format!("Linux Default Output ({pw_tag})"),
+            |_| format!("Linux Default Output ({pw_tag})"),
             |d| d.name().to_owned(),
         );
         let id = device

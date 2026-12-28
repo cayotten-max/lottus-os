@@ -117,7 +117,7 @@ pub fn default_output_sink() -> Box<dyn AudioOutputSink> {
 
     #[cfg(target_os = "linux")]
     {
-        Box::new(linux::PipeWireOutputSink)
+        Box::new(linux::PipeWireOutputSink::default())
     }
 }
 
