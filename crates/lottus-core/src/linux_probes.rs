@@ -1724,7 +1724,12 @@ mod tests {
             .expect("read SF-Pro-Rounded-Regular.otf");
         assert!(otf.len() > 500_000 && &otf[..4] == b"OTTO");
         let fontconf = read("packaging/fonts/99-lottus-rounded.conf");
-        assert!(fontconf.contains("SF Pro Rounded") && fontconf.contains("Noto Color Emoji"));
+        assert!(
+            fontconf.contains("SF Pro Rounded")
+                && fontconf.contains("Noto Color Emoji")
+                && fontconf.contains("prepend_first")
+                && fontconf.contains("binding=\"strong\"")
+        );
         let font_helper = read("packaging/fonts/lottus-install-sf-rounded");
         assert!(font_helper.contains("fc-cache") && !font_helper.contains('\r'));
 

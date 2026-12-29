@@ -79,7 +79,7 @@ jobs:
             -v "${GITHUB_WORKSPACE}:/work" \
             archlinux:base-devel \
             bash -euo pipefail <<'CONTAINER_EOF'
-              pacman -Syu --noconfirm --needed archiso git grep coreutils findutils fontconfig gtk-update-icon-cache
+              pacman -Syu --noconfirm --needed archiso git grep coreutils findutils fontconfig gtk-update-icon-cache noto-fonts noto-fonts-emoji
 
               echo "=== [1/7] Syntax check on scripts ==="
               bash -n /work/iso/profile/profiledef.sh
@@ -184,6 +184,23 @@ jobs:
               grep -Fq "CompositorCommand=kwin_wayland" /tmp/lottus-iso-stage/airootfs/etc/sddm.conf.d/10-lottus-live.conf
               grep -Eq '^root::' /tmp/lottus-iso-stage/airootfs/etc/shadow
               cat /tmp/lottus-iso-stage/airootfs/usr/share/lottus/THEMES_MANIFEST.txt
+
+              echo "=== Verifying live fontconfig priority (SF Pro Rounded beats noto-fonts) ==="
+              install -Dm644 /tmp/lottus-iso-stage/airootfs/usr/share/fonts/sf-rounded/SF-Pro-Rounded-Regular.otf \
+                /usr/share/fonts/sf-rounded/SF-Pro-Rounded-Regular.otf
+              install -Dm644 /tmp/lottus-iso-stage/airootfs/etc/fonts/conf.d/99-lottus-rounded.conf \
+                /etc/fonts/conf.d/99-lottus-rounded.conf
+              fc-query --format='OTF family=%{family} | style=%{style}\n' /usr/share/fonts/sf-rounded/SF-Pro-Rounded-Regular.otf
+              fc-cache -fv >/dev/null
+              FC_SANS="$(fc-match sans-serif)"
+              FC_SYS="$(fc-match system-ui)"
+              FC_BOLD="$(fc-match sans-serif:bold)"
+              echo "fc-match sans-serif      => ${FC_SANS}"
+              echo "fc-match system-ui       => ${FC_SYS}"
+              echo "fc-match sans-serif:bold => ${FC_BOLD}"
+              grep -Fqi "SF Pro Rounded" <<< "${FC_SANS}" || { echo "FATAL: sans-serif resolved to ${FC_SANS}!" >&2; exit 1; }
+              grep -Fqi "SF Pro Rounded" <<< "${FC_SYS}"  || { echo "FATAL: system-ui resolved to ${FC_SYS}!" >&2; exit 1; }
+              grep -Fqi "SF Pro Rounded" <<< "${FC_BOLD}" || { echo "FATAL: sans-serif:bold resolved to ${FC_BOLD}!" >&2; exit 1; }
 
               echo "=== [7/7] Profiledef & mkarchiso summary ==="
               command -v mkarchiso
