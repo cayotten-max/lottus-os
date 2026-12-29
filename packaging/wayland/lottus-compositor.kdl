@@ -1,5 +1,6 @@
-// LottusOS (Obsidian Lotus) — Wayland Compositor Configuration (niri / Rust Smithay)
-// Dual-monitor heterogeneous layout (4K HDR 165Hz + Secondary 165Hz) + Purple Obsidian aesthetics.
+// LottusOS 1.0 Obsidian — Wayland Compositor Configuration (niri / Rust Smithay)
+// Validated via `niri validate -c` in Arch Linux CI.
+// Purple Obsidian (#0B0714) backdrop, 4K Lotus wallpaper via swaybg, lottus-shell auto-launch, and foot terminal.
 
 input {
     keyboard {
@@ -15,26 +16,21 @@ input {
     focus-follows-mouse max-scroll-amount="0%"
 }
 
-// Monitor 1: Primary 4K HDR10 @ 165Hz (fractional scale 150%, VRR on-demand)
+// Primary DisplayPort output (auto-negotiates native EDID 4K/1440p/1080p mode + VRR on-demand)
 output "DP-1" {
-    mode "3840x2160@165.000"
-    scale 1.5
-    position x=0 y=0
     variable-refresh-rate on-demand=true
     focus-at-startup
 }
 
-// Monitor 2: Secondary 1440p @ 165Hz (scale 100%, independent workspaces)
+// Secondary HDMI output (auto-negotiates native EDID mode + VRR on-demand)
 output "HDMI-A-1" {
-    mode "2560x1440@165.000"
-    scale 1.0
-    position x=2560 y=0
     variable-refresh-rate on-demand=true
 }
 
-// Big Sur Purple / Purple Obsidian Visual Tokens
+// Big Sur Purple / Purple Obsidian Visual Tokens (never default gray!)
 layout {
-    gaps 12
+    gaps 10
+    background-color "#0B0714"
     center-focused-column "never"
 
     focus-ring {
@@ -56,9 +52,22 @@ layout {
     }
 }
 
+overview {
+    backdrop-color "#0B0714"
+}
+
+hotkey-overlay {
+    skip-at-startup
+}
+
 window-rule {
     geometry-corner-radius 14
     clip-to-geometry true
+}
+
+window-rule {
+    match title="LottusOS Shell"
+    open-maximized true
 }
 
 // 165Hz Spring Animations
@@ -77,18 +86,25 @@ animations {
 
 prefer-no-csd
 
-// Start official LottusOS desktop shell (Top Bar, Magnetic Dock, Spotlight, Quick Settings)
-spawn-at-startup "/usr/bin/lottus-shell"
+// Render Purple Obsidian Lotus wallpaper immediately across all outputs
+spawn-at-startup "swaybg" "-i" "/usr/share/lottus/wallpapers/obsidian-lotus-wallpaper.png" "-m" "fill" "-c" "#0B0714"
+
+// Start official LottusOS desktop shell (/usr/bin/lottus-shell via resilient GPU/fallback wrapper)
+spawn-at-startup "/usr/bin/lottus-shell-launch"
 
 // Core LottusOS Keybindings
 binds {
+    Mod+Return { spawn "foot"; }
+    Mod+T { spawn "foot"; }
     Mod+Space { spawn "/usr/bin/lottus-shell" "--spotlight"; }
+    Mod+Shift+S { spawn "/usr/bin/lottus-shell-launch"; }
     Mod+F { spawn "/usr/bin/lottus-files"; }
     Mod+G { spawn "/usr/bin/lottus-games"; }
     Mod+M { spawn "/usr/bin/lottus-music"; }
     Mod+S { spawn "/usr/bin/lottus-store"; }
     Mod+C { spawn "/usr/bin/lottus-control"; }
     Mod+Q { close-window; }
+    Mod+Shift+E { quit; }
 
     Mod+1 { focus-workspace 1; }
     Mod+2 { focus-workspace 2; }

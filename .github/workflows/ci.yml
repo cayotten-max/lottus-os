@@ -49,7 +49,8 @@ jobs:
             dbus \
             fontconfig \
             freetype2 \
-            gtk3
+            gtk3 \
+            niri
           pacman -Scc --noconfirm
 
       - name: Configure Rust toolchain (stable + rustfmt + clippy)
@@ -118,19 +119,35 @@ jobs:
           grep -Fq "pkgname = linux-lottus-headers" "${TMP_KBUILD}/.SRCINFO"
           rm -rf "${TMP_KBUILD}"
 
-      - name: Validate Wayland session packaging (lottus-session, lottus.desktop, KDL)
+      - name: Validate Wayland session packaging (lottus-session, lottus-shell-launch, niri validate KDL)
         shell: bash
         run: |
           set -euo pipefail
           bash -n packaging/wayland/lottus-session
+          bash -n packaging/wayland/lottus-shell-launch
           grep -Fq "[Desktop Entry]" packaging/wayland/lottus.desktop
           grep -Fq "Name=LottusOS (Wayland 4K HDR)" packaging/wayland/lottus.desktop
           grep -Fq "Exec=/usr/bin/lottus-session" packaging/wayland/lottus.desktop
           grep -Fq "ENABLE_HDR_WSI=1" packaging/wayland/lottus-session
           grep -Fq "GBM_BACKEND=nvidia-drm" packaging/wayland/lottus-session
+          grep -Fq "/tmp/lottus-session.log" packaging/wayland/lottus-session
+          grep -Fq "/tmp/lottus-shell.log" packaging/wayland/lottus-shell-launch
           grep -Fq 'output "DP-1"' packaging/wayland/lottus-compositor.kdl
+          grep -Fq 'background-color "#0B0714"' packaging/wayland/lottus-compositor.kdl
+          grep -Fq 'backdrop-color "#0B0714"' packaging/wayland/lottus-compositor.kdl
+          grep -Fq 'swaybg' packaging/wayland/lottus-compositor.kdl
+          grep -Fq 'Mod+Return { spawn "foot"; }' packaging/wayland/lottus-compositor.kdl
+          grep -Fq 'Mod+T { spawn "foot"; }' packaging/wayland/lottus-compositor.kdl
+          test -f packaging/wayland/obsidian-lotus-wallpaper.png
+          niri --version
+          niri validate -c packaging/wayland/lottus-compositor.kdl
           grep -Fq "PartOf=graphical-session.target" packaging/systemd/lottus-shell.service
-          if grep -RniE "gpu[-_ ]?unlock" packaging/wayland packaging/systemd/lottus-shell.service; then
+          if grep -RniE "gpu[-_ ]?unlock" \
+            packaging/wayland/lottus.desktop \
+            packaging/wayland/lottus-session \
+            packaging/wayland/lottus-shell-launch \
+            packaging/wayland/lottus-compositor.kdl \
+            packaging/systemd/lottus-shell.service; then
             echo "ERROR: Prohibited gpu-unlock reference in Wayland packaging!" >&2
             exit 1
           fi
@@ -228,16 +245,26 @@ jobs:
           rm -rf "${TMP_ISO}"
           bash iso/scripts/stage-lottus-payload.sh --profile-dir "${TMP_ISO}"
           test -f "${TMP_ISO}/airootfs/usr/share/plymouth/themes/lottus/lottus.script"
+          test -f "${TMP_ISO}/airootfs/usr/share/plymouth/themes/lottus/title.png"
+          test -f "${TMP_ISO}/airootfs/usr/share/plymouth/themes/lottus/subtitle.png"
+          if grep -Fq "Image.Text" "${TMP_ISO}/airootfs/usr/share/plymouth/themes/lottus/lottus.script"; then
+            echo "ERROR: Plymouth lottus.script must NOT use fontconfig-dependent Image.Text!" >&2
+            exit 1
+          fi
           test -f "${TMP_ISO}/airootfs/etc/plymouth/plymouthd.conf"
           test -f "${TMP_ISO}/grub/themes/lottus/theme.txt"
           test -f "${TMP_ISO}/airootfs/etc/greetd/config.toml"
+          test -f "${TMP_ISO}/airootfs/etc/niri/config.kdl"
+          test -f "${TMP_ISO}/airootfs/usr/bin/lottus-shell-launch"
+          test -f "${TMP_ISO}/airootfs/usr/share/lottus/wallpapers/obsidian-lotus-wallpaper.png"
+          niri validate -c "${TMP_ISO}/airootfs/etc/niri/config.kdl"
           test -f "${TMP_ISO}/airootfs/etc/modprobe.d/99-lottus-gpu-unlock-disabled.conf"
           test ! -e "${TMP_ISO}/airootfs/etc/modules-load.d/lottus-gpu-unlock.conf"
           test ! -e "${TMP_ISO}/airootfs/usr/src/lottus-gpu-unlock-1.0.0"
           test -f "${TMP_ISO}/airootfs/etc/shadow"
           grep -Eq '^root::' "${TMP_ISO}/airootfs/etc/shadow"
           grep -Fq '["/etc/shadow"]="0:0:400"' "${TMP_ISO}/profiledef.sh"
-          for pkg in base systemd-sysvcompat linux mkinitcpio mkinitcpio-archiso; do
+          for pkg in base systemd-sysvcompat linux mkinitcpio mkinitcpio-archiso niri swaybg foot egl-gbm; do
             grep -Fxq "${pkg}" "${TMP_ISO}/packages.x86_64"
           done
           if grep -Eq '^[[:space:]]*(archiso_config|ALL_config)=["'\'']?/etc/mkinitcpio\.conf["'\'']?([[:space:]]|$)' "${TMP_ISO}/airootfs/etc/mkinitcpio.d/linux.preset"; then

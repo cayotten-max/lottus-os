@@ -1344,8 +1344,15 @@ mod tests {
         assert!(plymouth_conf.contains("ShowDelay=0"));
         assert!(plymouth_meta.contains("ModuleName=script"));
         assert!(plymouth_script.contains("Window.SetBackgroundTopColor"));
-        assert!(plymouth_script.contains("LottusOS"));
+        assert!(plymouth_script.contains("title.png"));
+        assert!(plymouth_script.contains("subtitle.png"));
+        assert!(
+            !plymouth_script.contains("Image.Text"),
+            "lottus.script must use pre-rendered PNGs instead of Image.Text in initramfs"
+        );
         assert!(boot_dir.join("plymouth/lottus/logo.png").is_file());
+        assert!(boot_dir.join("plymouth/lottus/title.png").is_file());
+        assert!(boot_dir.join("plymouth/lottus/subtitle.png").is_file());
         assert!(boot_dir.join("plymouth/lottus/progress-bg.png").is_file());
         assert!(boot_dir.join("plymouth/lottus/progress-bar.png").is_file());
         assert!(boot_dir.join("grub/themes/lottus/background.png").is_file());
@@ -1427,6 +1434,7 @@ mod tests {
             "nvidia-open-dkms",
             "nvidia-utils",
             "egl-wayland",
+            "egl-gbm",
             "pipewire",
             "wireplumber",
             "wayland",
@@ -1437,6 +1445,8 @@ mod tests {
             "btrfs-progs",
             "flatpak",
             "niri",
+            "swaybg",
+            "foot",
             "greetd",
         ] {
             assert!(
@@ -1525,7 +1535,7 @@ mod tests {
         ] {
             assert!(hooks.contains(&req), "missing hook `{req}` in {hooks_line}");
         }
-        for bad in ["systemd", "autodetect", "sd-vconsole"] {
+        for bad in ["systemd", "autodetect", "sd-vconsole", "consolefont"] {
             assert!(!hooks.contains(&bad), "prohibited hook `{bad}`");
         }
 

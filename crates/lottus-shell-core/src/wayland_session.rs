@@ -354,10 +354,13 @@ mod tests {
             .expect("read packaging/wayland/lottus.desktop");
         let session = fs::read_to_string(wayland_dir.join("lottus-session"))
             .expect("read packaging/wayland/lottus-session");
+        let shell_launch = fs::read_to_string(wayland_dir.join("lottus-shell-launch"))
+            .expect("read packaging/wayland/lottus-shell-launch");
         let kdl = fs::read_to_string(wayland_dir.join("lottus-compositor.kdl"))
             .expect("read packaging/wayland/lottus-compositor.kdl");
         let unit = fs::read_to_string(systemd_dir.join("lottus-shell.service"))
             .expect("read packaging/systemd/lottus-shell.service");
+        assert!(wayland_dir.join("obsidian-lotus-wallpaper.png").is_file());
 
         assert!(desktop.contains("[Desktop Entry]"));
         assert!(desktop.contains("Name=LottusOS (Wayland 4K HDR)"));
@@ -372,10 +375,11 @@ mod tests {
             "__GLX_VENDOR_LIBRARY_NAME=nvidia",
             "ENABLE_HDR_WSI=1",
             "DXVK_HDR=1",
-            "WLR_RENDERER=vulkan",
             "ELECTRON_OZONE_PLATFORM_HINT=auto",
             "QT_QPA_PLATFORM=wayland",
             "MOZ_ENABLE_WAYLAND=1",
+            "/tmp/lottus-session.log",
+            "niri validate",
             "lottusd-user.service",
             "lottus-shell",
         ] {
@@ -385,10 +389,20 @@ mod tests {
             );
         }
 
+        assert!(shell_launch.contains("/tmp/lottus-shell.log"));
+        assert!(shell_launch.contains("ICED_BACKEND=tiny-skia"));
+        assert!(shell_launch.contains("foot"));
+        assert!(!shell_launch.contains('\r'));
+
         assert!(kdl.contains("output \"DP-1\""));
         assert!(kdl.contains("output \"HDMI-A-1\""));
+        assert!(kdl.contains("background-color \"#0B0714\""));
+        assert!(kdl.contains("backdrop-color \"#0B0714\""));
+        assert!(kdl.contains("swaybg"));
+        assert!(kdl.contains("Mod+Return { spawn \"foot\"; }"));
+        assert!(kdl.contains("Mod+T { spawn \"foot\"; }"));
         assert!(kdl.contains("#9D4EDD"));
-        assert!(kdl.contains("lottus-shell"));
+        assert!(kdl.contains("lottus-shell-launch"));
 
         assert!(unit.contains("PartOf=graphical-session.target"));
         assert!(unit.contains("ExecStart=/usr/bin/lottus-shell"));
@@ -397,9 +411,11 @@ mod tests {
         for (name, content) in [
             ("lottus.desktop", &desktop),
             ("lottus-session", &session),
+            ("lottus-shell-launch", &shell_launch),
             ("lottus-compositor.kdl", &kdl),
             ("lottus-shell.service", &unit),
         ] {
+            assert!(!content.contains('\r'), "CRLF found in {name}");
             let lower = content.to_ascii_lowercase();
             assert!(
                 !lower.contains("gpu-unlock") && !lower.contains("gpu_unlock"),

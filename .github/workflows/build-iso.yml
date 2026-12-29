@@ -79,12 +79,14 @@ jobs:
             -v "${GITHUB_WORKSPACE}:/work" \
             archlinux:base-devel \
             bash -euo pipefail <<'CONTAINER_EOF'
-              pacman -Syu --noconfirm --needed archiso grep coreutils findutils
+              pacman -Syu --noconfirm --needed archiso niri grep coreutils findutils
 
-              echo "=== [1/6] Syntax check on profiledef.sh, stage-lottus-payload.sh & first-boot helper ==="
+              echo "=== [1/6] Syntax check on profiledef.sh, stage-lottus-payload.sh, Wayland launchers & first-boot helper ==="
               bash -n /work/iso/profile/profiledef.sh
               bash -n /work/iso/scripts/stage-lottus-payload.sh
               bash -n /work/iso/scripts/lottus-first-boot-check
+              bash -n /work/packaging/wayland/lottus-session
+              bash -n /work/packaging/wayland/lottus-shell-launch
 
               echo "=== [2/6] Phase 7 Atomic Safety Contract (opt-in disabled by default on Live ISO) ==="
               if grep -niE "gpu[-_ ]?unlock" /work/iso/profile/packages.x86_64; then
@@ -154,9 +156,15 @@ jobs:
                 /tmp/lottus-iso-stage/airootfs/usr/share/plymouth/themes/lottus/lottus.plymouth \
                 /tmp/lottus-iso-stage/airootfs/usr/share/plymouth/themes/lottus/lottus.script \
                 /tmp/lottus-iso-stage/airootfs/usr/share/plymouth/themes/lottus/logo.png \
+                /tmp/lottus-iso-stage/airootfs/usr/share/plymouth/themes/lottus/title.png \
+                /tmp/lottus-iso-stage/airootfs/usr/share/plymouth/themes/lottus/subtitle.png \
                 /tmp/lottus-iso-stage/airootfs/etc/default/grub \
                 /tmp/lottus-iso-stage/airootfs/etc/greetd/config.toml \
+                /tmp/lottus-iso-stage/airootfs/etc/niri/config.kdl \
+                /tmp/lottus-iso-stage/airootfs/etc/skel/.config/niri/config.kdl \
                 /tmp/lottus-iso-stage/airootfs/usr/bin/lottus-session \
+                /tmp/lottus-iso-stage/airootfs/usr/bin/lottus-shell-launch \
+                /tmp/lottus-iso-stage/airootfs/usr/share/lottus/wallpapers/obsidian-lotus-wallpaper.png \
                 /tmp/lottus-iso-stage/airootfs/usr/bin/lottus-gpu-unlock-ctl \
                 /tmp/lottus-iso-stage/airootfs/etc/modprobe.d/99-lottus-gpu-unlock-disabled.conf \
                 /tmp/lottus-iso-stage/airootfs/usr/local/bin/lottus-first-boot-check \
@@ -185,12 +193,25 @@ jobs:
                   exit 1
                 }
               done
-              for bad_hook in systemd autodetect sd-vconsole; do
+              for bad_hook in systemd autodetect sd-vconsole consolefont; do
                 if grep -Eq "(^|[[:space:]\(])${bad_hook}([[:space:]\)]|$)" <<< "${HOOKS_LINE}"; then
                   echo "ERROR: Prohibited hook '${bad_hook}' found in Live ISO lottus.conf: ${HOOKS_LINE}" >&2
                   exit 1
                 fi
               done
+
+              # Ensure Plymouth script never uses fontconfig-dependent Image.Text
+              if grep -Fq "Image.Text" /tmp/lottus-iso-stage/airootfs/usr/share/plymouth/themes/lottus/lottus.script; then
+                echo "ERROR: lottus.script still calls Image.Text!" >&2
+                exit 1
+              fi
+
+              # Validate niri KDL configuration directly with Arch Linux niri binary
+              niri --version
+              niri validate -c /tmp/lottus-iso-stage/airootfs/etc/niri/config.kdl
+              grep -Fq 'background-color "#0B0714"' /tmp/lottus-iso-stage/airootfs/etc/niri/config.kdl
+              grep -Fq 'swaybg' /tmp/lottus-iso-stage/airootfs/etc/niri/config.kdl
+              grep -Fq 'foot' /tmp/lottus-iso-stage/airootfs/etc/niri/config.kdl
 
               # Ensure root account is unlocked in Live ISO /etc/shadow with 0:0:400 permissions
               grep -Eq '^root::' /tmp/lottus-iso-stage/airootfs/etc/shadow
@@ -203,7 +224,7 @@ jobs:
               grep -Fq "[core]" /tmp/lottus-iso-stage/pacman.conf
               grep -Fq "[extra]" /tmp/lottus-iso-stage/pacman.conf
               grep -Fq "[multilib]" /tmp/lottus-iso-stage/pacman.conf
-              for pkg in base systemd-sysvcompat linux mkinitcpio mkinitcpio-archiso nvidia-open-dkms plymouth niri greetd; do
+              for pkg in base systemd-sysvcompat linux mkinitcpio mkinitcpio-archiso nvidia-open-dkms egl-gbm plymouth niri swaybg foot greetd; do
                 grep -Fxq "${pkg}" /tmp/lottus-iso-stage/packages.x86_64
               done
               grep -Fq "nvidia_drm.modeset=1 nvidia_drm.fbdev=1" /tmp/lottus-iso-stage/grub/grub.cfg
@@ -317,12 +338,24 @@ jobs:
               echo "--- Rendered /boot/grub/loopback.cfg ---"
               cat "${WORK_DIR}/iso/boot/grub/loopback.cfg"
 
-              echo "=== Verifying unlocked root/lottus accounts & /sbin/init in airootfs ==="
+              echo "=== Verifying unlocked root/lottus accounts, /sbin/init, niri KDL & lottus-shell ldd in airootfs ==="
               test -e "${WORK_DIR}/x86_64/airootfs/sbin/init" || test -L "${WORK_DIR}/x86_64/airootfs/sbin/init"
+              test -x "${WORK_DIR}/x86_64/airootfs/usr/bin/lottus-shell"
+              test -x "${WORK_DIR}/x86_64/airootfs/usr/bin/lottus-shell-launch"
+              test -x "${WORK_DIR}/x86_64/airootfs/usr/bin/lottus-session"
+              test -f "${WORK_DIR}/x86_64/airootfs/etc/niri/config.kdl"
+              test -f "${WORK_DIR}/x86_64/airootfs/usr/share/lottus/wallpapers/obsidian-lotus-wallpaper.png"
+              chroot "${WORK_DIR}/x86_64/airootfs" /usr/bin/niri validate -c /etc/niri/config.kdl
+              LDD_SHELL="$(chroot "${WORK_DIR}/x86_64/airootfs" /usr/bin/ldd /usr/bin/lottus-shell)"
+              echo "${LDD_SHELL}"
+              if grep -Fq "not found" <<< "${LDD_SHELL}"; then
+                echo "FATAL: Missing shared library for /usr/bin/lottus-shell inside airootfs!" >&2
+                exit 1
+              fi
               grep -Eq '^root::' "${WORK_DIR}/x86_64/airootfs/etc/shadow"
               grep -E '^(root|lottus):' "${WORK_DIR}/x86_64/airootfs/etc/passwd"
               grep -E '^(root|lottus):' "${WORK_DIR}/x86_64/airootfs/etc/shadow" | sed 's/:[^:]*:/:<redacted>:/'
-              echo "[OK] lsinitcpio + rendered bootloader + unlocked root checks PASSED!"
+              echo "[OK] lsinitcpio + niri validate + ldd + rendered bootloader + unlocked root checks PASSED!"
 
               rm -rf "${WORK_DIR}" "${STAGE_DIR}"
               (

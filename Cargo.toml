@@ -36,7 +36,7 @@ authors = ["LottusOS Contributors"]
 [workspace.dependencies]
 clap = { version = "4", features = ["derive"] }
 cpal = "0.18"
-iced = { version = "0.14", default-features = false, features = ["wgpu", "crisp", "svg", "image", "canvas", "advanced", "tokio", "wayland", "x11"] }
+iced = { version = "0.14", default-features = false, features = ["wgpu", "tiny-skia", "crisp", "svg", "image", "canvas", "advanced", "tokio", "wayland", "x11"] }
 image = { version = "0.25", default-features = false, features = ["gif", "webp", "png", "jpeg", "bmp", "ico", "tga", "tiff"] }
 lofty = "0.24"
 lottus-control-core = { path = "crates/lottus-control-core" }

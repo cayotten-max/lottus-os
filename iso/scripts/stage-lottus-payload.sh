@@ -70,6 +70,8 @@ mkdir -p \
   "${AIROOTFS}/usr/share/lottus/packaging/gpu-unlock" \
   "${AIROOTFS}/etc/modprobe.d" \
   "${AIROOTFS}/etc/lottus" \
+  "${AIROOTFS}/etc/niri" \
+  "${AIROOTFS}/etc/skel/.config/niri" \
   "${AIROOTFS}/etc/plymouth" \
   "${AIROOTFS}/etc/default" \
   "${AIROOTFS}/etc/greetd" \
@@ -85,13 +87,21 @@ install -Dm644 "${REPO_ROOT}/packaging/systemd/lottusd-user.service" \
 install -Dm644 "${REPO_ROOT}/packaging/systemd/lottus-shell.service" \
   "${AIROOTFS}/usr/lib/systemd/user/lottus-shell.service"
 
-# 2. Wayland Session & Rust Compositor Configuration
+# 2. Wayland Session, Resilient Shell Wrapper & Rust Compositor Configuration
 install -Dm644 "${REPO_ROOT}/packaging/wayland/lottus.desktop" \
   "${AIROOTFS}/usr/share/wayland-sessions/lottus.desktop"
 install -Dm755 "${REPO_ROOT}/packaging/wayland/lottus-session" \
   "${AIROOTFS}/usr/bin/lottus-session"
+install -Dm755 "${REPO_ROOT}/packaging/wayland/lottus-shell-launch" \
+  "${AIROOTFS}/usr/bin/lottus-shell-launch"
 install -Dm644 "${REPO_ROOT}/packaging/wayland/lottus-compositor.kdl" \
   "${AIROOTFS}/etc/lottus/lottus-compositor.kdl"
+install -Dm644 "${REPO_ROOT}/packaging/wayland/lottus-compositor.kdl" \
+  "${AIROOTFS}/etc/niri/config.kdl"
+install -Dm644 "${REPO_ROOT}/packaging/wayland/lottus-compositor.kdl" \
+  "${AIROOTFS}/etc/skel/.config/niri/config.kdl"
+install -Dm644 "${REPO_ROOT}/packaging/wayland/obsidian-lotus-wallpaper.png" \
+  "${AIROOTFS}/usr/share/lottus/wallpapers/obsidian-lotus-wallpaper.png"
 
 # 3. LottusFPS Khronos Vulkan Implicit Layer Manifest
 install -Dm644 "${REPO_ROOT}/packaging/vulkan/lottus_fps_layer.json" \

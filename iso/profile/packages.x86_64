@@ -30,6 +30,7 @@ nvidia-open-dkms
 nvidia-utils
 lib32-nvidia-utils
 egl-wayland
+egl-gbm
 
 # --- Wayland, Vulkan & Graphics Runtime ---
 wayland
@@ -38,11 +39,19 @@ vulkan-icd-loader
 lib32-vulkan-icd-loader
 mesa
 libxkbcommon
+libx11
+libxcursor
+libxrandr
+libxi
+fontconfig
+freetype2
+librsvg
 xdg-desktop-portal
 xdg-desktop-portal-gtk
 polkit
 
 # --- Bit-Perfect PipeWire Audio Stack ---
+alsa-lib
 pipewire
 pipewire-pulse
 pipewire-alsa
@@ -75,8 +84,10 @@ gamemode
 lib32-gamemode
 mangohud
 
-# --- Mature Rust Wayland Compositor & Greeter ---
+# --- Mature Rust Wayland Compositor, Wallpaper, Fallback Terminal & Greeter ---
 niri
+swaybg
+foot
 greetd
 greetd-tuigreet
 

@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+# LottusOS 1.0 Obsidian — Resilient Wayland Launcher for /usr/bin/lottus-shell
+# Logs full diagnostics to /tmp/lottus-shell.log, cascades cleanly across
+# Vulkan -> OpenGL/GLES -> tiny-skia software Wayland rendering, and opens `foot`
+# with diagnostics if the binary cannot start so the user NEVER sees a mute screen.
+
+set -uo pipefail
+
+SHELL_LOG="/tmp/lottus-shell.log"
+SHELL_BIN="/usr/bin/lottus-shell"
+
+log_shell() {
+  printf '[%s] [lottus-shell-launch] %s\n' "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" "$*" >>"${SHELL_LOG}" 2>/dev/null || true
+}
+
+: >"${SHELL_LOG}" 2>/dev/null || true
+log_shell "Initializing LottusOS Desktop Shell wrapper"
+log_shell "USER=${USER:-unknown} XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR:-unset} WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-unset}"
+
+# Avoid wlroots/global GBM env overrides interfering with client Vulkan/EGL swapchains
+unset WLR_RENDERER
+unset GBM_BACKEND
+export RUST_BACKTRACE=1
+
+# Wait up to 4s for the Wayland compositor socket to become connectable
+for _ in $(seq 1 40); do
+  if [[ -n "${WAYLAND_DISPLAY:-}" ]] && [[ -S "${XDG_RUNTIME_DIR:-/run/user/1000}/${WAYLAND_DISPLAY}" ]]; then
+    break
+  fi
+  for candidate in "${XDG_RUNTIME_DIR:-/run/user/1000}"/wayland-*; do
+    if [[ -S "${candidate}" ]]; then
+      export WAYLAND_DISPLAY="$(basename "${candidate}")"
+      break 2
+    fi
+  done
+  sleep 0.1
+done
+
+log_shell "Resolved WAYLAND_DISPLAY=${WAYLAND_DISPLAY:-unset}"
+ls -la /dev/dri /dev/nvidia* >>"${SHELL_LOG}" 2>&1 || true
+
+if [[ ! -x "${SHELL_BIN}" ]]; then
+  log_shell "ERROR: ${SHELL_BIN} is missing or not executable!"
+  if command -v foot >/dev/null 2>&1; then
+    exec foot -T "LottusOS Diagnostic Terminal" bash -lc "cat '${SHELL_LOG}'; echo; lottus doctor || true; exec bash"
+  fi
+  exit 1
+fi
+
+run_attempt() {
+  local label="$1"
+  shift
+  log_shell "Attempt (${label}): $*"
+  local t0 t1 elapsed rc
+  t0="$(date +%s)"
+  "$@" >>"${SHELL_LOG}" 2>&1
+  rc=$?
+  t1="$(date +%s)"
+  elapsed=$(( t1 - t0 ))
+  log_shell "Attempt (${label}) exited with code=${rc} after ${elapsed}s"
+  if [[ "${rc}" -eq 0 ]]; then
+    exit 0
+  fi
+  return "${rc}"
+}
+
+# 1. Primary 165Hz GPU Backend (wgpu auto/Vulkan)
+run_attempt "wgpu-primary" "${SHELL_BIN}" || true
+sleep 0.3
+
+# 2. Secondary GPU Backend (OpenGL/GLES with explicit-sync workaround for NVIDIA Wayland quirks)
+run_attempt "wgpu-gl-fallback" env WGPU_BACKEND=gl __NV_DISABLE_EXPLICIT_SYNC=1 "${SHELL_BIN}" || true
+sleep 0.3
+
+# 3. Guaranteed Wayland Software Renderer (iced tiny-skia — works even on Safe Graphics / nomodeset)
+run_attempt "iced-tiny-skia-fallback" env ICED_BACKEND=tiny-skia "${SHELL_BIN}" || true
+
+# 4. Non-silent diagnostic fallback terminal
+log_shell "All rendering backends exited abnormally; opening diagnostic terminal (foot)."
+if command -v foot >/dev/null 2>&1; then
+  exec foot -T "LottusOS Shell Diagnostics" bash -lc "echo '=== LottusOS Shell Diagnostics (/tmp/lottus-shell.log) ==='; tail -n 60 '${SHELL_LOG}'; echo; echo 'Atalhos: Mod+Return abre novo terminal | execute: lottus doctor'; exec bash"
+fi
+exit 1

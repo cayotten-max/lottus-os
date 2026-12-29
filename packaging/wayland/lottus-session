@@ -1,78 +1,118 @@
 #!/usr/bin/env bash
-# LottusOS (Obsidian Lotus) — Official Wayland 4K HDR + Dual Monitor Session Launcher
-# Installed to /usr/bin/lottus-session and invoked by SDDM / greetd via lottus.desktop.
+# LottusOS 1.0 Obsidian — Official Wayland 4K HDR + Dual Monitor Session Launcher
+# Installed to /usr/bin/lottus-session and invoked by greetd / SDDM via lottus.desktop.
 
-set -euo pipefail
+set -uo pipefail
 
-# --- 1. Canonical NVIDIA + Wayland + 4K HDR Environment ---
+SESSION_TMP_LOG="/tmp/lottus-session.log"
+LOTTUS_STATE_DIR="${XDG_STATE_HOME:-${HOME:-/tmp}/.local/state}/lottus"
+mkdir -p "${LOTTUS_STATE_DIR}" 2>/dev/null || LOTTUS_STATE_DIR="/tmp/lottus-state"
+mkdir -p "${LOTTUS_STATE_DIR}" 2>/dev/null || true
+LOTTUS_LOG="${LOTTUS_STATE_DIR}/session.log"
+
+log_session() {
+  local line
+  line="$(printf '[%s] [lottus-session] %s' "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" "$*")"
+  printf '%s\n' "${line}" >>"${SESSION_TMP_LOG}" 2>/dev/null || true
+  printf '%s\n' "${line}" >>"${LOTTUS_LOG}" 2>/dev/null || true
+}
+
+: >"${SESSION_TMP_LOG}" 2>/dev/null || true
+log_session "Starting LottusOS 1.0 Obsidian Wayland session (user=${USER:-$(id -un 2>/dev/null || echo unknown)}, uid=$(id -u 2>/dev/null || echo '?'))"
+
+# --- 1. Ensure XDG_RUNTIME_DIR Exists & Has Strict 0700 Permissions ---
+if [[ -z "${XDG_RUNTIME_DIR:-}" ]] || [[ ! -d "${XDG_RUNTIME_DIR}" ]]; then
+  CANDIDATE_RT="/run/user/$(id -u)"
+  if [[ -d "${CANDIDATE_RT}" ]] && [[ -w "${CANDIDATE_RT}" ]]; then
+    export XDG_RUNTIME_DIR="${CANDIDATE_RT}"
+  else
+    export XDG_RUNTIME_DIR="/tmp/lottus-runtime-$(id -u)"
+    mkdir -p "${XDG_RUNTIME_DIR}"
+    chmod 0700 "${XDG_RUNTIME_DIR}"
+  fi
+fi
+log_session "XDG_RUNTIME_DIR=${XDG_RUNTIME_DIR}"
+
+# --- 2. Canonical Wayland + NVIDIA 4K HDR Environment ---
 export XDG_SESSION_TYPE=wayland
 export XDG_CURRENT_DESKTOP=Lottus
 export XDG_SESSION_DESKTOP=lottus
-export GBM_BACKEND=nvidia-drm
-export __GLX_VENDOR_LIBRARY_NAME=nvidia
 export ENABLE_HDR_WSI=1
 export DXVK_HDR=1
-export WLR_RENDERER=vulkan
 export ELECTRON_OZONE_PLATFORM_HINT=auto
 export QT_QPA_PLATFORM=wayland
 export MOZ_ENABLE_WAYLAND=1
 
-# --- 2. Structured Session Logging ---
-LOTTUS_STATE_DIR="${XDG_STATE_HOME:-${HOME}/.local/state}/lottus"
-mkdir -p "${LOTTUS_STATE_DIR}"
-LOTTUS_LOG="${LOTTUS_STATE_DIR}/session.log"
+# Scope NVIDIA GBM variables strictly when nvidia_drm kernel module is active (protects Safe Graphics / nomodeset)
+if [[ -d /sys/module/nvidia_drm ]]; then
+  export GBM_BACKEND=nvidia-drm
+  export __GLX_VENDOR_LIBRARY_NAME=nvidia
+  log_session "NVIDIA DRM kernel module detected; enabled GBM_BACKEND=nvidia-drm"
+else
+  log_session "nvidia_drm module not loaded (Safe Graphics or generic GPU); skipping forced nvidia-drm GBM override"
+fi
 
-log_session() {
-  printf '[%s] [lottus-session] %s\n' "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" "$*" | tee -a "${LOTTUS_LOG}"
-}
-
-log_session "Starting LottusOS Wayland 4K HDR session (user=${USER:-unknown})"
-
-# --- 3. Propagate Wayland Environment to D-Bus & systemd --user ---
+# --- 3. Propagate Environment to D-Bus & systemd --user ---
 ENV_VARS=(
+  XDG_RUNTIME_DIR
   XDG_SESSION_TYPE
   XDG_CURRENT_DESKTOP
   XDG_SESSION_DESKTOP
-  GBM_BACKEND
-  __GLX_VENDOR_LIBRARY_NAME
   ENABLE_HDR_WSI
   DXVK_HDR
-  WLR_RENDERER
   ELECTRON_OZONE_PLATFORM_HINT
   QT_QPA_PLATFORM
   MOZ_ENABLE_WAYLAND
 )
 
 if command -v dbus-update-activation-environment >/dev/null 2>&1; then
-  dbus-update-activation-environment --systemd "${ENV_VARS[@]}" 2>>"${LOTTUS_LOG}" || true
+  dbus-update-activation-environment --systemd "${ENV_VARS[@]}" >>"${SESSION_TMP_LOG}" 2>&1 || true
 fi
 
 if command -v systemctl >/dev/null 2>&1; then
-  systemctl --user import-environment "${ENV_VARS[@]}" 2>>"${LOTTUS_LOG}" || true
+  systemctl --user import-environment "${ENV_VARS[@]}" >>"${SESSION_TMP_LOG}" 2>&1 || true
   log_session "Starting lottusd-user.service..."
-  systemctl --user start lottusd-user.service 2>>"${LOTTUS_LOG}" || true
+  systemctl --user start lottusd-user.service >>"${SESSION_TMP_LOG}" 2>&1 || true
 fi
 
-# --- 4. Resolve Dual-Monitor Compositor Configuration ---
-COMPOSITOR_CFG="${XDG_CONFIG_HOME:-${HOME}/.config}/lottus/lottus-compositor.kdl"
-if [[ ! -f "${COMPOSITOR_CFG}" ]] && [[ -f /etc/lottus/lottus-compositor.kdl ]]; then
-  COMPOSITOR_CFG="/etc/lottus/lottus-compositor.kdl"
+# --- 4. Resolve & Populate niri KDL Configuration ---
+USER_NIRI_DIR="${XDG_CONFIG_HOME:-${HOME:-/home/lottus}/.config}/niri"
+USER_NIRI_CFG="${USER_NIRI_DIR}/config.kdl"
+if [[ ! -f "${USER_NIRI_CFG}" ]] && [[ -f /etc/lottus/lottus-compositor.kdl ]]; then
+  mkdir -p "${USER_NIRI_DIR}" 2>/dev/null || true
+  cp -f /etc/lottus/lottus-compositor.kdl "${USER_NIRI_CFG}" 2>/dev/null || true
 fi
+
+COMPOSITOR_CFG="${XDG_CONFIG_HOME:-${HOME:-/home/lottus}/.config}/lottus/lottus-compositor.kdl"
+if [[ ! -f "${COMPOSITOR_CFG}" ]]; then
+  if [[ -f "${USER_NIRI_CFG}" ]]; then
+    COMPOSITOR_CFG="${USER_NIRI_CFG}"
+  elif [[ -f /etc/niri/config.kdl ]]; then
+    COMPOSITOR_CFG="/etc/niri/config.kdl"
+  else
+    COMPOSITOR_CFG="/etc/lottus/lottus-compositor.kdl"
+  fi
+fi
+export NIRI_CONFIG="${COMPOSITOR_CFG}"
 
 # --- 5. Launch Mature Rust Wayland Compositor (niri -> cosmic-comp -> safe fallback) ---
+# Note: WLR_RENDERER=vulkan is NOT exported to niri (Smithay) to avoid wlroots env pollution.
 if command -v niri >/dev/null 2>&1; then
-  log_session "Launching Rust Wayland compositor: niri (config=${COMPOSITOR_CFG})"
+  log_session "Validating niri KDL config: ${COMPOSITOR_CFG}"
+  niri validate -c "${COMPOSITOR_CFG}" >>"${SESSION_TMP_LOG}" 2>&1 || log_session "WARNING: niri validate reported an issue (see above)"
+  log_session "Launching Rust Wayland compositor: niri -c ${COMPOSITOR_CFG} --session"
   if [[ -f "${COMPOSITOR_CFG}" ]]; then
-    exec niri -c "${COMPOSITOR_CFG}" --session >>"${LOTTUS_LOG}" 2>&1
+    exec niri -c "${COMPOSITOR_CFG}" --session >>"${SESSION_TMP_LOG}" 2>&1
   else
-    exec niri --session >>"${LOTTUS_LOG}" 2>&1
+    exec niri --session >>"${SESSION_TMP_LOG}" 2>&1
   fi
 elif command -v cosmic-comp >/dev/null 2>&1; then
   log_session "Launching Rust Wayland compositor: cosmic-comp"
-  exec cosmic-comp /usr/bin/lottus-shell >>"${LOTTUS_LOG}" 2>&1
+  exec cosmic-comp /usr/bin/lottus-shell >>"${SESSION_TMP_LOG}" 2>&1
 elif [[ -n "${WAYLAND_DISPLAY:-}" ]] && command -v lottus-shell >/dev/null 2>&1; then
-  log_session "Existing Wayland display (${WAYLAND_DISPLAY}) detected; launching lottus-shell directly"
-  exec lottus-shell >>"${LOTTUS_LOG}" 2>&1
+  export WLR_RENDERER=vulkan
+  log_session "Existing Wayland display (${WAYLAND_DISPLAY}) detected; launching lottus-shell"
+  exec /usr/bin/lottus-shell-launch >>"${SESSION_TMP_LOG}" 2>&1
 else
   log_session "ERROR: Neither niri, cosmic-comp, nor an active Wayland display was found."
   exit 1
