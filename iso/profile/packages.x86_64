@@ -1,7 +1,8 @@
 # ==============================================================================
-# LottusOS (Obsidian Lotus) — Lean archiso Package Manifest (x86_64)
-# Zero bloat: official Arch base, NVIDIA Wayland 4K HDR, PipeWire, Rust compositor,
-# Plymouth Purple Obsidian, GRUB UEFI/BIOS, and essential installer/gaming tools.
+# LottusOS 1.0 Obsidian — KDE Plasma 6 Wayland Live/Daily ISO Package Manifest
+# Architecture: KDE Plasma 6 Wayland (Big Sur Purple Obsidian, ZERO GNOME/Niri/Hyprland),
+# NVIDIA Wayland HDR, PipeWire + EasyEffects Audio, Steam/MangoHud/Gamescope Gaming,
+# SF Pro Rounded + complete Unicode/Emoji font coverage, and Rust system daemons/CLI.
 # ==============================================================================
 
 # --- Core Arch Base & Firmware ---
@@ -32,33 +33,82 @@ lib32-nvidia-utils
 egl-wayland
 egl-gbm
 
-# --- Wayland, Vulkan & Graphics Runtime ---
+# --- KDE Plasma 6 Wayland Desktop (Lean, Daily-Driver, 1-Monitor Auto-Detect + HDR) ---
+plasma-desktop
+plasma-workspace
+plasma-wayland-protocols
+kscreen
+plasma-nm
+plasma-pa
+bluedevil
+dolphin
+konsole
+kate
+spectacle
+sddm
+sddm-kcm
+powerdevil
+breeze
+breeze-gtk
+kde-gtk-config
+kvantum
+polkit-kde-agent
+kwallet-pam
+kio-extras
+ffmpegthumbs
+kdegraphics-thumbnailers
+qt6-wayland
+qt5-wayland
+xdg-desktop-portal
+xdg-desktop-portal-kde
+polkit
+
+# --- Essential Daily Applications (Browser, Music, Video) ---
+firefox
+elisa
+haruna
+
+# --- Wayland, Vulkan & Rust App Runtime Libraries ---
 wayland
 xorg-xwayland
 vulkan-icd-loader
 lib32-vulkan-icd-loader
 mesa
+lib32-mesa
 libxkbcommon
 libx11
 libxcursor
 libxrandr
 libxi
-fontconfig
-freetype2
-librsvg
-xdg-desktop-portal
-xdg-desktop-portal-gtk
-polkit
+gtk3
 
-# --- Bit-Perfect PipeWire Audio Stack ---
+# --- Bit-Perfect PipeWire Audio Stack, Realtime & Codecs ---
 alsa-lib
 pipewire
 pipewire-pulse
 pipewire-alsa
 pipewire-jack
 wireplumber
+rtkit
+easyeffects
+ffmpeg
+gst-plugins-base
+gst-plugins-good
+gst-plugins-bad
+gst-plugins-ugly
+gst-libav
 
-# --- Boot, Splash, Networking & ZRAM ---
+# --- Gaming, HDR & FPS Stack ---
+steam
+gamemode
+lib32-gamemode
+mangohud
+lib32-mangohud
+goverlay
+gamescope
+flatpak
+
+# --- Boot, Splash, Networking, Bluetooth & ZRAM ---
 plymouth
 grub
 efibootmgr
@@ -78,21 +128,12 @@ gptfdisk
 parted
 arch-install-scripts
 
-# --- Gaming & Universal App Runtime Base ---
-flatpak
-gamemode
-lib32-gamemode
-mangohud
-
-# --- Mature Rust Wayland Compositor, Wallpaper, Fallback Terminal & Greeter ---
-niri
-swaybg
-foot
-greetd
-greetd-tuigreet
-
-# --- Clean Typography ---
-inter-font
+# --- Full Typography, Emoji & Nerd Font Coverage (SF Pro Rounded bundled in airootfs) ---
+fontconfig
+freetype2
 noto-fonts
 noto-fonts-emoji
-ttf-jetbrains-mono
+ttf-dejavu
+ttf-liberation
+ttf-jetbrains-mono-nerd
+inter-font

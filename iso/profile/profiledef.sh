@@ -34,4 +34,5 @@ file_permissions=(
   ["/usr/bin/lottus-shell-launch"]="0:0:755"
   ["/usr/bin/lottus-gpu-unlock-ctl"]="0:0:755"
   ["/usr/local/bin/lottus-first-boot-check"]="0:0:755"
+  ["/usr/local/bin/lottus-install-sf-rounded"]="0:0:755"
 )

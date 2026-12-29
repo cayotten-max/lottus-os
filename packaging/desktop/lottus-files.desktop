@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Lottus Files
+Comment=Gerenciador de arquivos rapido com QuickLook do LottusOS
+Exec=/usr/bin/lottus-files
+Icon=system-file-manager
+Terminal=false
+Categories=System;FileManager;

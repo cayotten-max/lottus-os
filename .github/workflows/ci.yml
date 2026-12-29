@@ -213,19 +213,21 @@ jobs:
           fi
           rm -rf "${TMP_ROOT}"
 
-      - name: Validate archiso profile & Purple Obsidian boot theme
+      - name: Validate archiso KDE Plasma 6 Wayland profile, SF Pro Rounded, Big Sur wallpapers & Plymouth
         shell: bash
         run: |
           set -euo pipefail
           bash -n iso/profile/profiledef.sh
           bash -n iso/scripts/stage-lottus-payload.sh
           bash -n iso/scripts/lottus-first-boot-check
+          bash -n packaging/plasma/install-lottus-themes.sh
+          bash -n packaging/fonts/lottus-install-sf-rounded
           if grep -niE "gpu[-_ ]?unlock" iso/profile/packages.x86_64; then
             echo "ERROR: Live ISO packages.x86_64 must NOT pre-install gpu-unlock by default!" >&2
             exit 1
           fi
-          if grep -RniE "gpu_unlock=1" iso packaging/boot; then
-            echo "ERROR: Boot configs must NEVER force lottus.gpu_unlock=1!" >&2
+          if grep -RniE "gpu_unlock=1" iso packaging/boot packaging/plasma packaging/system; then
+            echo "ERROR: Boot/Plasma configs must NEVER force lottus.gpu_unlock=1!" >&2
             exit 1
           fi
           grep -Fq "lottus.gpu_unlock=0" iso/profile/grub/grub.cfg
@@ -234,13 +236,13 @@ jobs:
           CR="$(printf "\r")"
           while IFS= read -r -d "" f; do
             case "${f}" in
-              *.png|*.jpg|*.webp) continue ;;
+              *.png|*.jpg|*.jpeg|*.webp|*.otf|*.ttf) continue ;;
             esac
             if grep -Fq "${CR}" "${f}"; then
               echo "ERROR: CRLF detected in ${f}" >&2
               exit 1
             fi
-          done < <(find iso packaging/boot -type f -print0)
+          done < <(find iso packaging/boot packaging/plasma packaging/fonts packaging/system packaging/desktop -type f -print0)
           TMP_ISO="/tmp/lottus-iso-ci-stage"
           rm -rf "${TMP_ISO}"
           bash iso/scripts/stage-lottus-payload.sh --profile-dir "${TMP_ISO}"
@@ -253,11 +255,19 @@ jobs:
           fi
           test -f "${TMP_ISO}/airootfs/etc/plymouth/plymouthd.conf"
           test -f "${TMP_ISO}/grub/themes/lottus/theme.txt"
-          test -f "${TMP_ISO}/airootfs/etc/greetd/config.toml"
-          test -f "${TMP_ISO}/airootfs/etc/niri/config.kdl"
-          test -f "${TMP_ISO}/airootfs/usr/bin/lottus-shell-launch"
-          test -f "${TMP_ISO}/airootfs/usr/share/lottus/wallpapers/obsidian-lotus-wallpaper.png"
-          niri validate -c "${TMP_ISO}/airootfs/etc/niri/config.kdl"
+          test -f "${TMP_ISO}/airootfs/etc/sddm.conf.d/10-lottus-live.conf"
+          grep -Fq "Session=plasma" "${TMP_ISO}/airootfs/etc/sddm.conf.d/10-lottus-live.conf"
+          grep -Fq "User=lottus" "${TMP_ISO}/airootfs/etc/sddm.conf.d/10-lottus-live.conf"
+          grep -Fq "enable sddm.service" "${TMP_ISO}/airootfs/etc/systemd/system-preset/90-lottus.preset"
+          test -f "${TMP_ISO}/airootfs/usr/share/fonts/sf-rounded/SF-Pro-Rounded-Regular.otf"
+          test -f "${TMP_ISO}/airootfs/etc/fonts/conf.d/99-lottus-rounded.conf"
+          grep -Fq "SF Pro Rounded" "${TMP_ISO}/airootfs/etc/fonts/conf.d/99-lottus-rounded.conf"
+          test -x "${TMP_ISO}/airootfs/usr/local/bin/lottus-install-sf-rounded"
+          grep -Fq "SF Pro Rounded" "${TMP_ISO}/airootfs/etc/skel/.config/kdeglobals"
+          grep -Fq "ButtonsOnLeft=XIA" "${TMP_ISO}/airootfs/etc/skel/.config/kwinrc"
+          test -f "${TMP_ISO}/airootfs/usr/share/wallpapers/LottusGlassyCanyon/contents/images/3344x1882.jpg"
+          test -f "${TMP_ISO}/airootfs/usr/share/wallpapers/LottusCanion/contents/images/1672x941.png"
+          test -f "${TMP_ISO}/airootfs/usr/share/wallpapers/LottusBigSurAlt/contents/images/2688x1512.jpeg"
           test -f "${TMP_ISO}/airootfs/etc/modprobe.d/99-lottus-gpu-unlock-disabled.conf"
           test ! -e "${TMP_ISO}/airootfs/etc/modules-load.d/lottus-gpu-unlock.conf"
           test ! -e "${TMP_ISO}/airootfs/usr/src/lottus-gpu-unlock-1.0.0"
@@ -267,8 +277,15 @@ jobs:
           for exec_bin in lottusd lottus lottus-view lottus-music lottus-files lottus-control lottus-store lottus-games lottus-fps lottus-shell lottus-session lottus-shell-launch; do
             grep -Fq "[\"/usr/bin/${exec_bin}\"]=\"0:0:755\"" "${TMP_ISO}/profiledef.sh"
           done
-          for pkg in base systemd-sysvcompat linux mkinitcpio mkinitcpio-archiso niri swaybg foot egl-gbm; do
+          grep -Fq '["/usr/local/bin/lottus-install-sf-rounded"]="0:0:755"' "${TMP_ISO}/profiledef.sh"
+          for pkg in base systemd-sysvcompat linux mkinitcpio mkinitcpio-archiso plasma-desktop kscreen plasma-nm plasma-pa sddm firefox pipewire mangohud noto-fonts noto-fonts-emoji ttf-dejavu ttf-liberation ttf-jetbrains-mono-nerd; do
             grep -Fxq "${pkg}" "${TMP_ISO}/packages.x86_64"
+          done
+          for forbidden in gnome-shell gdm niri hyprland greetd; do
+            if grep -Fxq "${forbidden}" "${TMP_ISO}/packages.x86_64"; then
+              echo "ERROR: Prohibited default desktop package '${forbidden}' in packages.x86_64!" >&2
+              exit 1
+            fi
           done
           if grep -Eq '^[[:space:]]*(archiso_config|ALL_config)=["'\'']?/etc/mkinitcpio\.conf["'\'']?([[:space:]]|$)' "${TMP_ISO}/airootfs/etc/mkinitcpio.d/linux.preset"; then
             echo "ERROR: linux.preset points to /etc/mkinitcpio.conf and would bypass archiso hooks!" >&2
@@ -279,7 +296,7 @@ jobs:
           for req_hook in base udev microcode modconf kms plymouth keyboard block archiso archiso_loop_mnt filesystems; do
             grep -Eq "(^|[[:space:]\(])${req_hook}([[:space:]\)]|$)" <<< "${HOOKS_LINE}"
           done
-          for bad_hook in systemd autodetect sd-vconsole; do
+          for bad_hook in systemd autodetect sd-vconsole consolefont; do
             if grep -Eq "(^|[[:space:]\(])${bad_hook}([[:space:]\)]|$)" <<< "${HOOKS_LINE}"; then
               echo "ERROR: Prohibited hook '${bad_hook}' found in lottus.conf!" >&2
               exit 1

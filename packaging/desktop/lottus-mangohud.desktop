@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=GOverlay / MangoHud FPS
+Comment=Configurar HUD de FPS, frametime e telemetria MangoHud para jogos
+Exec=/usr/bin/goverlay
+Icon=utilities-system-monitor
+Terminal=false
+Categories=Game;Utility;System;
+Keywords=fps;mangohud;goverlay;gaming;hud;

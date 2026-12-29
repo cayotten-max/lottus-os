@@ -1381,12 +1381,54 @@ mod tests {
         }
     }
 
+    const REQUIRED_LIVE_ISO_PACKAGES: &[&str] = &[
+        "base",
+        "systemd-sysvcompat",
+        "linux",
+        "mkinitcpio",
+        "mkinitcpio-archiso",
+        "linux-firmware",
+        "nvidia-open-dkms",
+        "nvidia-utils",
+        "egl-wayland",
+        "egl-gbm",
+        "plasma-desktop",
+        "plasma-wayland-protocols",
+        "kscreen",
+        "plasma-nm",
+        "plasma-pa",
+        "bluedevil",
+        "dolphin",
+        "konsole",
+        "sddm",
+        "firefox",
+        "elisa",
+        "haruna",
+        "pipewire",
+        "wireplumber",
+        "easyeffects",
+        "steam",
+        "gamemode",
+        "mangohud",
+        "goverlay",
+        "gamescope",
+        "wayland",
+        "plymouth",
+        "grub",
+        "networkmanager",
+        "zram-generator",
+        "btrfs-progs",
+        "flatpak",
+        "noto-fonts",
+        "noto-fonts-emoji",
+        "ttf-dejavu",
+        "ttf-liberation",
+        "ttf-jetbrains-mono-nerd",
+    ];
+
     #[test]
     fn shipped_archiso_profile_enforces_kms_packages_bootmodes_lf_and_rule4() {
-        let iso_root = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("..")
-            .join("..")
-            .join("iso");
+        let iso_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../iso");
         let prof = iso_root.join("profile");
 
         let profiledef =
@@ -1421,43 +1463,28 @@ mod tests {
             pacman_conf.contains("[core]")
                 && pacman_conf.contains("[extra]")
                 && pacman_conf.contains("[multilib]")
+                && pacman_conf.contains("[lottus-repo]")
         );
-        assert!(pacman_conf.contains("[lottus-repo]"));
 
-        for pkg in [
-            "base",
-            "systemd-sysvcompat",
-            "linux",
-            "mkinitcpio",
-            "mkinitcpio-archiso",
-            "linux-firmware",
-            "nvidia-open-dkms",
-            "nvidia-utils",
-            "egl-wayland",
-            "egl-gbm",
-            "pipewire",
-            "wireplumber",
-            "wayland",
-            "plymouth",
-            "grub",
-            "networkmanager",
-            "zram-generator",
-            "btrfs-progs",
-            "flatpak",
-            "niri",
-            "swaybg",
-            "foot",
-            "greetd",
-        ] {
+        for pkg in REQUIRED_LIVE_ISO_PACKAGES {
             assert!(
-                packages.lines().any(|l| l.trim() == pkg),
+                packages.lines().any(|l| l.trim() == *pkg),
                 "missing package `{pkg}` in iso/profile/packages.x86_64"
+            );
+        }
+
+        // Architectural rule: NO GNOME, Niri, Hyprland, or greetd in default Live ISO session
+        for forbidden in ["gnome-shell", "gdm", "niri", "hyprland", "greetd"] {
+            assert!(
+                !packages.lines().any(|l| l.trim() == forbidden),
+                "prohibited default desktop package `{forbidden}` found in iso/profile/packages.x86_64"
             );
         }
 
         assert!(modprobe.contains("options nvidia_drm modeset=1 fbdev=1"));
         assert!(preset.contains("enable lottusd.service"));
-        assert!(preset.contains("enable greetd.service"));
+        assert!(preset.contains("enable sddm.service"));
+        assert!(!preset.contains("greetd.service"));
         assert!(!stage_sh.contains("/usr/src/lottus-gpu-unlock-1.0.0"));
 
         // Phase 7 Atomic Safety Contract: Live ISO never pre-installs gpu-unlock by default
@@ -1676,12 +1703,82 @@ mod tests {
             "/usr/bin/lottus-shell-launch",
             "/usr/bin/lottus-gpu-unlock-ctl",
             "/usr/local/bin/lottus-first-boot-check",
+            "/usr/local/bin/lottus-install-sf-rounded",
         ] {
             let entry = format!("[\"{exec_bin}\"]=\"0:0:755\"");
             assert!(
                 profiledef.contains(&entry),
                 "missing `{entry}` in iso/profile/profiledef.sh (mkarchiso resets unlisted files to 0644)"
             );
+        }
+    }
+
+    #[test]
+    fn shipped_plasma6_bigsur_theme_wallpapers_and_sf_rounded_are_valid() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let read = |rel: &str| fs::read_to_string(root.join(rel)).expect(rel);
+
+        // 1. SF Pro Rounded OTF bundled + fontconfig + installer helper
+        let otf = fs::read(root.join("assets/fonts/sf-rounded/SF-Pro-Rounded-Regular.otf"))
+            .expect("read SF-Pro-Rounded-Regular.otf");
+        assert!(otf.len() > 500_000 && &otf[..4] == b"OTTO");
+        let fontconf = read("packaging/fonts/99-lottus-rounded.conf");
+        assert!(fontconf.contains("SF Pro Rounded") && fontconf.contains("Noto Color Emoji"));
+        let font_helper = read("packaging/fonts/lottus-install-sf-rounded");
+        assert!(font_helper.contains("fc-cache") && !font_helper.contains('\r'));
+
+        // 2. 3 real Google Drive Big Sur wallpapers committed (genuine JPEG/PNG headers)
+        for (rel, magic) in [
+            (
+                "assets/wallpapers/bigsur-purple/01-lottusos-glassy-canyon.jpg",
+                &[0xFFu8, 0xD8, 0xFF][..],
+            ),
+            (
+                "assets/wallpapers/bigsur-purple/02-lottusos-canion.png",
+                &[0x89u8, 0x50, 0x4E, 0x47][..],
+            ),
+            (
+                "assets/wallpapers/bigsur-purple/03-lottusos-bigsur-alt.jpeg",
+                &[0xFFu8, 0xD8, 0xFF][..],
+            ),
+        ] {
+            let bytes = fs::read(root.join(rel)).expect(rel);
+            assert!(bytes.len() > 100_000 && bytes.starts_with(magic), "{rel}");
+        }
+
+        // 3. Plasma 6 Big Sur Purple overrides, left window buttons, SF Pro Rounded & SDDM autologin
+        let kdeglobals = read("packaging/plasma/skel/.config/kdeglobals");
+        let kwinrc = read("packaging/plasma/skel/.config/kwinrc");
+        let lockrc = read("packaging/plasma/skel/.config/kscreenlockerrc");
+        let appletsrc =
+            read("packaging/plasma/skel/.config/plasma-org.kde.plasma.desktop-appletsrc");
+        let sddm_live = read("iso/profile/airootfs/etc/sddm.conf.d/10-lottus-live.conf");
+        let sddm_user = read("packaging/plasma/sddm-theme.conf.user");
+        let themes_sh = read("packaging/plasma/install-lottus-themes.sh");
+
+        assert!(kdeglobals.contains("SF Pro Rounded") && kdeglobals.contains("LottusObsidian"));
+        assert!(kdeglobals.contains("WhiteSur-purple-dark"));
+        assert!(kwinrc.contains("ButtonsOnLeft=XIA") && kwinrc.contains("ButtonsOnRight="));
+        assert!(kwinrc.contains("blurEnabled=true") && kwinrc.contains("WhiteSur-dark"));
+        assert!(lockrc.contains("LottusGlassyCanyon") && lockrc.contains("FillMode=2"));
+        assert!(appletsrc.contains("LottusGlassyCanyon") && appletsrc.contains("FillMode=2"));
+        assert!(sddm_live.contains("User=lottus") && sddm_live.contains("Session=plasma"));
+        assert!(sddm_user.contains("LottusGlassyCanyon") && sddm_user.contains("FillMode=2"));
+        assert!(themes_sh.contains("WhiteSur-kde") && themes_sh.contains("WhiteSur-icon-theme"));
+        assert!(
+            themes_sh.contains("WhiteSur-cursors") && themes_sh.contains("plasma-panel-colorizer")
+        );
+        assert!(root.join("docs/UPDATE_CENTER_ROADMAP.md").is_file());
+
+        for (name, txt) in [
+            ("99-lottus-rounded.conf", &fontconf),
+            ("kdeglobals", &kdeglobals),
+            ("kwinrc", &kwinrc),
+            ("kscreenlockerrc", &lockrc),
+            ("sddm-live", &sddm_live),
+            ("install-lottus-themes.sh", &themes_sh),
+        ] {
+            assert!(!txt.contains('\r'), "CRLF found in {name}");
         }
     }
 }

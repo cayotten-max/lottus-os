@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=LottusFPS Overlay
+Comment=Previa e configuracao da camada opcional LottusFPS (165Hz)
+Exec=/usr/bin/lottus-fps
+Icon=speedometer
+Terminal=false
+Categories=Game;System;Monitor;

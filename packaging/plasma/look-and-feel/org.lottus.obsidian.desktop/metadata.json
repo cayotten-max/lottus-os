@@ -1,0 +1,18 @@
+{
+    "KPackageStructure": "Plasma/LookAndFeel",
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "Lottus Corp"
+            }
+        ],
+        "Category": "Global Themes",
+        "Description": "LottusOS 1.0 Obsidian — macOS Big Sur Purple Obsidian desktop theme with SF Pro Rounded typography, blurred panels, and floating dock.",
+        "Id": "org.lottus.obsidian.desktop",
+        "License": "MIT",
+        "Name": "Lottus Obsidian",
+        "Version": "1.0.0",
+        "Website": "https://github.com/cayotten-max/lottus-os"
+    },
+    "X-Plasma-MainScript": "layouts/org.kde.plasma.desktop-layout.js"
+}

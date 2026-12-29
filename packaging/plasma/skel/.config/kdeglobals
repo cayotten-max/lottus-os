@@ -1,0 +1,53 @@
+[ColorEffects:Disabled]
+Color=28,20,48
+ColorAmount=0
+ColorEffect=0
+ContrastAmount=0.65
+ContrastEffect=1
+IntensityAmount=0.1
+IntensityEffect=2
+
+[Colors:Selection]
+BackgroundAlternate=124,58,237
+BackgroundNormal=139,92,246
+DecorationFocus=168,85,247
+DecorationHover=192,132,252
+ForegroundNormal=255,255,255
+
+[Colors:View]
+BackgroundAlternate=18,13,34
+BackgroundNormal=11,7,20
+ForegroundNormal=245,240,255
+
+[Colors:Window]
+BackgroundAlternate=24,18,43
+BackgroundNormal=15,11,26
+ForegroundNormal=245,240,255
+
+[General]
+AccentColor=139,92,246
+ColorScheme=LottusObsidian
+ColorSchemeHash=lottusobsidian10
+Name=Lottus Obsidian
+fixed=JetBrainsMono Nerd Font,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
+font=SF Pro Rounded,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
+menuFont=SF Pro Rounded,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
+smallestReadableFont=SF Pro Rounded,8,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
+toolBarFont=SF Pro Rounded,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
+
+[Icons]
+Theme=WhiteSur-purple-dark
+
+[KDE]
+LookAndFeelPackage=org.lottus.obsidian.desktop
+SingleClick=false
+widgetStyle=kvantum-dark
+
+[WM]
+activeBackground=15,11,26
+activeBlend=168,85,247
+activeFont=SF Pro Rounded,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
+activeForeground=245,240,255
+inactiveBackground=11,7,20
+inactiveBlend=109,40,217
+inactiveForeground=165,152,196

@@ -1,7 +1,13 @@
 #!/usr/bin/env bash
-# LottusOS (Obsidian Lotus) — Idempotent ArchISO Payload Staging Script
-# Copies packaging/ (systemd, wayland, vulkan, boot, kernel tuning), assets/wallpapers/,
-# and optional compiled Rust release binaries + local [lottus-repo] into a staged archiso profile.
+# LottusOS 1.0 Obsidian — Idempotent ArchISO Payload Staging Script (KDE Plasma 6 Wayland)
+# Stages:
+#   - KDE Plasma 6 Big Sur Purple Obsidian Look-and-Feel, color scheme, skel configs & SDDM
+#   - 3 real Big Sur Purple wallpapers (assets/wallpapers/bigsur-purple/) as native Plasma 6 packages
+#   - SF Pro Rounded font (assets/fonts/sf-rounded/SF-Pro-Rounded-Regular.otf), fontconfig & installer helper
+#   - CachyOS-inspired safe gaming/audio sysctl, limits, udev rules & environment defaults
+#   - Plymouth Purple Obsidian (100% font-free RGBA8 PNG sprites) & GRUB Purple Obsidian
+#   - 10 official Rust binaries, systemd units, Vulkan layer & opt-in Phase 7 gpu-unlock recipe
+#   - Preserves legacy niri/lottus-shell scripts strictly under /usr/share/lottus/legacy/ (NOT default session)
 
 set -euo pipefail
 
@@ -11,36 +17,22 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 PROFILE_DIR=""
 BIN_DIR=""
 KERNEL_REPO_DIR=""
+INSTALL_GITHUB_THEMES=0
 
 usage() {
   cat <<'EOF'
-Usage: stage-lottus-payload.sh --profile-dir <staged-dir> [--bin-dir <target/release>] [--kernel-repo-dir <dir>]
+Usage: stage-lottus-payload.sh --profile-dir <staged-dir> [--bin-dir <target/release>] [--kernel-repo-dir <dir>] [--install-github-themes]
 EOF
 }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
-    --profile-dir)
-      PROFILE_DIR="$2"
-      shift 2
-      ;;
-    --bin-dir)
-      BIN_DIR="$2"
-      shift 2
-      ;;
-    --kernel-repo-dir)
-      KERNEL_REPO_DIR="$2"
-      shift 2
-      ;;
-    -h|--help)
-      usage
-      exit 0
-      ;;
-    *)
-      echo "Unknown argument: $1" >&2
-      usage >&2
-      exit 1
-      ;;
+    --profile-dir) PROFILE_DIR="$2"; shift 2 ;;
+    --bin-dir) BIN_DIR="$2"; shift 2 ;;
+    --kernel-repo-dir) KERNEL_REPO_DIR="$2"; shift 2 ;;
+    --install-github-themes) INSTALL_GITHUB_THEMES=1; shift 1 ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "Unknown argument: $1" >&2; usage >&2; exit 1 ;;
   esac
 done
 
@@ -50,7 +42,7 @@ if [[ -z "${PROFILE_DIR}" ]]; then
   exit 1
 fi
 
-echo "[stage-lottus] Staging archiso profile into: ${PROFILE_DIR}"
+echo "[stage-lottus] Staging KDE Plasma 6 Wayland archiso profile into: ${PROFILE_DIR}"
 mkdir -p "${PROFILE_DIR}"
 cp -a "${REPO_ROOT}/iso/profile/." "${PROFILE_DIR}/"
 
@@ -63,19 +55,28 @@ mkdir -p \
   "${AIROOTFS}/usr/lib/udev/rules.d" \
   "${AIROOTFS}/usr/lib/modules-load.d" \
   "${AIROOTFS}/usr/lib/sysctl.d" \
-  "${AIROOTFS}/usr/share/wayland-sessions" \
+  "${AIROOTFS}/usr/share/applications" \
   "${AIROOTFS}/usr/share/vulkan/implicit_layer.d" \
   "${AIROOTFS}/usr/share/plymouth/themes/lottus" \
+  "${AIROOTFS}/usr/share/fonts/sf-rounded" \
+  "${AIROOTFS}/usr/share/color-schemes" \
+  "${AIROOTFS}/usr/share/plasma/look-and-feel/org.lottus.obsidian.desktop" \
+  "${AIROOTFS}/usr/share/wallpapers/LottusGlassyCanyon/contents/images" \
+  "${AIROOTFS}/usr/share/wallpapers/LottusCanion/contents/images" \
+  "${AIROOTFS}/usr/share/wallpapers/LottusBigSurAlt/contents/images" \
+  "${AIROOTFS}/usr/share/sddm/themes/WhiteSur-6.2" \
+  "${AIROOTFS}/usr/share/sddm/themes/breeze" \
   "${AIROOTFS}/usr/share/lottus/wallpapers" \
   "${AIROOTFS}/usr/share/lottus/packaging/gpu-unlock" \
+  "${AIROOTFS}/usr/share/lottus/legacy-niri" \
   "${AIROOTFS}/etc/modprobe.d" \
-  "${AIROOTFS}/etc/lottus" \
-  "${AIROOTFS}/etc/niri" \
-  "${AIROOTFS}/etc/skel/.config/niri" \
+  "${AIROOTFS}/etc/fonts/conf.d" \
+  "${AIROOTFS}/etc/security/limits.d" \
+  "${AIROOTFS}/etc/environment.d" \
   "${AIROOTFS}/etc/plymouth" \
   "${AIROOTFS}/etc/default" \
-  "${AIROOTFS}/etc/greetd" \
   "${AIROOTFS}/etc/sddm.conf.d" \
+  "${AIROOTFS}/etc/skel/.config/Kvantum" \
   "${AIROOTFS}/boot/grub/themes/lottus" \
   "${PROFILE_DIR}/grub/themes/lottus"
 
@@ -84,38 +85,118 @@ install -Dm644 "${REPO_ROOT}/packaging/systemd/lottusd.service" \
   "${AIROOTFS}/usr/lib/systemd/system/lottusd.service"
 install -Dm644 "${REPO_ROOT}/packaging/systemd/lottusd-user.service" \
   "${AIROOTFS}/usr/lib/systemd/user/lottusd-user.service"
-install -Dm644 "${REPO_ROOT}/packaging/systemd/lottus-shell.service" \
-  "${AIROOTFS}/usr/lib/systemd/user/lottus-shell.service"
 
-# 2. Wayland Session, Resilient Shell Wrapper & Rust Compositor Configuration
-install -Dm644 "${REPO_ROOT}/packaging/wayland/lottus.desktop" \
-  "${AIROOTFS}/usr/share/wayland-sessions/lottus.desktop"
+# 2. KDE Plasma 6 Big Sur Purple Obsidian Theme, Color Scheme, Look-and-Feel & Skel Overrides
+install -Dm644 "${REPO_ROOT}/packaging/plasma/color-schemes/LottusObsidian.colors" \
+  "${AIROOTFS}/usr/share/color-schemes/LottusObsidian.colors"
+cp -a "${REPO_ROOT}/packaging/plasma/look-and-feel/org.lottus.obsidian.desktop/." \
+  "${AIROOTFS}/usr/share/plasma/look-and-feel/org.lottus.obsidian.desktop/"
+cp -a "${REPO_ROOT}/packaging/plasma/skel/.config/." \
+  "${AIROOTFS}/etc/skel/.config/"
+install -Dm755 "${REPO_ROOT}/packaging/plasma/install-lottus-themes.sh" \
+  "${AIROOTFS}/usr/share/lottus/install-lottus-themes.sh"
+
+# Optional online installation of pinned GitHub themes (WhiteSur-kde, WhiteSur-icon-theme, WhiteSur-cursors, plasma-panel-colorizer)
+if [[ "${INSTALL_GITHUB_THEMES}" -eq 1 ]]; then
+  bash "${REPO_ROOT}/packaging/plasma/install-lottus-themes.sh" --airootfs "${AIROOTFS}"
+fi
+
+# SDDM Wayland Purple Obsidian theme config + default Big Sur Canyon wallpaper override
+install -Dm644 "${REPO_ROOT}/packaging/boot/greeter/sddm-lottus.conf" \
+  "${AIROOTFS}/etc/sddm.conf.d/00-lottus-theme.conf"
+install -Dm644 "${REPO_ROOT}/packaging/plasma/sddm-theme.conf.user" \
+  "${AIROOTFS}/usr/share/sddm/themes/WhiteSur-6.2/theme.conf.user"
+install -Dm644 "${REPO_ROOT}/packaging/plasma/sddm-theme.conf.user" \
+  "${AIROOTFS}/usr/share/sddm/themes/breeze/theme.conf.user"
+
+# Preserve legacy niri/lottus-shell assets strictly outside default session paths
+cp -a "${REPO_ROOT}/packaging/wayland/." "${AIROOTFS}/usr/share/lottus/legacy-niri/"
 install -Dm755 "${REPO_ROOT}/packaging/wayland/lottus-session" \
   "${AIROOTFS}/usr/bin/lottus-session"
 install -Dm755 "${REPO_ROOT}/packaging/wayland/lottus-shell-launch" \
   "${AIROOTFS}/usr/bin/lottus-shell-launch"
-install -Dm644 "${REPO_ROOT}/packaging/wayland/lottus-compositor.kdl" \
-  "${AIROOTFS}/etc/lottus/lottus-compositor.kdl"
-install -Dm644 "${REPO_ROOT}/packaging/wayland/lottus-compositor.kdl" \
-  "${AIROOTFS}/etc/niri/config.kdl"
-install -Dm644 "${REPO_ROOT}/packaging/wayland/lottus-compositor.kdl" \
-  "${AIROOTFS}/etc/skel/.config/niri/config.kdl"
-install -Dm644 "${REPO_ROOT}/packaging/wayland/obsidian-lotus-wallpaper.png" \
-  "${AIROOTFS}/usr/share/lottus/wallpapers/obsidian-lotus-wallpaper.png"
 
-# 3. LottusFPS Khronos Vulkan Implicit Layer Manifest
+# 3. Native KDE Plasma 6 Wallpaper Packages (3 real Big Sur Purple images from assets/wallpapers/bigsur-purple/)
+install -Dm644 "${REPO_ROOT}/assets/wallpapers/bigsur-purple/01-lottusos-glassy-canyon.jpg" \
+  "${AIROOTFS}/usr/share/wallpapers/LottusGlassyCanyon/contents/images/3344x1882.jpg"
+cat > "${AIROOTFS}/usr/share/wallpapers/LottusGlassyCanyon/metadata.json" <<'EOF'
+{
+    "KPlugin": {
+        "Authors": [{ "Name": "Lottus Corp" }],
+        "Id": "LottusGlassyCanyon",
+        "License": "CC-BY-SA-4.0",
+        "Name": "LottusOS Glassy Canyon (Big Sur Purple)"
+    }
+}
+EOF
+
+install -Dm644 "${REPO_ROOT}/assets/wallpapers/bigsur-purple/02-lottusos-canion.png" \
+  "${AIROOTFS}/usr/share/wallpapers/LottusCanion/contents/images/1672x941.png"
+cat > "${AIROOTFS}/usr/share/wallpapers/LottusCanion/metadata.json" <<'EOF'
+{
+    "KPlugin": {
+        "Authors": [{ "Name": "Lottus Corp" }],
+        "Id": "LottusCanion",
+        "License": "CC-BY-SA-4.0",
+        "Name": "LottusOS Canion (Big Sur Purple)"
+    }
+}
+EOF
+
+install -Dm644 "${REPO_ROOT}/assets/wallpapers/bigsur-purple/03-lottusos-bigsur-alt.jpeg" \
+  "${AIROOTFS}/usr/share/wallpapers/LottusBigSurAlt/contents/images/2688x1512.jpeg"
+cat > "${AIROOTFS}/usr/share/wallpapers/LottusBigSurAlt/metadata.json" <<'EOF'
+{
+    "KPlugin": {
+        "Authors": [{ "Name": "Lottus Corp" }],
+        "Id": "LottusBigSurAlt",
+        "License": "CC-BY-SA-4.0",
+        "Name": "LottusOS Big Sur Alt (Obsidian)"
+    }
+}
+EOF
+
+# Also keep all authorial SVG/PNG wallpapers in /usr/share/lottus/wallpapers/
+cp -a "${REPO_ROOT}/assets/wallpapers/." "${AIROOTFS}/usr/share/lottus/wallpapers/"
+
+# 4. SF Pro Rounded System Font, Fontconfig & Weight Installer Utility
+install -Dm644 "${REPO_ROOT}/assets/fonts/sf-rounded/SF-Pro-Rounded-Regular.otf" \
+  "${AIROOTFS}/usr/share/fonts/sf-rounded/SF-Pro-Rounded-Regular.otf"
+install -Dm644 "${REPO_ROOT}/packaging/fonts/99-lottus-rounded.conf" \
+  "${AIROOTFS}/etc/fonts/conf.d/99-lottus-rounded.conf"
+install -Dm755 "${REPO_ROOT}/packaging/fonts/lottus-install-sf-rounded" \
+  "${AIROOTFS}/usr/local/bin/lottus-install-sf-rounded"
+
+# 5. Desktop Menu Launchers (Lottus Control, GOverlay/MangoHud, Lottus Music/FPS/Games/Store/Files/View)
+for desk in "${REPO_ROOT}/packaging/desktop/"*.desktop; do
+  install -Dm644 "${desk}" "${AIROOTFS}/usr/share/applications/$(basename "${desk}")"
+done
+
+# 6. LottusFPS Khronos Vulkan Implicit Layer Manifest (opt-in via env)
 install -Dm644 "${REPO_ROOT}/packaging/vulkan/lottus_fps_layer.json" \
   "${AIROOTFS}/usr/share/vulkan/implicit_layer.d/lottus_fps_layer.json"
 
-# 4. Kernel Runtime Tuning (NTSYNC udev/modules-load + sysctl 165Hz/BBR)
+# 7. Kernel, Gaming & Audio Runtime Tuning (NTSYNC + BBR + CachyOS-inspired safe VM/IO/Audio realtime)
 install -Dm644 "${REPO_ROOT}/packaging/kernel/linux-lottus/99-lottus-ntsync.rules" \
   "${AIROOTFS}/usr/lib/udev/rules.d/99-lottus-ntsync.rules"
 install -Dm644 "${REPO_ROOT}/packaging/kernel/linux-lottus/lottus-ntsync.conf" \
   "${AIROOTFS}/usr/lib/modules-load.d/lottus-ntsync.conf"
 install -Dm644 "${REPO_ROOT}/packaging/kernel/linux-lottus/99-lottus-performance.conf" \
   "${AIROOTFS}/usr/lib/sysctl.d/99-lottus-performance.conf"
+install -Dm644 "${REPO_ROOT}/packaging/system/99-lottus-gaming-audio.conf" \
+  "${AIROOTFS}/usr/lib/sysctl.d/99-lottus-gaming-audio.conf"
+install -Dm644 "${REPO_ROOT}/packaging/system/20-lottus-audio.conf" \
+  "${AIROOTFS}/etc/security/limits.d/20-lottus-audio.conf"
+install -Dm644 "${REPO_ROOT}/packaging/system/40-lottus-audio-hpet.rules" \
+  "${AIROOTFS}/usr/lib/udev/rules.d/40-lottus-audio-hpet.rules"
+install -Dm644 "${REPO_ROOT}/packaging/system/60-lottus-ioschedulers.rules" \
+  "${AIROOTFS}/usr/lib/udev/rules.d/60-lottus-ioschedulers.rules"
+install -Dm644 "${REPO_ROOT}/packaging/system/99-lottus-cpu-dma-latency.rules" \
+  "${AIROOTFS}/usr/lib/udev/rules.d/99-lottus-cpu-dma-latency.rules"
+install -Dm644 "${REPO_ROOT}/packaging/system/90-lottus-gaming.conf" \
+  "${AIROOTFS}/etc/environment.d/90-lottus-gaming.conf"
 
-# 5. Boot Theme: Plymouth Purple Obsidian, GRUB Theme & Greeter
+# 8. Boot Theme: Plymouth Purple Obsidian (100% PNG, zero Image.Text) & GRUB Purple Obsidian
 cp -a "${REPO_ROOT}/packaging/boot/plymouth/lottus/." \
   "${AIROOTFS}/usr/share/plymouth/themes/lottus/"
 install -Dm644 "${REPO_ROOT}/packaging/boot/plymouth/plymouthd.conf" \
@@ -126,20 +207,12 @@ cp -a "${REPO_ROOT}/packaging/boot/grub/themes/lottus/." \
   "${PROFILE_DIR}/grub/themes/lottus/"
 install -Dm644 "${REPO_ROOT}/packaging/boot/grub/grub.default" \
   "${AIROOTFS}/etc/default/grub"
-install -Dm644 "${REPO_ROOT}/packaging/boot/greeter/greetd-live.toml" \
-  "${AIROOTFS}/etc/greetd/config.toml"
-install -Dm644 "${REPO_ROOT}/packaging/boot/greeter/sddm-lottus.conf" \
-  "${AIROOTFS}/etc/sddm.conf.d/lottus.conf"
 
-# 6. Authorial 4K SVG Wallpapers & Live First-Boot Helper
-cp -a "${REPO_ROOT}/assets/wallpapers/." \
-  "${AIROOTFS}/usr/share/lottus/wallpapers/"
+# 9. Live First-Boot Diagnostic Helper
 install -Dm755 "${REPO_ROOT}/iso/scripts/lottus-first-boot-check" \
   "${AIROOTFS}/usr/local/bin/lottus-first-boot-check"
 
-# 6b. Phase 7 Atomic lottus-gpu-unlock DKMS Recipe & Control Tool (STRICTLY OPT-IN / DISABLED BY DEFAULT)
-# Keep DKMS source recipe strictly under /usr/share/lottus/packaging/gpu-unlock/ on the Live ISO
-# (never pre-staging into /usr/src/ so mkarchiso's 70-dkms-install.hook only builds nvidia-open-dkms).
+# 10. Phase 7 Atomic lottus-gpu-unlock DKMS Recipe & Control Tool (STRICTLY OPT-IN / DISABLED BY DEFAULT)
 install -Dm644 "${REPO_ROOT}/packaging/gpu-unlock/99-lottus-gpu-unlock-disabled.conf" \
   "${AIROOTFS}/etc/modprobe.d/99-lottus-gpu-unlock-disabled.conf"
 install -Dm755 "${REPO_ROOT}/packaging/gpu-unlock/lottus-gpu-unlock-ctl" \
@@ -149,7 +222,7 @@ cp -a "${REPO_ROOT}/packaging/gpu-unlock/." \
 rm -f "${AIROOTFS}/etc/modules-load.d/lottus-gpu-unlock.conf" \
   "${AIROOTFS}/usr/lib/modules-load.d/lottus-gpu-unlock.conf"
 
-# 7. Optional Prebuilt Rust Release Binaries (10 official LottusOS binaries)
+# 11. Optional Prebuilt Rust Release Binaries (10 official LottusOS binaries)
 if [[ -n "${BIN_DIR}" ]]; then
   BINARIES=(
     lottusd
@@ -171,7 +244,7 @@ if [[ -n "${BIN_DIR}" ]]; then
   done
 fi
 
-# 8. Optional Local [lottus-repo] with Custom linux-lottus Kernel Packages
+# 12. Optional Local [lottus-repo] with Custom linux-lottus Kernel Packages
 if [[ -n "${KERNEL_REPO_DIR}" ]] && [[ -f "${KERNEL_REPO_DIR}/lottus-repo.db.tar.zst" ]]; then
   echo "[stage-lottus] Enabling local [lottus-repo] from ${KERNEL_REPO_DIR} (linux-lottus)"
   cat >> "${PROFILE_DIR}/pacman.conf" <<EOF
@@ -190,4 +263,4 @@ EOF
     "${AIROOTFS}/etc/mkinitcpio.d/linux-lottus.preset"
 fi
 
-echo "[stage-lottus] Payload staging completed successfully."
+echo "[stage-lottus] KDE Plasma 6 Wayland payload staging completed successfully."

@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=LottusStore
+Comment=Vitrine unificada Arch/Flathub/AUR do LottusOS
+Exec=/usr/bin/lottus-store
+Icon=system-software-install
+Terminal=false
+Categories=System;PackageManager;

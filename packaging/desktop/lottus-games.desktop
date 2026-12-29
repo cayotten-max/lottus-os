@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=LottusGame Center
+Comment=Biblioteca unificada, perfis Proton/DXVK/NTSYNC e Modo Seguro Online
+Exec=/usr/bin/lottus-games
+Icon=applications-games
+Terminal=false
+Categories=Game;

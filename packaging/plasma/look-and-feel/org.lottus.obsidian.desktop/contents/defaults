@@ -1,0 +1,35 @@
+[kdeglobals][KDE]
+widgetStyle=kvantum-dark
+
+[kdeglobals][General]
+ColorScheme=LottusObsidian
+AccentColor=#8B5CF6
+font=SF Pro Rounded,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
+menuFont=SF Pro Rounded,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
+smallestReadableFont=SF Pro Rounded,8,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
+toolBarFont=SF Pro Rounded,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
+fixed=JetBrainsMono Nerd Font,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
+
+[kdeglobals][WM]
+activeFont=SF Pro Rounded,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
+
+[kdeglobals][Icons]
+Theme=WhiteSur-purple-dark
+
+[plasmarc][Theme]
+name=WhiteSur-dark
+
+[kcminputrc][Mouse]
+cursorTheme=WhiteSur-cursors
+
+[kwinrc][org.kde.kdecoration2]
+library=org.kde.kwin.aurorae
+theme=__aurorae__svg__WhiteSur-dark
+ButtonsOnLeft=XIA
+ButtonsOnRight=
+
+[Wallpaper]
+defaultWallpaperTheme=LottusGlassyCanyon
+defaultFileSuffix=.jpg
+defaultWidth=3344
+defaultHeight=1882

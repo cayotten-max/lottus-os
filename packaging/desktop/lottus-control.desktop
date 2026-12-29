@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Lottus Control (AI Hub & GPU Unlock)
+Comment=Telemetria RTX 3060, AI Hub (Ollama/ComfyUI/FP16), sched_ext e GPU Unlock opt-in
+Exec=/usr/bin/lottus-control
+Icon=preferences-system
+Terminal=false
+Categories=System;Settings;HardwareSettings;
+Keywords=gpu;rtx;ai;hdr;sched_ext;lottus;

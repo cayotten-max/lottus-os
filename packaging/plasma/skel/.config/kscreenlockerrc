@@ -1,0 +1,6 @@
+[Greeter]
+WallpaperPlugin=org.kde.image
+
+[Greeter][Wallpaper][org.kde.image][General]
+FillMode=2
+Image=/usr/share/wallpapers/LottusGlassyCanyon/contents/images/3344x1882.jpg

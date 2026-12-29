@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Lottus View
+Comment=Visualizador instantaneo de fotos e GIFs/WebP a 165Hz
+Exec=/usr/bin/lottus-view
+Icon=image-x-generic
+Terminal=false
+Categories=Graphics;Viewer;

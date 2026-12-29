@@ -1,0 +1,76 @@
+#!/usr/bin/env bash
+# LottusOS 1.0 Obsidian — Install additional SF Pro Rounded font weights (.otf/.ttf)
+# Usage: lottus-install-sf-rounded <arquivo-ou-pasta>
+
+set -euo pipefail
+
+usage() {
+  cat <<'EOF'
+Uso: lottus-install-sf-rounded <arquivo-ou-pasta>
+
+Instala pesos adicionais da familia SF Pro Rounded (ex.: Medium, Semibold, Bold)
+em /usr/share/fonts/sf-rounded (como root/sudo) ou ~/.local/share/fonts/sf-rounded
+e atualiza o cache de fontes do sistema com fc-cache -fv.
+EOF
+}
+
+if [[ $# -lt 1 ]] || [[ "${1:-}" == "-h" ]] || [[ "${1:-}" == "--help" ]]; then
+  usage
+  exit 0
+fi
+
+SOURCE_PATH="$1"
+if [[ ! -e "${SOURCE_PATH}" ]]; then
+  echo "ERRO: Caminho nao encontrado: ${SOURCE_PATH}" >&2
+  exit 1
+fi
+
+if [[ "${EUID:-$(id -u)}" -eq 0 ]]; then
+  TARGET_DIR="/usr/share/fonts/sf-rounded"
+elif [[ -w /usr/share/fonts/sf-rounded ]] || [[ -w /usr/share/fonts ]]; then
+  TARGET_DIR="/usr/share/fonts/sf-rounded"
+else
+  TARGET_DIR="${XDG_DATA_HOME:-${HOME}/.local/share}/fonts/sf-rounded"
+fi
+
+mkdir -p "${TARGET_DIR}"
+
+INSTALLED=0
+install_one() {
+  local src="$1"
+  local base
+  base="$(basename "${src}")"
+  # Normalize spaces/parentheses to clean filenames
+  local clean="${base// /-}"
+  clean="${clean//(/}"
+  clean="${clean//)/}"
+  install -Dm644 "${src}" "${TARGET_DIR}/${clean}"
+  echo "[lottus-fonts] Instalado: ${TARGET_DIR}/${clean}"
+  INSTALLED=$((INSTALLED + 1))
+}
+
+if [[ -f "${SOURCE_PATH}" ]]; then
+  case "${SOURCE_PATH,,}" in
+    *.otf|*.ttf) install_one "${SOURCE_PATH}" ;;
+    *) echo "ERRO: Arquivo deve ser .otf ou .ttf: ${SOURCE_PATH}" >&2; exit 1 ;;
+  esac
+elif [[ -d "${SOURCE_PATH}" ]]; then
+  while IFS= read -r -d '' font_file; do
+    install_one "${font_file}"
+  done < <(find "${SOURCE_PATH}" -maxdepth 3 -type f \( -iname '*.otf' -o -iname '*.ttf' \) -print0)
+fi
+
+if [[ "${INSTALLED}" -eq 0 ]]; then
+  echo "AVISO: Nenhum arquivo .otf ou .ttf encontrado em ${SOURCE_PATH}" >&2
+  exit 1
+fi
+
+if command -v fc-cache >/dev/null 2>&1; then
+  echo "[lottus-fonts] Atualizando cache fontconfig (fc-cache -fv)..."
+  fc-cache -fv
+fi
+
+echo "[lottus-fonts] Concluido (${INSTALLED} arquivo(s) em ${TARGET_DIR})."
+if command -v fc-list >/dev/null 2>&1; then
+  fc-list | grep -i "SF Pro Rounded" || true
+fi

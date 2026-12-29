@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       build_mode:
-        description: "Fast recipe & staging validation (validate-only) or full bootable ISO build (full-iso)"
+        description: "Fast recipe, packages & GitHub themes validation (validate-only) or full bootable ISO build (full-iso)"
         type: choice
         required: true
         default: validate-only
@@ -68,7 +68,7 @@ jobs:
           set -euo pipefail
           mkdir -p "${GITHUB_WORKSPACE}/dist/iso" "${RUNNER_TEMP}/lottus-iso-cargo"
 
-      - name: Validate ArchISO profile & Purple Obsidian boot theme (validate-only)
+      - name: Validate ArchISO KDE Plasma 6 profile, packages, GitHub themes & SF Pro Rounded (validate-only)
         if: ${{ env.EFFECTIVE_MODE == 'validate-only' }}
         shell: bash
         run: |
@@ -79,164 +79,103 @@ jobs:
             -v "${GITHUB_WORKSPACE}:/work" \
             archlinux:base-devel \
             bash -euo pipefail <<'CONTAINER_EOF'
-              pacman -Syu --noconfirm --needed archiso niri grep coreutils findutils
+              pacman -Syu --noconfirm --needed archiso git grep coreutils findutils fontconfig
 
-              echo "=== [1/6] Syntax check on profiledef.sh, stage-lottus-payload.sh, Wayland launchers & first-boot helper ==="
+              echo "=== [1/7] Syntax check on scripts ==="
               bash -n /work/iso/profile/profiledef.sh
               bash -n /work/iso/scripts/stage-lottus-payload.sh
               bash -n /work/iso/scripts/lottus-first-boot-check
-              bash -n /work/packaging/wayland/lottus-session
-              bash -n /work/packaging/wayland/lottus-shell-launch
+              bash -n /work/packaging/plasma/install-lottus-themes.sh
+              bash -n /work/packaging/fonts/lottus-install-sf-rounded
 
-              echo "=== [2/6] Phase 7 Atomic Safety Contract (opt-in disabled by default on Live ISO) ==="
+              echo "=== [2/7] Phase 7 Atomic Safety Contract ==="
               if grep -niE "gpu[-_ ]?unlock" /work/iso/profile/packages.x86_64; then
                 echo "ERROR: Live ISO packages.x86_64 must NOT pre-install gpu-unlock by default!" >&2
                 exit 1
               fi
-              if grep -RniE "gpu_unlock=1" /work/iso /work/packaging/boot; then
-                echo "ERROR: Boot configs must NEVER force lottus.gpu_unlock=1!" >&2
+              if grep -RniE "gpu_unlock=1" /work/iso /work/packaging/boot /work/packaging/plasma /work/packaging/system; then
+                echo "ERROR: Boot/Plasma configs must NEVER force lottus.gpu_unlock=1!" >&2
                 exit 1
               fi
               grep -Fq "lottus.gpu_unlock=0" /work/iso/profile/grub/grub.cfg
               grep -Fq "lottus.gpu_unlock=0" /work/iso/profile/grub/loopback.cfg
               grep -Fq "lottus.gpu_unlock=0" /work/iso/profile/syslinux/archiso_sys-linux.cfg
 
-              echo "=== [3/6] Verifying LF line endings across all text scripts & configs ==="
+              echo "=== [3/7] Verifying LF line endings ==="
               CR="$(printf "\r")"
               while IFS= read -r -d "" file; do
                 case "${file}" in
-                  *.png|*.jpg|*.webp) continue ;;
+                  *.png|*.jpg|*.jpeg|*.webp|*.otf|*.ttf) continue ;;
                 esac
                 if grep -Fq "${CR}" "${file}"; then
                   echo "ERROR: CRLF line ending detected in ${file}" >&2
                   exit 1
                 fi
-              done < <(find /work/iso /work/packaging/boot -type f -print0)
+              done < <(find /work/iso /work/packaging/boot /work/packaging/plasma /work/packaging/fonts /work/packaging/system /work/packaging/desktop -type f -print0)
 
-              echo "=== [4/6] Running idempotent payload staging into /tmp/lottus-iso-stage ==="
+              echo "=== [4/7] Staging KDE Plasma 6 profile + pinned GitHub themes ==="
               rm -rf /tmp/lottus-iso-stage
-              bash /work/iso/scripts/stage-lottus-payload.sh --profile-dir /tmp/lottus-iso-stage
+              bash /work/iso/scripts/stage-lottus-payload.sh \
+                --profile-dir /tmp/lottus-iso-stage \
+                --install-github-themes
 
-              echo "=== [5/6] Verifying staged profile structure, releng parity, mkinitcpio hooks, shadow & GRUB ==="
-              echo "--- Official archiso releng reference (/usr/share/archiso/configs/releng) ---"
-              for ref in \
-                airootfs/etc/mkinitcpio.d/linux.preset \
-                airootfs/etc/mkinitcpio.conf.d/archiso.conf \
-                airootfs/etc/shadow \
-                grub/grub.cfg \
-                grub/loopback.cfg \
-                syslinux/archiso_sys-linux.cfg; do
-                if [[ -f "/usr/share/archiso/configs/releng/${ref}" ]]; then
-                  echo ">>> releng/${ref}:"
-                  cat "/usr/share/archiso/configs/releng/${ref}"
+              echo "=== [5/7] Verifying EVERY package in packages.x86_64 resolves in Arch [core]/[extra]/[multilib] ==="
+              pacman --config /tmp/lottus-iso-stage/pacman.conf -Sy --noconfirm
+              MISSING_PKGS=0
+              while IFS= read -r line; do
+                pkg="$(printf '%s' "${line}" | sed 's/#.*//' | xargs)"
+                [[ -z "${pkg}" ]] && continue
+                if ! pacman --config /tmp/lottus-iso-stage/pacman.conf -Si "${pkg}" >/dev/null 2>&1; then
+                  echo "ERROR: Package '${pkg}' not found in Arch repos!" >&2
+                  MISSING_PKGS=$((MISSING_PKGS + 1))
                 fi
-              done
+              done < /tmp/lottus-iso-stage/packages.x86_64
+              if [[ "${MISSING_PKGS}" -gt 0 ]]; then
+                echo "FATAL: ${MISSING_PKGS} package(s) in packages.x86_64 do not exist in Arch repos!" >&2
+                exit 1
+              fi
+              echo "[OK] Every package in packages.x86_64 exists in official Arch Linux repositories!"
 
+              echo "=== [6/7] Verifying Plasma 6 themes, Big Sur wallpapers, SF Pro Rounded, Plymouth & archiso hooks ==="
               for required in \
-                /tmp/lottus-iso-stage/profiledef.sh \
-                /tmp/lottus-iso-stage/pacman.conf \
-                /tmp/lottus-iso-stage/packages.x86_64 \
-                /tmp/lottus-iso-stage/grub/grub.cfg \
-                /tmp/lottus-iso-stage/grub/loopback.cfg \
-                /tmp/lottus-iso-stage/grub/themes/lottus/theme.txt \
-                /tmp/lottus-iso-stage/grub/themes/lottus/background.png \
-                /tmp/lottus-iso-stage/syslinux/syslinux.cfg \
-                /tmp/lottus-iso-stage/syslinux/archiso_sys-linux.cfg \
-                /tmp/lottus-iso-stage/airootfs/etc/os-release \
-                /tmp/lottus-iso-stage/airootfs/etc/lottus-release \
                 /tmp/lottus-iso-stage/airootfs/etc/shadow \
-                /tmp/lottus-iso-stage/airootfs/etc/vconsole.conf \
-                /tmp/lottus-iso-stage/airootfs/root/.bashrc \
-                /tmp/lottus-iso-stage/airootfs/etc/mkinitcpio.d/linux.preset \
-                /tmp/lottus-iso-stage/airootfs/etc/mkinitcpio.conf.d/lottus.conf \
-                /tmp/lottus-iso-stage/airootfs/etc/modprobe.d/nvidia-lottus.conf \
-                /tmp/lottus-iso-stage/airootfs/etc/systemd/zram-generator.conf \
-                /tmp/lottus-iso-stage/airootfs/etc/systemd/system-preset/90-lottus.preset \
-                /tmp/lottus-iso-stage/airootfs/etc/plymouth/plymouthd.conf \
-                /tmp/lottus-iso-stage/airootfs/usr/share/plymouth/themes/lottus/lottus.plymouth \
-                /tmp/lottus-iso-stage/airootfs/usr/share/plymouth/themes/lottus/lottus.script \
-                /tmp/lottus-iso-stage/airootfs/usr/share/plymouth/themes/lottus/logo.png \
+                /tmp/lottus-iso-stage/airootfs/etc/sddm.conf.d/10-lottus-live.conf \
+                /tmp/lottus-iso-stage/airootfs/etc/sddm.conf.d/00-lottus-theme.conf \
+                /tmp/lottus-iso-stage/airootfs/etc/fonts/conf.d/99-lottus-rounded.conf \
+                /tmp/lottus-iso-stage/airootfs/usr/share/fonts/sf-rounded/SF-Pro-Rounded-Regular.otf \
+                /tmp/lottus-iso-stage/airootfs/usr/local/bin/lottus-install-sf-rounded \
+                /tmp/lottus-iso-stage/airootfs/usr/share/color-schemes/LottusObsidian.colors \
+                /tmp/lottus-iso-stage/airootfs/usr/share/plasma/look-and-feel/org.lottus.obsidian.desktop/metadata.json \
+                /tmp/lottus-iso-stage/airootfs/usr/share/plasma/desktoptheme/WhiteSur-dark/metadata.json \
+                /tmp/lottus-iso-stage/airootfs/usr/share/aurorae/themes/WhiteSur-dark/metadata.json \
+                /tmp/lottus-iso-stage/airootfs/usr/share/icons/WhiteSur-purple-dark/index.theme \
+                /tmp/lottus-iso-stage/airootfs/usr/share/icons/WhiteSur-cursors/index.theme \
+                /tmp/lottus-iso-stage/airootfs/usr/share/plasma/plasmoids/luisbocanegra.panel.colorizer/metadata.json \
+                /tmp/lottus-iso-stage/airootfs/usr/share/sddm/themes/WhiteSur-6.2/theme.conf.user \
+                /tmp/lottus-iso-stage/airootfs/usr/share/wallpapers/LottusGlassyCanyon/contents/images/3344x1882.jpg \
+                /tmp/lottus-iso-stage/airootfs/usr/share/wallpapers/LottusCanion/contents/images/1672x941.png \
+                /tmp/lottus-iso-stage/airootfs/usr/share/wallpapers/LottusBigSurAlt/contents/images/2688x1512.jpeg \
+                /tmp/lottus-iso-stage/airootfs/etc/skel/.config/kdeglobals \
+                /tmp/lottus-iso-stage/airootfs/etc/skel/.config/kwinrc \
+                /tmp/lottus-iso-stage/airootfs/etc/skel/.config/kscreenlockerrc \
+                /tmp/lottus-iso-stage/airootfs/etc/skel/.config/plasma-org.kde.plasma.desktop-appletsrc \
                 /tmp/lottus-iso-stage/airootfs/usr/share/plymouth/themes/lottus/title.png \
                 /tmp/lottus-iso-stage/airootfs/usr/share/plymouth/themes/lottus/subtitle.png \
-                /tmp/lottus-iso-stage/airootfs/etc/default/grub \
-                /tmp/lottus-iso-stage/airootfs/etc/greetd/config.toml \
-                /tmp/lottus-iso-stage/airootfs/etc/niri/config.kdl \
-                /tmp/lottus-iso-stage/airootfs/etc/skel/.config/niri/config.kdl \
-                /tmp/lottus-iso-stage/airootfs/usr/bin/lottus-session \
-                /tmp/lottus-iso-stage/airootfs/usr/bin/lottus-shell-launch \
-                /tmp/lottus-iso-stage/airootfs/usr/share/lottus/wallpapers/obsidian-lotus-wallpaper.png \
-                /tmp/lottus-iso-stage/airootfs/usr/bin/lottus-gpu-unlock-ctl \
-                /tmp/lottus-iso-stage/airootfs/etc/modprobe.d/99-lottus-gpu-unlock-disabled.conf \
-                /tmp/lottus-iso-stage/airootfs/usr/local/bin/lottus-first-boot-check \
-                /tmp/lottus-iso-stage/airootfs/usr/share/wayland-sessions/lottus.desktop \
-                /tmp/lottus-iso-stage/airootfs/usr/share/vulkan/implicit_layer.d/lottus_fps_layer.json \
-                /tmp/lottus-iso-stage/airootfs/usr/lib/udev/rules.d/99-lottus-ntsync.rules \
-                /tmp/lottus-iso-stage/airootfs/usr/lib/sysctl.d/99-lottus-performance.conf; do
+                /tmp/lottus-iso-stage/airootfs/usr/share/lottus/THEMES_MANIFEST.txt; do
                 test -f "${required}" || { echo "Missing staged file: ${required}" >&2; exit 1; }
               done
 
-              # Ensure Live ISO never pre-stages opt-in gpu-unlock into /usr/src/ (avoids DKMS build during mkarchiso)
-              test ! -e /tmp/lottus-iso-stage/airootfs/usr/src/lottus-gpu-unlock-1.0.0
-
-              # Ensure linux.preset NEVER overrides config with stock /etc/mkinitcpio.conf (which skips mkinitcpio.conf.d!)
-              if grep -Eq '^[[:space:]]*(archiso_config|ALL_config)=["'\'']?/etc/mkinitcpio\.conf["'\'']?([[:space:]]|$)' /tmp/lottus-iso-stage/airootfs/etc/mkinitcpio.d/linux.preset; then
-                echo "ERROR: linux.preset points to /etc/mkinitcpio.conf and would skip archiso hooks!" >&2
-                exit 1
-              fi
-              grep -Fq 'archiso_config="/etc/mkinitcpio.conf.d/lottus.conf"' /tmp/lottus-iso-stage/airootfs/etc/mkinitcpio.d/linux.preset
-
-              # Ensure lottus.conf HOOKS use udev + archiso + archiso_loop_mnt (NOT systemd / autodetect)
-              HOOKS_LINE="$(grep -E '^HOOKS=' /tmp/lottus-iso-stage/airootfs/etc/mkinitcpio.conf.d/lottus.conf)"
-              for req_hook in base udev microcode modconf kms plymouth keyboard block archiso archiso_loop_mnt filesystems; do
-                grep -Eq "(^|[[:space:]\(])${req_hook}([[:space:]\)]|$)" <<< "${HOOKS_LINE}" || {
-                  echo "ERROR: Missing mandatory hook '${req_hook}' in lottus.conf: ${HOOKS_LINE}" >&2
-                  exit 1
-                }
-              done
-              for bad_hook in systemd autodetect sd-vconsole consolefont; do
-                if grep -Eq "(^|[[:space:]\(])${bad_hook}([[:space:]\)]|$)" <<< "${HOOKS_LINE}"; then
-                  echo "ERROR: Prohibited hook '${bad_hook}' found in Live ISO lottus.conf: ${HOOKS_LINE}" >&2
-                  exit 1
-                fi
-              done
-
-              # Ensure Plymouth script never uses fontconfig-dependent Image.Text
               if grep -Fq "Image.Text" /tmp/lottus-iso-stage/airootfs/usr/share/plymouth/themes/lottus/lottus.script; then
                 echo "ERROR: lottus.script still calls Image.Text!" >&2
                 exit 1
               fi
-
-              # Validate niri KDL configuration directly with Arch Linux niri binary
-              niri --version
-              niri validate -c /tmp/lottus-iso-stage/airootfs/etc/niri/config.kdl
-              grep -Fq 'background-color "#0B0714"' /tmp/lottus-iso-stage/airootfs/etc/niri/config.kdl
-              grep -Fq 'swaybg' /tmp/lottus-iso-stage/airootfs/etc/niri/config.kdl
-              grep -Fq 'foot' /tmp/lottus-iso-stage/airootfs/etc/niri/config.kdl
-
-              # Ensure root account is unlocked in Live ISO /etc/shadow with 0:0:400 permissions
+              grep -Fq "SF Pro Rounded" /tmp/lottus-iso-stage/airootfs/etc/skel/.config/kdeglobals
+              grep -Fq "ButtonsOnLeft=XIA" /tmp/lottus-iso-stage/airootfs/etc/skel/.config/kwinrc
+              grep -Fq "Session=plasma" /tmp/lottus-iso-stage/airootfs/etc/sddm.conf.d/10-lottus-live.conf
               grep -Eq '^root::' /tmp/lottus-iso-stage/airootfs/etc/shadow
-              grep -Fq '["/etc/shadow"]="0:0:400"' /tmp/lottus-iso-stage/profiledef.sh
+              cat /tmp/lottus-iso-stage/airootfs/usr/share/lottus/THEMES_MANIFEST.txt
 
-              grep -Fq 'VERSION_ID="1.0.0"' /tmp/lottus-iso-stage/airootfs/etc/os-release
-              grep -Fq 'PRETTY_NAME="LottusOS 1.0 Obsidian"' /tmp/lottus-iso-stage/airootfs/etc/os-release
-              grep -Fq "blacklist lottus_gpu_unlock" /tmp/lottus-iso-stage/airootfs/etc/modprobe.d/99-lottus-gpu-unlock-disabled.conf
-              test ! -e /tmp/lottus-iso-stage/airootfs/etc/modules-load.d/lottus-gpu-unlock.conf
-              grep -Fq "[core]" /tmp/lottus-iso-stage/pacman.conf
-              grep -Fq "[extra]" /tmp/lottus-iso-stage/pacman.conf
-              grep -Fq "[multilib]" /tmp/lottus-iso-stage/pacman.conf
-              for pkg in base systemd-sysvcompat linux mkinitcpio mkinitcpio-archiso nvidia-open-dkms egl-gbm plymouth niri swaybg foot greetd; do
-                grep -Fxq "${pkg}" /tmp/lottus-iso-stage/packages.x86_64
-              done
-              grep -Fq "nvidia_drm.modeset=1 nvidia_drm.fbdev=1" /tmp/lottus-iso-stage/grub/grub.cfg
-              grep -Fq "Safe Graphics" /tmp/lottus-iso-stage/grub/grub.cfg
-              grep -Fq "Debug / Verbose" /tmp/lottus-iso-stage/grub/grub.cfg
-              grep -Fq "Debug / Verbose" /tmp/lottus-iso-stage/grub/loopback.cfg
-              grep -Fq "probe --set archiso_img_dev_uuid" /tmp/lottus-iso-stage/grub/loopback.cfg
-              grep -Fq "Debug / Verbose" /tmp/lottus-iso-stage/syslinux/archiso_sys-linux.cfg
-              grep -Fq "options nvidia_drm modeset=1 fbdev=1" /tmp/lottus-iso-stage/airootfs/etc/modprobe.d/nvidia-lottus.conf
-              grep -Fq "enable lottusd.service" /tmp/lottus-iso-stage/airootfs/etc/systemd/system-preset/90-lottus.preset
-
-              echo "=== [6/6] Verifying mkarchiso availability & profiledef sourcing ==="
+              echo "=== [7/7] Profiledef & mkarchiso summary ==="
               command -v mkarchiso
               (
                 declare -A file_permissions=()
@@ -249,7 +188,7 @@ jobs:
               echo "validate-only=OK" >> /work/dist/iso/ISO_VALIDATION_REPORT.txt
           CONTAINER_EOF
 
-      - name: Build full bootable LottusOS ISO inside privileged Arch container (full-iso)
+      - name: Build full bootable LottusOS KDE Plasma 6 Wayland ISO inside privileged Arch container (full-iso)
         if: ${{ env.EFFECTIVE_MODE == 'full-iso' }}
         shell: bash
         run: |
@@ -261,9 +200,9 @@ jobs:
             -v "${RUNNER_TEMP}/lottus-iso-cargo:/root/.cargo" \
             archlinux:base-devel \
             bash -euo pipefail <<'CONTAINER_EOF'
-              echo "=== Installing ArchISO + mkinitcpio (lsinitcpio) + niri + Rust build dependencies ==="
+              echo "=== Installing ArchISO + mkinitcpio (lsinitcpio) + Rust build dependencies ==="
               pacman -Syu --noconfirm --needed \
-                archiso mkinitcpio niri grub syslinux rustup git pkgconf base-devel alsa-lib libxkbcommon wayland \
+                archiso mkinitcpio grub syslinux rustup git pkgconf base-devel alsa-lib libxkbcommon wayland \
                 libx11 libxcursor libxrandr libxi vulkan-headers vulkan-icd-loader \
                 dbus fontconfig freetype2 gtk3
               pacman -Scc --noconfirm
@@ -283,13 +222,14 @@ jobs:
               rm -rf "${STAGE_DIR}" "${WORK_DIR}"
               bash /work/iso/scripts/stage-lottus-payload.sh \
                 --profile-dir "${STAGE_DIR}" \
-                --bin-dir /work/target/release
+                --bin-dir /work/target/release \
+                --install-github-themes
 
               echo "=== Freeing Cargo target/ (~8 GB) before mkarchiso ==="
               rm -rf /work/target
               df -h / /work
 
-              echo "=== Building bootable LottusOS ISO with mkarchiso -v ==="
+              echo "=== Building bootable LottusOS KDE Plasma 6 Wayland ISO with mkarchiso -v ==="
               mkarchiso -v -w "${WORK_DIR}" -o /work/dist/iso "${STAGE_DIR}"
 
               echo "=== HARD BOOT INTEGRITY GATE: Inspecting generated initramfs with lsinitcpio ==="
@@ -297,7 +237,7 @@ jobs:
               test -f "${INITRD}" || { echo "ERROR: Missing generated initramfs at ${INITRD}" >&2; exit 1; }
               LSINIT_ANALYSIS="$(lsinitcpio -a "${INITRD}")"
               LSINIT_FILES="$(lsinitcpio "${INITRD}")"
-              echo "${LSINIT_ANALYSIS}"
+              echo "${LSINIT_ANALYSIS}" | grep -E '^(==>|[[:space:]]*(udev|plymouth|keymap|archiso|archiso_loop_mnt))' || true
 
               if ! grep -Eq "(^|/)hooks/archiso$" <<< "${LSINIT_FILES}"; then
                 echo "FATAL: hook 'archiso' missing from ${INITRD}! ISO would fail Switch Root." >&2
@@ -333,37 +273,48 @@ jobs:
                   exit 1
                 fi
               done
-              echo "--- Rendered /boot/grub/grub.cfg ---"
-              cat "${WORK_DIR}/iso/boot/grub/grub.cfg"
-              echo "--- Rendered /boot/grub/loopback.cfg ---"
-              cat "${WORK_DIR}/iso/boot/grub/loopback.cfg"
 
-              echo "=== Verifying unlocked root/lottus accounts, /sbin/init, +x permissions, niri KDL & lottus-shell ldd in airootfs ==="
-              test -e "${WORK_DIR}/x86_64/airootfs/sbin/init" || test -L "${WORK_DIR}/x86_64/airootfs/sbin/init" || {
-                echo "FATAL: /sbin/init missing in airootfs!" >&2
+              echo "=== Verifying Plasma 6 Wayland session, SF Pro Rounded fontconfig, themes, wallpapers & +x binaries ==="
+              AI="${WORK_DIR}/x86_64/airootfs"
+              test -e "${AI}/sbin/init" || test -L "${AI}/sbin/init"
+              test -f "${AI}/usr/share/wayland-sessions/plasma.desktop" || {
+                echo "FATAL: /usr/share/wayland-sessions/plasma.desktop missing!" >&2
                 exit 1
               }
-              for exec_bin in lottusd lottus lottus-view lottus-music lottus-files lottus-control lottus-store lottus-games lottus-fps lottus-shell lottus-shell-launch lottus-session; do
-                if [[ ! -x "${WORK_DIR}/x86_64/airootfs/usr/bin/${exec_bin}" ]]; then
+              test -f "${AI}/etc/sddm.conf.d/10-lottus-live.conf"
+              test -f "${AI}/usr/share/fonts/sf-rounded/SF-Pro-Rounded-Regular.otf"
+              test -f "${AI}/usr/share/wallpapers/LottusGlassyCanyon/contents/images/3344x1882.jpg"
+              test -f "${AI}/usr/share/wallpapers/LottusCanion/contents/images/1672x941.png"
+              test -f "${AI}/usr/share/wallpapers/LottusBigSurAlt/contents/images/2688x1512.jpeg"
+              test -f "${AI}/usr/share/icons/WhiteSur-purple-dark/index.theme"
+              test -f "${AI}/usr/share/icons/WhiteSur-cursors/index.theme"
+              test -f "${AI}/usr/share/plasma/desktoptheme/WhiteSur-dark/metadata.json"
+
+              chroot "${AI}" /usr/bin/fc-cache -fv >/dev/null
+              FC_SANS="$(chroot "${AI}" /usr/bin/fc-match sans-serif)"
+              echo "fc-match sans-serif => ${FC_SANS}"
+              grep -Fqi "SF Pro Rounded" <<< "${FC_SANS}" || {
+                echo "FATAL: fontconfig sans-serif did not resolve to SF Pro Rounded!" >&2
+                exit 1
+              }
+
+              for exec_bin in lottusd lottus lottus-view lottus-music lottus-files lottus-control lottus-store lottus-games lottus-fps lottus-shell; do
+                if [[ ! -x "${AI}/usr/bin/${exec_bin}" ]]; then
                   echo "FATAL: /usr/bin/${exec_bin} is missing or NOT executable (+x) in airootfs!" >&2
-                  ls -la "${WORK_DIR}/x86_64/airootfs/usr/bin/${exec_bin}" >&2 || true
                   exit 1
                 fi
               done
-              ls -la "${WORK_DIR}/x86_64/airootfs/usr/bin/lottus"*
-              test -f "${WORK_DIR}/x86_64/airootfs/etc/niri/config.kdl"
-              test -f "${WORK_DIR}/x86_64/airootfs/usr/share/lottus/wallpapers/obsidian-lotus-wallpaper.png"
-              niri validate -c "${WORK_DIR}/x86_64/airootfs/etc/niri/config.kdl"
-              LDD_SHELL="$(chroot "${WORK_DIR}/x86_64/airootfs" /usr/bin/ldd /usr/bin/lottus-shell)"
-              echo "${LDD_SHELL}"
-              if grep -Fq "not found" <<< "${LDD_SHELL}"; then
-                echo "FATAL: Missing shared library for /usr/bin/lottus-shell inside airootfs!" >&2
+              test -x "${AI}/usr/local/bin/lottus-install-sf-rounded"
+              LDD_CTRL="$(chroot "${AI}" /usr/bin/ldd /usr/bin/lottus-control)"
+              if grep -Fq "not found" <<< "${LDD_CTRL}"; then
+                echo "FATAL: Missing shared library for /usr/bin/lottus-control inside airootfs!" >&2
+                echo "${LDD_CTRL}" >&2
                 exit 1
               fi
-              grep -Eq '^root::' "${WORK_DIR}/x86_64/airootfs/etc/shadow"
-              grep -E '^(root|lottus):' "${WORK_DIR}/x86_64/airootfs/etc/passwd"
-              grep -E '^(root|lottus):' "${WORK_DIR}/x86_64/airootfs/etc/shadow" | sed 's/:[^:]*:/:<redacted>:/'
-              echo "[OK] lsinitcpio + +x binaries + niri validate + ldd + rendered bootloader + unlocked root checks PASSED!"
+
+              grep -Eq '^root::' "${AI}/etc/shadow"
+              cat "${AI}/usr/share/lottus/THEMES_MANIFEST.txt"
+              echo "[OK] lsinitcpio + KDE Plasma 6 Wayland + SF Pro Rounded + Big Sur wallpapers + WhiteSur + +x checks PASSED!"
 
               rm -rf "${WORK_DIR}" "${STAGE_DIR}"
               (

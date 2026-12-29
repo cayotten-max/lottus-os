@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Lottus Music
+Comment=Reprodutor de musica hi-fi bit-perfect PipeWire do LottusOS
+Exec=/usr/bin/lottus-music
+Icon=audio-x-generic
+Terminal=false
+Categories=AudioVideo;Audio;Player;
