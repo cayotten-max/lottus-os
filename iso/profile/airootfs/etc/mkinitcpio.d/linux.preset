@@ -1,7 +1,10 @@
 # mkinitcpio preset for LottusOS Live ISO default kernel
+# IMPORTANT: Never point archiso_config to "/etc/mkinitcpio.conf" because `-c`
+# skips /etc/mkinitcpio.conf.d/*.conf in modern mkinitcpio. Pointing directly
+# to our ArchISO drop-in guarantees `udev`, `archiso`, and `archiso_loop_mnt`.
 
 ALL_kver="/boot/vmlinuz-linux"
 PRESETS=('archiso')
 
-archiso_config="/etc/mkinitcpio.conf"
+archiso_config="/etc/mkinitcpio.conf.d/lottus.conf"
 archiso_image="/boot/initramfs-linux.img"

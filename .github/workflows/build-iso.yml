@@ -115,7 +115,21 @@ jobs:
               rm -rf /tmp/lottus-iso-stage
               bash /work/iso/scripts/stage-lottus-payload.sh --profile-dir /tmp/lottus-iso-stage
 
-              echo "=== [5/6] Verifying staged profile structure, pacman.conf, packages, GRUB, Plymouth, KMS & presets ==="
+              echo "=== [5/6] Verifying staged profile structure, releng parity, mkinitcpio hooks, shadow & GRUB ==="
+              echo "--- Official archiso releng reference (/usr/share/archiso/configs/releng) ---"
+              for ref in \
+                airootfs/etc/mkinitcpio.d/linux.preset \
+                airootfs/etc/mkinitcpio.conf.d/archiso.conf \
+                airootfs/etc/shadow \
+                grub/grub.cfg \
+                grub/loopback.cfg \
+                syslinux/archiso_sys-linux.cfg; do
+                if [[ -f "/usr/share/archiso/configs/releng/${ref}" ]]; then
+                  echo ">>> releng/${ref}:"
+                  cat "/usr/share/archiso/configs/releng/${ref}"
+                fi
+              done
+
               for required in \
                 /tmp/lottus-iso-stage/profiledef.sh \
                 /tmp/lottus-iso-stage/pacman.conf \
@@ -128,6 +142,10 @@ jobs:
                 /tmp/lottus-iso-stage/syslinux/archiso_sys-linux.cfg \
                 /tmp/lottus-iso-stage/airootfs/etc/os-release \
                 /tmp/lottus-iso-stage/airootfs/etc/lottus-release \
+                /tmp/lottus-iso-stage/airootfs/etc/shadow \
+                /tmp/lottus-iso-stage/airootfs/etc/vconsole.conf \
+                /tmp/lottus-iso-stage/airootfs/root/.bashrc \
+                /tmp/lottus-iso-stage/airootfs/etc/mkinitcpio.d/linux.preset \
                 /tmp/lottus-iso-stage/airootfs/etc/mkinitcpio.conf.d/lottus.conf \
                 /tmp/lottus-iso-stage/airootfs/etc/modprobe.d/nvidia-lottus.conf \
                 /tmp/lottus-iso-stage/airootfs/etc/systemd/zram-generator.conf \
@@ -149,6 +167,35 @@ jobs:
                 test -f "${required}" || { echo "Missing staged file: ${required}" >&2; exit 1; }
               done
 
+              # Ensure Live ISO never pre-stages opt-in gpu-unlock into /usr/src/ (avoids DKMS build during mkarchiso)
+              test ! -e /tmp/lottus-iso-stage/airootfs/usr/src/lottus-gpu-unlock-1.0.0
+
+              # Ensure linux.preset NEVER overrides config with stock /etc/mkinitcpio.conf (which skips mkinitcpio.conf.d!)
+              if grep -Eq '^[[:space:]]*(archiso_config|ALL_config)=["'\'']?/etc/mkinitcpio\.conf["'\'']?([[:space:]]|$)' /tmp/lottus-iso-stage/airootfs/etc/mkinitcpio.d/linux.preset; then
+                echo "ERROR: linux.preset points to /etc/mkinitcpio.conf and would skip archiso hooks!" >&2
+                exit 1
+              fi
+              grep -Fq 'archiso_config="/etc/mkinitcpio.conf.d/lottus.conf"' /tmp/lottus-iso-stage/airootfs/etc/mkinitcpio.d/linux.preset
+
+              # Ensure lottus.conf HOOKS use udev + archiso + archiso_loop_mnt (NOT systemd / autodetect)
+              HOOKS_LINE="$(grep -E '^HOOKS=' /tmp/lottus-iso-stage/airootfs/etc/mkinitcpio.conf.d/lottus.conf)"
+              for req_hook in base udev microcode modconf kms plymouth keyboard block archiso archiso_loop_mnt filesystems; do
+                grep -Eq "(^|[[:space:]\(])${req_hook}([[:space:]\)]|$)" <<< "${HOOKS_LINE}" || {
+                  echo "ERROR: Missing mandatory hook '${req_hook}' in lottus.conf: ${HOOKS_LINE}" >&2
+                  exit 1
+                }
+              done
+              for bad_hook in systemd autodetect sd-vconsole; do
+                if grep -Eq "(^|[[:space:]\(])${bad_hook}([[:space:]\)]|$)" <<< "${HOOKS_LINE}"; then
+                  echo "ERROR: Prohibited hook '${bad_hook}' found in Live ISO lottus.conf: ${HOOKS_LINE}" >&2
+                  exit 1
+                fi
+              done
+
+              # Ensure root account is unlocked in Live ISO /etc/shadow with 0:0:400 permissions
+              grep -Eq '^root::' /tmp/lottus-iso-stage/airootfs/etc/shadow
+              grep -Fq '["/etc/shadow"]="0:0:400"' /tmp/lottus-iso-stage/profiledef.sh
+
               grep -Fq 'VERSION_ID="1.0.0"' /tmp/lottus-iso-stage/airootfs/etc/os-release
               grep -Fq 'PRETTY_NAME="LottusOS 1.0 Obsidian"' /tmp/lottus-iso-stage/airootfs/etc/os-release
               grep -Fq "blacklist lottus_gpu_unlock" /tmp/lottus-iso-stage/airootfs/etc/modprobe.d/99-lottus-gpu-unlock-disabled.conf
@@ -156,13 +203,15 @@ jobs:
               grep -Fq "[core]" /tmp/lottus-iso-stage/pacman.conf
               grep -Fq "[extra]" /tmp/lottus-iso-stage/pacman.conf
               grep -Fq "[multilib]" /tmp/lottus-iso-stage/pacman.conf
-              grep -Fq "nvidia-open-dkms" /tmp/lottus-iso-stage/packages.x86_64
-              grep -Fq "plymouth" /tmp/lottus-iso-stage/packages.x86_64
-              grep -Fq "niri" /tmp/lottus-iso-stage/packages.x86_64
-              grep -Fq "greetd" /tmp/lottus-iso-stage/packages.x86_64
+              for pkg in base systemd-sysvcompat linux mkinitcpio mkinitcpio-archiso nvidia-open-dkms plymouth niri greetd; do
+                grep -Fxq "${pkg}" /tmp/lottus-iso-stage/packages.x86_64
+              done
               grep -Fq "nvidia_drm.modeset=1 nvidia_drm.fbdev=1" /tmp/lottus-iso-stage/grub/grub.cfg
               grep -Fq "Safe Graphics" /tmp/lottus-iso-stage/grub/grub.cfg
-              grep -Fq "plymouth" /tmp/lottus-iso-stage/airootfs/etc/mkinitcpio.conf.d/lottus.conf
+              grep -Fq "Debug / Verbose" /tmp/lottus-iso-stage/grub/grub.cfg
+              grep -Fq "Debug / Verbose" /tmp/lottus-iso-stage/grub/loopback.cfg
+              grep -Fq "probe --set archiso_img_dev_uuid" /tmp/lottus-iso-stage/grub/loopback.cfg
+              grep -Fq "Debug / Verbose" /tmp/lottus-iso-stage/syslinux/archiso_sys-linux.cfg
               grep -Fq "options nvidia_drm modeset=1 fbdev=1" /tmp/lottus-iso-stage/airootfs/etc/modprobe.d/nvidia-lottus.conf
               grep -Fq "enable lottusd.service" /tmp/lottus-iso-stage/airootfs/etc/systemd/system-preset/90-lottus.preset
 
@@ -221,6 +270,58 @@ jobs:
 
               echo "=== Building bootable LottusOS ISO with mkarchiso -v ==="
               mkarchiso -v -w "${WORK_DIR}" -o /work/dist/iso "${STAGE_DIR}"
+
+              echo "=== HARD BOOT INTEGRITY GATE: Inspecting generated initramfs with lsinitcpio ==="
+              INITRD="${WORK_DIR}/iso/lottus/boot/x86_64/initramfs-linux.img"
+              test -f "${INITRD}" || { echo "ERROR: Missing generated initramfs at ${INITRD}" >&2; exit 1; }
+              LSINIT_ANALYSIS="$(lsinitcpio -a "${INITRD}")"
+              LSINIT_FILES="$(lsinitcpio "${INITRD}")"
+              echo "${LSINIT_ANALYSIS}"
+
+              if ! grep -Fq "hooks/archiso" <<< "${LSINIT_FILES}"; then
+                echo "FATAL: hook 'archiso' missing from ${INITRD}! ISO would fail Switch Root." >&2
+                exit 1
+              fi
+              if ! grep -Fq "hooks/archiso_loop_mnt" <<< "${LSINIT_FILES}"; then
+                echo "FATAL: hook 'archiso_loop_mnt' missing from ${INITRD}! Ventoy GRUB2 loopback would fail." >&2
+                exit 1
+              fi
+              if ! grep -Fq "hooks/udev" <<< "${LSINIT_FILES}"; then
+                echo "FATAL: hook 'udev' missing from ${INITRD}!" >&2
+                exit 1
+              fi
+              if grep -Eq "initrd-switch-root|usr/lib/systemd/systemd$" <<< "${LSINIT_FILES}"; then
+                echo "FATAL: systemd initrd hook entered ${INITRD} unexpectedly! Refusing broken ISO." >&2
+                exit 1
+              fi
+              if grep -Fq "nvidia_drm" <<< "${LSINIT_FILES}"; then
+                echo "[OK] Early KMS module nvidia_drm confirmed inside initramfs."
+              else
+                echo "WARNING: nvidia_drm module not listed inside initramfs." >&2
+              fi
+
+              echo "=== Verifying rendered GRUB/Syslinux configs have zero unexpanded placeholders ==="
+              for cfg in \
+                "${WORK_DIR}/iso/boot/grub/grub.cfg" \
+                "${WORK_DIR}/iso/boot/grub/loopback.cfg" \
+                "${WORK_DIR}/iso/syslinux/archiso_sys-linux.cfg"; do
+                test -f "${cfg}" || { echo "ERROR: Missing rendered boot config ${cfg}" >&2; exit 1; }
+                if grep -Eq "%(ARCHISO_LABEL|ARCHISO_UUID|ARCHISO_SEARCH_FILENAME|INSTALL_DIR|ARCH)%" "${cfg}"; then
+                  echo "FATAL: Unexpanded archiso placeholder found in ${cfg}!" >&2
+                  cat "${cfg}" >&2
+                  exit 1
+                fi
+              done
+              echo "--- Rendered /boot/grub/grub.cfg ---"
+              cat "${WORK_DIR}/iso/boot/grub/grub.cfg"
+              echo "--- Rendered /boot/grub/loopback.cfg ---"
+              cat "${WORK_DIR}/iso/boot/grub/loopback.cfg"
+
+              echo "=== Verifying unlocked root account & /sbin/init in airootfs ==="
+              test -e "${WORK_DIR}/x86_64/airootfs/sbin/init" || test -L "${WORK_DIR}/x86_64/airootfs/sbin/init"
+              grep -Eq '^root::' "${WORK_DIR}/x86_64/airootfs/etc/shadow"
+              echo "[OK] lsinitcpio + rendered bootloader + unlocked root checks PASSED!"
+
               rm -rf "${WORK_DIR}" "${STAGE_DIR}"
               (
                 cd /work/dist/iso

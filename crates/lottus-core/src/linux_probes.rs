@@ -1387,9 +1387,6 @@ mod tests {
         let pacman_conf = fs::read_to_string(prof.join("pacman.conf")).expect("read pacman.conf");
         let packages =
             fs::read_to_string(prof.join("packages.x86_64")).expect("read packages.x86_64");
-        let grub_cfg = fs::read_to_string(prof.join("grub/grub.cfg")).expect("read grub.cfg");
-        let mkinit = fs::read_to_string(prof.join("airootfs/etc/mkinitcpio.conf.d/lottus.conf"))
-            .expect("read mkinitcpio lottus.conf");
         let modprobe = fs::read_to_string(prof.join("airootfs/etc/modprobe.d/nvidia-lottus.conf"))
             .expect("read nvidia-lottus.conf");
         let preset =
@@ -1405,6 +1402,7 @@ mod tests {
         assert!(profiledef.contains("iso_name=\"lottusos\""));
         assert!(profiledef.contains("iso_version=\"1.0.0\""));
         assert!(profiledef.contains("LottusOS 1.0 Obsidian"));
+        assert!(profiledef.contains("[\"/etc/shadow\"]=\"0:0:400\""));
         assert!(os_release.contains("VERSION_ID=\"1.0.0\""));
         assert!(os_release.contains("PRETTY_NAME=\"LottusOS 1.0 Obsidian\""));
         assert!(lottus_release.contains("LOTTUS_VERSION=\"1.0.0\""));
@@ -1420,6 +1418,11 @@ mod tests {
         assert!(pacman_conf.contains("[lottus-repo]"));
 
         for pkg in [
+            "base",
+            "systemd-sysvcompat",
+            "linux",
+            "mkinitcpio",
+            "mkinitcpio-archiso",
             "linux-firmware",
             "nvidia-open-dkms",
             "nvidia-utils",
@@ -1442,17 +1445,10 @@ mod tests {
             );
         }
 
-        assert!(grub_cfg.contains("LottusOS (4K HDR / NVIDIA Wayland)"));
-        assert!(grub_cfg.contains("LottusOS (Safe Graphics / nomodeset)"));
-        assert!(grub_cfg.contains("quiet splash"));
-        assert!(grub_cfg.contains("nvidia_drm.modeset=1 nvidia_drm.fbdev=1"));
-        assert!(grub_cfg.contains("lottus.gpu_unlock=0"));
-        assert!(!grub_cfg.contains("lottus.gpu_unlock=1"));
-        assert!(mkinit.contains("nvidia nvidia_modeset nvidia_uvm nvidia_drm"));
-        assert!(mkinit.contains("plymouth"));
         assert!(modprobe.contains("options nvidia_drm modeset=1 fbdev=1"));
         assert!(preset.contains("enable lottusd.service"));
         assert!(preset.contains("enable greetd.service"));
+        assert!(!stage_sh.contains("/usr/src/lottus-gpu-unlock-1.0.0"));
 
         // Phase 7 Atomic Safety Contract: Live ISO never pre-installs gpu-unlock by default
         assert!(
@@ -1465,8 +1461,6 @@ mod tests {
             ("profiledef.sh", &profiledef),
             ("pacman.conf", &pacman_conf),
             ("packages.x86_64", &packages),
-            ("grub.cfg", &grub_cfg),
-            ("mkinitcpio lottus.conf", &mkinit),
             ("nvidia-lottus.conf", &modprobe),
             ("90-lottus.preset", &preset),
             ("stage-lottus-payload.sh", &stage_sh),
@@ -1476,6 +1470,101 @@ mod tests {
                 !content.to_ascii_lowercase().contains("gpu_unlock=1"),
                 "Phase 7 Safety Contract violation: {name} must never force gpu_unlock=1"
             );
+        }
+    }
+
+    #[test]
+    fn shipped_archiso_profile_enforces_udev_hooks_ventoy_loopback_and_unlocked_root() {
+        let prof = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../iso/profile");
+        let read = |rel: &str| fs::read_to_string(prof.join(rel)).expect(rel);
+
+        let grub_cfg = read("grub/grub.cfg");
+        let loopback_cfg = read("grub/loopback.cfg");
+        let syslinux_cfg = read("syslinux/archiso_sys-linux.cfg");
+        let linux_preset = read("airootfs/etc/mkinitcpio.d/linux.preset");
+        let mkinit = read("airootfs/etc/mkinitcpio.conf.d/lottus.conf");
+        let shadow = read("airootfs/etc/shadow");
+        let vconsole = read("airootfs/etc/vconsole.conf");
+
+        // linux.preset MUST point to lottus.conf, NEVER stock /etc/mkinitcpio.conf
+        assert!(!linux_preset.lines().any(|l| {
+            let t = l.trim();
+            !t.starts_with('#')
+                && matches!(
+                    t,
+                    "archiso_config=\"/etc/mkinitcpio.conf\""
+                        | "archiso_config='/etc/mkinitcpio.conf'"
+                        | "ALL_config=\"/etc/mkinitcpio.conf\""
+                )
+        }));
+        assert!(linux_preset.contains("archiso_config=\"/etc/mkinitcpio.conf.d/lottus.conf\""));
+        assert!(mkinit.contains("nvidia nvidia_modeset nvidia_uvm nvidia_drm"));
+
+        // Hooks: udev + archiso + archiso_loop_mnt (NOT systemd / autodetect)
+        let hooks_line = mkinit
+            .lines()
+            .find(|l| l.trim_start().starts_with("HOOKS="))
+            .expect("HOOKS= line in lottus.conf");
+        let hooks: Vec<&str> = hooks_line
+            .trim_start_matches("HOOKS=")
+            .trim_matches(|c| matches!(c, '(' | ')' | '"' | '\''))
+            .split_whitespace()
+            .collect();
+        for req in [
+            "base",
+            "udev",
+            "microcode",
+            "modconf",
+            "kms",
+            "plymouth",
+            "keyboard",
+            "block",
+            "archiso",
+            "archiso_loop_mnt",
+            "filesystems",
+        ] {
+            assert!(hooks.contains(&req), "missing hook `{req}` in {hooks_line}");
+        }
+        for bad in ["systemd", "autodetect", "sd-vconsole"] {
+            assert!(!hooks.contains(&bad), "prohibited hook `{bad}`");
+        }
+
+        // Root emergency shell must stay unlocked in Live ISO
+        assert!(shadow.lines().any(|l| l.starts_with("root::")));
+        assert!(vconsole.contains("KEYMAP="));
+
+        // GRUB, Ventoy loopback & Syslinux entries (4K HDR, Debug/Verbose, Safe Graphics)
+        for (name, cfg) in [
+            ("grub.cfg", &grub_cfg),
+            ("loopback.cfg", &loopback_cfg),
+            ("archiso_sys-linux.cfg", &syslinux_cfg),
+        ] {
+            for needle in [
+                "LottusOS (4K HDR / NVIDIA Wayland)",
+                "LottusOS (Debug / Verbose - sem quiet splash)",
+                "LottusOS (Safe Graphics / nomodeset)",
+                "nvidia_drm.modeset=1 nvidia_drm.fbdev=1",
+                "lottus.gpu_unlock=0",
+            ] {
+                assert!(cfg.contains(needle), "missing `{needle}` in {name}");
+            }
+            assert!(!cfg.contains("lottus.gpu_unlock=1"), "{name}");
+        }
+        assert!(grub_cfg.contains("quiet splash"));
+        assert!(loopback_cfg.contains("search --no-floppy --set=archiso_img_dev"));
+        assert!(loopback_cfg.contains("probe --set archiso_img_dev_uuid"));
+        assert!(loopback_cfg.contains("img_loop=\"${iso_path}\""));
+
+        for (name, content) in [
+            ("grub.cfg", &grub_cfg),
+            ("loopback.cfg", &loopback_cfg),
+            ("archiso_sys-linux.cfg", &syslinux_cfg),
+            ("linux.preset", &linux_preset),
+            ("lottus.conf", &mkinit),
+            ("shadow", &shadow),
+            ("vconsole.conf", &vconsole),
+        ] {
+            assert!(!content.contains('\r'), "CRLF found in {name}");
         }
     }
 

@@ -233,6 +233,32 @@ jobs:
           test -f "${TMP_ISO}/airootfs/etc/greetd/config.toml"
           test -f "${TMP_ISO}/airootfs/etc/modprobe.d/99-lottus-gpu-unlock-disabled.conf"
           test ! -e "${TMP_ISO}/airootfs/etc/modules-load.d/lottus-gpu-unlock.conf"
+          test ! -e "${TMP_ISO}/airootfs/usr/src/lottus-gpu-unlock-1.0.0"
+          test -f "${TMP_ISO}/airootfs/etc/shadow"
+          grep -Eq '^root::' "${TMP_ISO}/airootfs/etc/shadow"
+          grep -Fq '["/etc/shadow"]="0:0:400"' "${TMP_ISO}/profiledef.sh"
+          for pkg in base systemd-sysvcompat linux mkinitcpio mkinitcpio-archiso; do
+            grep -Fxq "${pkg}" "${TMP_ISO}/packages.x86_64"
+          done
+          if grep -Eq '^[[:space:]]*(archiso_config|ALL_config)=["'\'']?/etc/mkinitcpio\.conf["'\'']?([[:space:]]|$)' "${TMP_ISO}/airootfs/etc/mkinitcpio.d/linux.preset"; then
+            echo "ERROR: linux.preset points to /etc/mkinitcpio.conf and would bypass archiso hooks!" >&2
+            exit 1
+          fi
+          grep -Fq 'archiso_config="/etc/mkinitcpio.conf.d/lottus.conf"' "${TMP_ISO}/airootfs/etc/mkinitcpio.d/linux.preset"
+          HOOKS_LINE="$(grep -E '^HOOKS=' "${TMP_ISO}/airootfs/etc/mkinitcpio.conf.d/lottus.conf")"
+          for req_hook in base udev microcode modconf kms plymouth keyboard block archiso archiso_loop_mnt filesystems; do
+            grep -Eq "(^|[[:space:]\(])${req_hook}([[:space:]\)]|$)" <<< "${HOOKS_LINE}"
+          done
+          for bad_hook in systemd autodetect sd-vconsole; do
+            if grep -Eq "(^|[[:space:]\(])${bad_hook}([[:space:]\)]|$)" <<< "${HOOKS_LINE}"; then
+              echo "ERROR: Prohibited hook '${bad_hook}' found in lottus.conf!" >&2
+              exit 1
+            fi
+          done
+          grep -Fq "Debug / Verbose" "${TMP_ISO}/grub/grub.cfg"
+          grep -Fq "Debug / Verbose" "${TMP_ISO}/grub/loopback.cfg"
+          grep -Fq "probe --set archiso_img_dev_uuid" "${TMP_ISO}/grub/loopback.cfg"
+          grep -Fq "Debug / Verbose" "${TMP_ISO}/syslinux/archiso_sys-linux.cfg"
           grep -Fq 'VERSION_ID="1.0.0"' "${TMP_ISO}/airootfs/etc/os-release"
           grep -Fq 'PRETTY_NAME="LottusOS 1.0 Obsidian"' "${TMP_ISO}/airootfs/etc/os-release"
           rm -rf "${TMP_ISO}"
