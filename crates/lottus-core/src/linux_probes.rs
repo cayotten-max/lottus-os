@@ -1653,4 +1653,35 @@ mod tests {
 
         let _ = fs::remove_dir_all(&root);
     }
+
+    #[test]
+    fn shipped_archiso_profiledef_declares_executable_permissions_for_all_lottus_binaries() {
+        let profiledef = fs::read_to_string(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../iso/profile/profiledef.sh"),
+        )
+        .expect("read profiledef.sh");
+
+        for exec_bin in [
+            "/usr/bin/lottusd",
+            "/usr/bin/lottus",
+            "/usr/bin/lottus-view",
+            "/usr/bin/lottus-music",
+            "/usr/bin/lottus-files",
+            "/usr/bin/lottus-control",
+            "/usr/bin/lottus-store",
+            "/usr/bin/lottus-games",
+            "/usr/bin/lottus-fps",
+            "/usr/bin/lottus-shell",
+            "/usr/bin/lottus-session",
+            "/usr/bin/lottus-shell-launch",
+            "/usr/bin/lottus-gpu-unlock-ctl",
+            "/usr/local/bin/lottus-first-boot-check",
+        ] {
+            let entry = format!("[\"{exec_bin}\"]=\"0:0:755\"");
+            assert!(
+                profiledef.contains(&entry),
+                "missing `{entry}` in iso/profile/profiledef.sh (mkarchiso resets unlisted files to 0644)"
+            );
+        }
+    }
 }

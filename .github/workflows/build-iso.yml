@@ -261,9 +261,9 @@ jobs:
             -v "${RUNNER_TEMP}/lottus-iso-cargo:/root/.cargo" \
             archlinux:base-devel \
             bash -euo pipefail <<'CONTAINER_EOF'
-              echo "=== Installing ArchISO + mkinitcpio (lsinitcpio) + Rust build dependencies ==="
+              echo "=== Installing ArchISO + mkinitcpio (lsinitcpio) + niri + Rust build dependencies ==="
               pacman -Syu --noconfirm --needed \
-                archiso mkinitcpio grub syslinux rustup git pkgconf base-devel alsa-lib libxkbcommon wayland \
+                archiso mkinitcpio niri grub syslinux rustup git pkgconf base-devel alsa-lib libxkbcommon wayland \
                 libx11 libxcursor libxrandr libxi vulkan-headers vulkan-icd-loader \
                 dbus fontconfig freetype2 gtk3
               pacman -Scc --noconfirm
@@ -338,14 +338,22 @@ jobs:
               echo "--- Rendered /boot/grub/loopback.cfg ---"
               cat "${WORK_DIR}/iso/boot/grub/loopback.cfg"
 
-              echo "=== Verifying unlocked root/lottus accounts, /sbin/init, niri KDL & lottus-shell ldd in airootfs ==="
-              test -e "${WORK_DIR}/x86_64/airootfs/sbin/init" || test -L "${WORK_DIR}/x86_64/airootfs/sbin/init"
-              test -x "${WORK_DIR}/x86_64/airootfs/usr/bin/lottus-shell"
-              test -x "${WORK_DIR}/x86_64/airootfs/usr/bin/lottus-shell-launch"
-              test -x "${WORK_DIR}/x86_64/airootfs/usr/bin/lottus-session"
+              echo "=== Verifying unlocked root/lottus accounts, /sbin/init, +x permissions, niri KDL & lottus-shell ldd in airootfs ==="
+              test -e "${WORK_DIR}/x86_64/airootfs/sbin/init" || test -L "${WORK_DIR}/x86_64/airootfs/sbin/init" || {
+                echo "FATAL: /sbin/init missing in airootfs!" >&2
+                exit 1
+              }
+              for exec_bin in lottusd lottus lottus-view lottus-music lottus-files lottus-control lottus-store lottus-games lottus-fps lottus-shell lottus-shell-launch lottus-session; do
+                if [[ ! -x "${WORK_DIR}/x86_64/airootfs/usr/bin/${exec_bin}" ]]; then
+                  echo "FATAL: /usr/bin/${exec_bin} is missing or NOT executable (+x) in airootfs!" >&2
+                  ls -la "${WORK_DIR}/x86_64/airootfs/usr/bin/${exec_bin}" >&2 || true
+                  exit 1
+                fi
+              done
+              ls -la "${WORK_DIR}/x86_64/airootfs/usr/bin/lottus"*
               test -f "${WORK_DIR}/x86_64/airootfs/etc/niri/config.kdl"
               test -f "${WORK_DIR}/x86_64/airootfs/usr/share/lottus/wallpapers/obsidian-lotus-wallpaper.png"
-              chroot "${WORK_DIR}/x86_64/airootfs" /usr/bin/niri validate -c /etc/niri/config.kdl
+              niri validate -c "${WORK_DIR}/x86_64/airootfs/etc/niri/config.kdl"
               LDD_SHELL="$(chroot "${WORK_DIR}/x86_64/airootfs" /usr/bin/ldd /usr/bin/lottus-shell)"
               echo "${LDD_SHELL}"
               if grep -Fq "not found" <<< "${LDD_SHELL}"; then
@@ -355,7 +363,7 @@ jobs:
               grep -Eq '^root::' "${WORK_DIR}/x86_64/airootfs/etc/shadow"
               grep -E '^(root|lottus):' "${WORK_DIR}/x86_64/airootfs/etc/passwd"
               grep -E '^(root|lottus):' "${WORK_DIR}/x86_64/airootfs/etc/shadow" | sed 's/:[^:]*:/:<redacted>:/'
-              echo "[OK] lsinitcpio + niri validate + ldd + rendered bootloader + unlocked root checks PASSED!"
+              echo "[OK] lsinitcpio + +x binaries + niri validate + ldd + rendered bootloader + unlocked root checks PASSED!"
 
               rm -rf "${WORK_DIR}" "${STAGE_DIR}"
               (

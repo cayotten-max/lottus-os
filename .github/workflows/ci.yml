@@ -264,6 +264,9 @@ jobs:
           test -f "${TMP_ISO}/airootfs/etc/shadow"
           grep -Eq '^root::' "${TMP_ISO}/airootfs/etc/shadow"
           grep -Fq '["/etc/shadow"]="0:0:400"' "${TMP_ISO}/profiledef.sh"
+          for exec_bin in lottusd lottus lottus-view lottus-music lottus-files lottus-control lottus-store lottus-games lottus-fps lottus-shell lottus-session lottus-shell-launch; do
+            grep -Fq "[\"/usr/bin/${exec_bin}\"]=\"0:0:755\"" "${TMP_ISO}/profiledef.sh"
+          done
           for pkg in base systemd-sysvcompat linux mkinitcpio mkinitcpio-archiso niri swaybg foot egl-gbm; do
             grep -Fxq "${pkg}" "${TMP_ISO}/packages.x86_64"
           done
