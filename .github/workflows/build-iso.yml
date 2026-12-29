@@ -240,9 +240,9 @@ jobs:
             -v "${RUNNER_TEMP}/lottus-iso-cargo:/root/.cargo" \
             archlinux:base-devel \
             bash -euo pipefail <<'CONTAINER_EOF'
-              echo "=== Installing ArchISO + Rust build dependencies ==="
+              echo "=== Installing ArchISO + mkinitcpio (lsinitcpio) + Rust build dependencies ==="
               pacman -Syu --noconfirm --needed \
-                archiso grub syslinux rustup git pkgconf base-devel alsa-lib libxkbcommon wayland \
+                archiso mkinitcpio grub syslinux rustup git pkgconf base-devel alsa-lib libxkbcommon wayland \
                 libx11 libxcursor libxrandr libxi vulkan-headers vulkan-icd-loader \
                 dbus fontconfig freetype2 gtk3
               pacman -Scc --noconfirm
@@ -278,15 +278,15 @@ jobs:
               LSINIT_FILES="$(lsinitcpio "${INITRD}")"
               echo "${LSINIT_ANALYSIS}"
 
-              if ! grep -Fq "hooks/archiso" <<< "${LSINIT_FILES}"; then
+              if ! grep -Eq "(^|/)hooks/archiso$" <<< "${LSINIT_FILES}"; then
                 echo "FATAL: hook 'archiso' missing from ${INITRD}! ISO would fail Switch Root." >&2
                 exit 1
               fi
-              if ! grep -Fq "hooks/archiso_loop_mnt" <<< "${LSINIT_FILES}"; then
+              if ! grep -Eq "(^|/)hooks/archiso_loop_mnt$" <<< "${LSINIT_FILES}"; then
                 echo "FATAL: hook 'archiso_loop_mnt' missing from ${INITRD}! Ventoy GRUB2 loopback would fail." >&2
                 exit 1
               fi
-              if ! grep -Fq "hooks/udev" <<< "${LSINIT_FILES}"; then
+              if ! grep -Eq "(^|/)hooks/udev$" <<< "${LSINIT_FILES}"; then
                 echo "FATAL: hook 'udev' missing from ${INITRD}!" >&2
                 exit 1
               fi
@@ -294,17 +294,17 @@ jobs:
                 echo "FATAL: systemd initrd hook entered ${INITRD} unexpectedly! Refusing broken ISO." >&2
                 exit 1
               fi
-              if grep -Fq "nvidia_drm" <<< "${LSINIT_FILES}"; then
-                echo "[OK] Early KMS module nvidia_drm confirmed inside initramfs."
+              if grep -Eq "nvidia[-_]drm" <<< "${LSINIT_FILES}"; then
+                echo "[OK] Early KMS module nvidia-drm confirmed inside initramfs."
               else
-                echo "WARNING: nvidia_drm module not listed inside initramfs." >&2
+                echo "WARNING: nvidia-drm module not listed inside initramfs." >&2
               fi
 
               echo "=== Verifying rendered GRUB/Syslinux configs have zero unexpanded placeholders ==="
               for cfg in \
                 "${WORK_DIR}/iso/boot/grub/grub.cfg" \
                 "${WORK_DIR}/iso/boot/grub/loopback.cfg" \
-                "${WORK_DIR}/iso/syslinux/archiso_sys-linux.cfg"; do
+                "${WORK_DIR}/iso/boot/syslinux/archiso_sys-linux.cfg"; do
                 test -f "${cfg}" || { echo "ERROR: Missing rendered boot config ${cfg}" >&2; exit 1; }
                 if grep -Eq "%(ARCHISO_LABEL|ARCHISO_UUID|ARCHISO_SEARCH_FILENAME|INSTALL_DIR|ARCH)%" "${cfg}"; then
                   echo "FATAL: Unexpanded archiso placeholder found in ${cfg}!" >&2
@@ -317,9 +317,11 @@ jobs:
               echo "--- Rendered /boot/grub/loopback.cfg ---"
               cat "${WORK_DIR}/iso/boot/grub/loopback.cfg"
 
-              echo "=== Verifying unlocked root account & /sbin/init in airootfs ==="
+              echo "=== Verifying unlocked root/lottus accounts & /sbin/init in airootfs ==="
               test -e "${WORK_DIR}/x86_64/airootfs/sbin/init" || test -L "${WORK_DIR}/x86_64/airootfs/sbin/init"
               grep -Eq '^root::' "${WORK_DIR}/x86_64/airootfs/etc/shadow"
+              grep -E '^(root|lottus):' "${WORK_DIR}/x86_64/airootfs/etc/passwd"
+              grep -E '^(root|lottus):' "${WORK_DIR}/x86_64/airootfs/etc/shadow" | sed 's/:[^:]*:/:<redacted>:/'
               echo "[OK] lsinitcpio + rendered bootloader + unlocked root checks PASSED!"
 
               rm -rf "${WORK_DIR}" "${STAGE_DIR}"
