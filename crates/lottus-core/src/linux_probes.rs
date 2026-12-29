@@ -1551,8 +1551,10 @@ mod tests {
             assert!(!cfg.contains("lottus.gpu_unlock=1"), "{name}");
         }
         assert!(grub_cfg.contains("quiet splash"));
+        assert!(!grub_cfg.contains("%ARCHISO_SEARCH_FILENAME%"));
         assert!(loopback_cfg.contains("search --no-floppy --set=archiso_img_dev"));
         assert!(loopback_cfg.contains("probe --set archiso_img_dev_uuid"));
+        assert!(loopback_cfg.contains("img_dev=UUID=${archiso_img_dev_uuid}"));
         assert!(loopback_cfg.contains("img_loop=\"${iso_path}\""));
 
         for (name, content) in [
