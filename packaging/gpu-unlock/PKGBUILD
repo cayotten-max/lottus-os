@@ -8,7 +8,7 @@
 # - Instant rollback via `lottus gpu-unlock rollback` or boot parameter `lottus.gpu_unlock=0`.
 
 pkgname=lottus-gpu-unlock-dkms
-pkgver=0.1.0
+pkgver=1.0.0
 pkgrel=1
 pkgdesc="LottusOS atomic opt-in DKMS module and safe control tooling for RTX 3060 AI acceleration"
 arch=('x86_64')

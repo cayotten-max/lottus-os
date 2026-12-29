@@ -2498,7 +2498,7 @@ dependencies = [
 
 [[package]]
 name = "lottus-cli"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "clap",
  "lottus-core",
@@ -2510,7 +2510,7 @@ dependencies = [
 
 [[package]]
 name = "lottus-control"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "iced",
  "lottus-control-core",
@@ -2522,7 +2522,7 @@ dependencies = [
 
 [[package]]
 name = "lottus-control-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "lottus-core",
  "nvml-wrapper",
@@ -2535,7 +2535,7 @@ dependencies = [
 
 [[package]]
 name = "lottus-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "serde",
  "thiserror 2.0.24",
@@ -2543,7 +2543,7 @@ dependencies = [
 
 [[package]]
 name = "lottus-files"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "iced",
  "lottus-core",
@@ -2556,7 +2556,7 @@ dependencies = [
 
 [[package]]
 name = "lottus-files-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "lottus-view-core",
  "serde",
@@ -2567,7 +2567,7 @@ dependencies = [
 
 [[package]]
 name = "lottus-fps"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "iced",
  "lottus-core",
@@ -2579,7 +2579,7 @@ dependencies = [
 
 [[package]]
 name = "lottus-fps-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "lottus-control-core",
  "lottus-core",
@@ -2591,7 +2591,7 @@ dependencies = [
 
 [[package]]
 name = "lottus-games"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "iced",
  "lottus-core",
@@ -2604,7 +2604,7 @@ dependencies = [
 
 [[package]]
 name = "lottus-games-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "lottus-core",
  "reqwest",
@@ -2617,7 +2617,7 @@ dependencies = [
 
 [[package]]
 name = "lottus-ipc"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "lottus-core",
  "serde",
@@ -2628,7 +2628,7 @@ dependencies = [
 
 [[package]]
 name = "lottus-motion"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "lottus-core",
  "serde",
@@ -2636,7 +2636,7 @@ dependencies = [
 
 [[package]]
 name = "lottus-music"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "iced",
  "lottus-core",
@@ -2649,7 +2649,7 @@ dependencies = [
 
 [[package]]
 name = "lottus-music-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "cpal",
  "image",
@@ -2665,7 +2665,7 @@ dependencies = [
 
 [[package]]
 name = "lottus-shell"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "iced",
  "lottus-control-core",
@@ -2679,7 +2679,7 @@ dependencies = [
 
 [[package]]
 name = "lottus-shell-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "lottus-control-core",
  "lottus-core",
@@ -2689,7 +2689,7 @@ dependencies = [
 
 [[package]]
 name = "lottus-store"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "iced",
  "lottus-core",
@@ -2701,7 +2701,7 @@ dependencies = [
 
 [[package]]
 name = "lottus-store-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "lottus-core",
  "reqwest",
@@ -2714,7 +2714,7 @@ dependencies = [
 
 [[package]]
 name = "lottus-ui-demo"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "iced",
  "lottus-core",
@@ -2724,7 +2724,7 @@ dependencies = [
 
 [[package]]
 name = "lottus-ui-kit"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "iced",
  "lottus-core",
@@ -2733,7 +2733,7 @@ dependencies = [
 
 [[package]]
 name = "lottus-view"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "iced",
  "lottus-core",
@@ -2746,7 +2746,7 @@ dependencies = [
 
 [[package]]
 name = "lottus-view-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "image",
  "serde",
@@ -2758,7 +2758,7 @@ dependencies = [
 
 [[package]]
 name = "lottusd"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "clap",
  "lottus-control-core",

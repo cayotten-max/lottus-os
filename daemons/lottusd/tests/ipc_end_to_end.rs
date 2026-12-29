@@ -10,6 +10,22 @@ use lottus_ipc::{
 };
 use lottusd::{DaemonConfig, start_daemon};
 
+async fn assert_ping(client: &IpcClient, expected_endpoint: &str) {
+    match client.send(IpcRequest::Ping).await.expect("ping must work") {
+        IpcResponse::Pong {
+            protocol_version,
+            endpoint,
+            version,
+            ..
+        } => {
+            assert_eq!(protocol_version, IPC_PROTOCOL_VERSION);
+            assert_eq!(endpoint, expected_endpoint);
+            assert_eq!(version, "1.0.0");
+        }
+        other => panic!("unexpected ping response: {other:?}"),
+    }
+}
+
 #[tokio::test]
 async fn end_to_end_ipc_daemon_handles_status_gpu_display_scheduler_fps_and_stop() {
     let endpoint = unique_test_endpoint("e2e-hardware");
@@ -17,18 +33,7 @@ async fn end_to_end_ipc_daemon_handles_status_gpu_display_scheduler_fps_and_stop
     let client = IpcClient::new(daemon.endpoint());
 
     // 1. Ping
-    let pong = client.send(IpcRequest::Ping).await.expect("ping must work");
-    match pong {
-        IpcResponse::Pong {
-            protocol_version,
-            endpoint: ep,
-            ..
-        } => {
-            assert_eq!(protocol_version, IPC_PROTOCOL_VERSION);
-            assert_eq!(ep, endpoint);
-        }
-        other => panic!("unexpected ping response: {other:?}"),
-    }
+    assert_ping(&client, &endpoint).await;
 
     // 2. System Status & GPU Telemetry
     match client
@@ -38,6 +43,8 @@ async fn end_to_end_ipc_daemon_handles_status_gpu_display_scheduler_fps_and_stop
     {
         IpcResponse::Status(s) => {
             assert_eq!(s.os_name, "LottusOS");
+            assert_eq!(s.version, "1.0.0");
+            assert!(s.codename.contains("Obsidian"));
             assert!(s.in_memory_db);
             assert_eq!(s.gpu_source, "Modo Simulado");
             assert_eq!(s.vram_total_mib, 12_288);

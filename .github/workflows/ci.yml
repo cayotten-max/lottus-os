@@ -231,6 +231,10 @@ jobs:
           test -f "${TMP_ISO}/airootfs/etc/plymouth/plymouthd.conf"
           test -f "${TMP_ISO}/grub/themes/lottus/theme.txt"
           test -f "${TMP_ISO}/airootfs/etc/greetd/config.toml"
+          test -f "${TMP_ISO}/airootfs/etc/modprobe.d/99-lottus-gpu-unlock-disabled.conf"
+          test ! -e "${TMP_ISO}/airootfs/etc/modules-load.d/lottus-gpu-unlock.conf"
+          grep -Fq 'VERSION_ID="1.0.0"' "${TMP_ISO}/airootfs/etc/os-release"
+          grep -Fq 'PRETTY_NAME="LottusOS 1.0 Obsidian"' "${TMP_ISO}/airootfs/etc/os-release"
           rm -rf "${TMP_ISO}"
 
       - name: Check workspace targets (x86_64-unknown-linux-gnu)

@@ -207,6 +207,10 @@ mod tests {
         .expect("trailing global flags must parse");
         assert!(trailing.json);
         assert_eq!(trailing.endpoint.as_deref(), Some(r"\\.\pipe\custom"));
+
+        let version_banner = <LottusCli as clap::CommandFactory>::command().render_version();
+        assert!(version_banner.contains("1.0.0"));
+        assert!(version_banner.contains("Obsidian"));
     }
 
     #[test]

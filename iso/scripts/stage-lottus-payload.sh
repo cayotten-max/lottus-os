@@ -67,6 +67,9 @@ mkdir -p \
   "${AIROOTFS}/usr/share/vulkan/implicit_layer.d" \
   "${AIROOTFS}/usr/share/plymouth/themes/lottus" \
   "${AIROOTFS}/usr/share/lottus/wallpapers" \
+  "${AIROOTFS}/usr/share/lottus/packaging/gpu-unlock" \
+  "${AIROOTFS}/usr/src/lottus-gpu-unlock-1.0.0" \
+  "${AIROOTFS}/etc/modprobe.d" \
   "${AIROOTFS}/etc/lottus" \
   "${AIROOTFS}/etc/plymouth" \
   "${AIROOTFS}/etc/default" \
@@ -124,6 +127,22 @@ cp -a "${REPO_ROOT}/assets/wallpapers/." \
   "${AIROOTFS}/usr/share/lottus/wallpapers/"
 install -Dm755 "${REPO_ROOT}/iso/scripts/lottus-first-boot-check" \
   "${AIROOTFS}/usr/local/bin/lottus-first-boot-check"
+
+# 6b. Phase 7 Atomic lottus-gpu-unlock DKMS Recipe & Control Tool (STRICTLY OPT-IN / DISABLED BY DEFAULT)
+install -Dm644 "${REPO_ROOT}/packaging/gpu-unlock/99-lottus-gpu-unlock-disabled.conf" \
+  "${AIROOTFS}/etc/modprobe.d/99-lottus-gpu-unlock-disabled.conf"
+install -Dm755 "${REPO_ROOT}/packaging/gpu-unlock/lottus-gpu-unlock-ctl" \
+  "${AIROOTFS}/usr/bin/lottus-gpu-unlock-ctl"
+install -Dm644 "${REPO_ROOT}/packaging/gpu-unlock/dkms.conf" \
+  "${AIROOTFS}/usr/src/lottus-gpu-unlock-1.0.0/dkms.conf"
+install -Dm644 "${REPO_ROOT}/packaging/gpu-unlock/Makefile" \
+  "${AIROOTFS}/usr/src/lottus-gpu-unlock-1.0.0/Makefile"
+install -Dm644 "${REPO_ROOT}/packaging/gpu-unlock/lottus_gpu_unlock.c" \
+  "${AIROOTFS}/usr/src/lottus-gpu-unlock-1.0.0/lottus_gpu_unlock.c"
+cp -a "${REPO_ROOT}/packaging/gpu-unlock/." \
+  "${AIROOTFS}/usr/share/lottus/packaging/gpu-unlock/"
+rm -f "${AIROOTFS}/etc/modules-load.d/lottus-gpu-unlock.conf" \
+  "${AIROOTFS}/usr/lib/modules-load.d/lottus-gpu-unlock.conf"
 
 # 7. Optional Prebuilt Rust Release Binaries (10 official LottusOS binaries)
 if [[ -n "${BIN_DIR}" ]]; then

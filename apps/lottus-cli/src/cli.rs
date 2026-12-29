@@ -10,9 +10,9 @@ use lottus_ipc::{DisplayProfileArg, IpcRequest, SchedulerChoiceArg};
 #[derive(Debug, Parser)]
 #[command(
     name = "lottus",
-    version,
-    about = "CLI unificada do LottusOS (conversa com lottusd via IPC local).",
-    long_about = "CLI oficial do LottusOS (Obsidian Lotus) para inspecionar GPU RTX 3060, displays 4K HDR, sched_ext, pacotes LottusStore, planos de jogos umu-launcher e status do daemon lottusd."
+    version = concat!(env!("CARGO_PKG_VERSION"), " (Obsidian)"),
+    about = "CLI unificada do LottusOS 1.0 Obsidian (conversa com lottusd via IPC local).",
+    long_about = "CLI oficial do LottusOS 1.0 Obsidian para inspecionar GPU RTX 3060, displays 4K HDR, sched_ext, pacotes LottusStore, planos de jogos umu-launcher, Lottus AI Hub, lottus-gpu-unlock atômico e status do daemon lottusd."
 )]
 pub struct LottusCli {
     /// Emite saída estruturada em JSON válido para scripts e automação.

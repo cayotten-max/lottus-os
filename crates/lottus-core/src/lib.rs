@@ -25,8 +25,8 @@ pub use gpu_unlock::{
     probe_host_gpu_unlock,
 };
 pub use identity::{
-    CoreThemePalette, FRAME_BUDGET_165HZ, FrameBudget, OS_CODENAME, OS_NAME, RgbaColor,
-    TARGET_REFRESH_RATE_HZ, ThemeMode, palette,
+    CoreThemePalette, FRAME_BUDGET_165HZ, FrameBudget, OS_CODENAME, OS_NAME, OS_RELEASE_TITLE,
+    OS_VERSION, RgbaColor, TARGET_REFRESH_RATE_HZ, ThemeMode, palette,
 };
 pub use linux_probes::{
     DEFAULT_PACMAN_DB_ROOT, DEFAULT_PROCFS_ROOT, DEFAULT_SYSFS_ROOT, DoctorCheck, DoctorReport,

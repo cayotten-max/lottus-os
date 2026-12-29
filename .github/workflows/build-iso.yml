@@ -139,6 +139,8 @@ jobs:
                 /tmp/lottus-iso-stage/airootfs/etc/default/grub \
                 /tmp/lottus-iso-stage/airootfs/etc/greetd/config.toml \
                 /tmp/lottus-iso-stage/airootfs/usr/bin/lottus-session \
+                /tmp/lottus-iso-stage/airootfs/usr/bin/lottus-gpu-unlock-ctl \
+                /tmp/lottus-iso-stage/airootfs/etc/modprobe.d/99-lottus-gpu-unlock-disabled.conf \
                 /tmp/lottus-iso-stage/airootfs/usr/local/bin/lottus-first-boot-check \
                 /tmp/lottus-iso-stage/airootfs/usr/share/wayland-sessions/lottus.desktop \
                 /tmp/lottus-iso-stage/airootfs/usr/share/vulkan/implicit_layer.d/lottus_fps_layer.json \
@@ -147,6 +149,10 @@ jobs:
                 test -f "${required}" || { echo "Missing staged file: ${required}" >&2; exit 1; }
               done
 
+              grep -Fq 'VERSION_ID="1.0.0"' /tmp/lottus-iso-stage/airootfs/etc/os-release
+              grep -Fq 'PRETTY_NAME="LottusOS 1.0 Obsidian"' /tmp/lottus-iso-stage/airootfs/etc/os-release
+              grep -Fq "blacklist lottus_gpu_unlock" /tmp/lottus-iso-stage/airootfs/etc/modprobe.d/99-lottus-gpu-unlock-disabled.conf
+              test ! -e /tmp/lottus-iso-stage/airootfs/etc/modules-load.d/lottus-gpu-unlock.conf
               grep -Fq "[core]" /tmp/lottus-iso-stage/pacman.conf
               grep -Fq "[extra]" /tmp/lottus-iso-stage/pacman.conf
               grep -Fq "[multilib]" /tmp/lottus-iso-stage/pacman.conf
@@ -222,6 +228,7 @@ jobs:
               )
               ls -lh /work/dist/iso/
               cat /work/dist/iso/SHA256SUMS
+              chmod -R a+rX /root/.cargo || true
             '
 
       - name: Upload ArchISO validation report or bootable ISO artifact

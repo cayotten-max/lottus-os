@@ -7,8 +7,14 @@ use serde::{Deserialize, Serialize};
 /// Official operating system name.
 pub const OS_NAME: &str = "LottusOS";
 
+/// Official semantic release version (`1.0.0`).
+pub const OS_VERSION: &str = "1.0.0";
+
 /// Official release codename.
 pub const OS_CODENAME: &str = "Obsidian Lotus";
+
+/// Official full 1.0 release banner (`LottusOS 1.0 Obsidian`).
+pub const OS_RELEASE_TITLE: &str = "LottusOS 1.0 Obsidian";
 
 /// Target refresh rate in Hertz for all native animations and UI rendering.
 pub const TARGET_REFRESH_RATE_HZ: u32 = 165;

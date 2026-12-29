@@ -1397,8 +1397,18 @@ mod tests {
                 .expect("read 90-lottus.preset");
         let stage_sh = fs::read_to_string(iso_root.join("scripts/stage-lottus-payload.sh"))
             .expect("read stage-lottus-payload.sh");
+        let os_release = fs::read_to_string(prof.join("airootfs/etc/os-release"))
+            .expect("read airootfs/etc/os-release");
+        let lottus_release = fs::read_to_string(prof.join("airootfs/etc/lottus-release"))
+            .expect("read airootfs/etc/lottus-release");
 
         assert!(profiledef.contains("iso_name=\"lottusos\""));
+        assert!(profiledef.contains("iso_version=\"1.0.0\""));
+        assert!(profiledef.contains("LottusOS 1.0 Obsidian"));
+        assert!(os_release.contains("VERSION_ID=\"1.0.0\""));
+        assert!(os_release.contains("PRETTY_NAME=\"LottusOS 1.0 Obsidian\""));
+        assert!(lottus_release.contains("LOTTUS_VERSION=\"1.0.0\""));
+        assert!(!os_release.contains('\r') && !lottus_release.contains('\r'));
         assert!(profiledef.contains("LOTTUSOS_"));
         assert!(profiledef.contains("uefi.grub"));
         assert!(profiledef.contains("zstd"));

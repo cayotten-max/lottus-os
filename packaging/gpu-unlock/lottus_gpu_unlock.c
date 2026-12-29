@@ -48,4 +48,4 @@ module_exit(lottus_gpu_unlock_exit);
 MODULE_LICENSE("Dual MIT/GPL");
 MODULE_AUTHOR("LottusOS Project");
 MODULE_DESCRIPTION("LottusOS Phase 7 Atomic Opt-In GPU Unlock DKMS Module");
-MODULE_VERSION("0.1.0");
+MODULE_VERSION("1.0.0");
