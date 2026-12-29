@@ -83,7 +83,7 @@ thickness=30
 alignment=132
 floating=1
 panelLengthMode=1
-panelVisibility=2
+panelVisibility=3
 
 [PlasmaViews][Panel 8][Defaults]
 thickness=56

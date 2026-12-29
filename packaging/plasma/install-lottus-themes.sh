@@ -108,6 +108,13 @@ fi
 # 2. vinceliuice/WhiteSur-icon-theme (Purple + Dark + Bold panel icons)
 WI_DIR="${WORK_TMP}/WhiteSur-icon-theme"
 clone_pinned "${WHITESUR_ICONS_REPO}" "${WHITESUR_ICONS_COMMIT}" "${WI_DIR}"
+if ! command -v gtk-update-icon-cache >/dev/null 2>&1; then
+  echo "[lottus-themes] WARNING: gtk-update-icon-cache not found; using no-op shim during staging." >&2
+  mkdir -p "${WORK_TMP}/bin"
+  printf '#!/usr/bin/env bash\nexit 0\n' > "${WORK_TMP}/bin/gtk-update-icon-cache"
+  chmod +x "${WORK_TMP}/bin/gtk-update-icon-cache"
+  export PATH="${WORK_TMP}/bin:${PATH}"
+fi
 bash "${WI_DIR}/install.sh" -d "${AIROOTFS}/usr/share/icons" -t purple -b
 
 # 3. vinceliuice/WhiteSur-cursors (macOS crisp HiDPI cursors)

@@ -3,6 +3,7 @@ enable NetworkManager.service
 enable bluetooth.service
 enable dbus-broker.service
 enable sddm.service
+enable lottus-font-cache.service
 enable lottusd.service
 enable rtkit-daemon.service
 enable systemd-timesyncd.service

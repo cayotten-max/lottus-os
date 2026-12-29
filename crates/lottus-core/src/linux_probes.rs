@@ -1484,6 +1484,7 @@ mod tests {
         assert!(modprobe.contains("options nvidia_drm modeset=1 fbdev=1"));
         assert!(preset.contains("enable lottusd.service"));
         assert!(preset.contains("enable sddm.service"));
+        assert!(preset.contains("enable lottus-font-cache.service"));
         assert!(!preset.contains("greetd.service"));
         assert!(!stage_sh.contains("/usr/src/lottus-gpu-unlock-1.0.0"));
 
@@ -1753,7 +1754,11 @@ mod tests {
         let appletsrc =
             read("packaging/plasma/skel/.config/plasma-org.kde.plasma.desktop-appletsrc");
         let sddm_live = read("iso/profile/airootfs/etc/sddm.conf.d/10-lottus-live.conf");
+        let sddm_installed = read("packaging/boot/greeter/sddm-lottus.conf");
         let sddm_user = read("packaging/plasma/sddm-theme.conf.user");
+        let layout_js = read(
+            "packaging/plasma/look-and-feel/org.lottus.obsidian.desktop/contents/layouts/org.kde.plasma.desktop-layout.js",
+        );
         let themes_sh = read("packaging/plasma/install-lottus-themes.sh");
 
         assert!(kdeglobals.contains("SF Pro Rounded") && kdeglobals.contains("LottusObsidian"));
@@ -1762,7 +1767,13 @@ mod tests {
         assert!(kwinrc.contains("blurEnabled=true") && kwinrc.contains("WhiteSur-dark"));
         assert!(lockrc.contains("LottusGlassyCanyon") && lockrc.contains("FillMode=2"));
         assert!(appletsrc.contains("LottusGlassyCanyon") && appletsrc.contains("FillMode=2"));
-        assert!(sddm_live.contains("User=lottus") && sddm_live.contains("Session=plasma"));
+        assert!(layout_js.contains("LottusGlassyCanyon") && layout_js.contains("dodgewindows"));
+        assert!(
+            sddm_live.contains("User=lottus")
+                && sddm_live.contains("Session=plasma")
+                && sddm_live.contains("CompositorCommand=kwin_wayland")
+        );
+        assert!(sddm_installed.contains("CompositorCommand=kwin_wayland"));
         assert!(sddm_user.contains("LottusGlassyCanyon") && sddm_user.contains("FillMode=2"));
         assert!(themes_sh.contains("WhiteSur-kde") && themes_sh.contains("WhiteSur-icon-theme"));
         assert!(

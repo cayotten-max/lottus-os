@@ -10,7 +10,7 @@ for (var i = 0; i < desktops().length; i++) {
     var d = desktops()[i];
     d.wallpaperPlugin = "org.kde.image";
     d.currentConfigGroup = ["Wallpaper", "org.kde.image", "General"];
-    d.writeConfig("Image", "/usr/share/wallpapers/LottusGlassyCanyon/contents/images/3344x1882.jpg");
+    d.writeConfig("Image", "/usr/share/wallpapers/LottusGlassyCanyon/");
     d.writeConfig("FillMode", 2);
 }
 

@@ -79,7 +79,7 @@ jobs:
             -v "${GITHUB_WORKSPACE}:/work" \
             archlinux:base-devel \
             bash -euo pipefail <<'CONTAINER_EOF'
-              pacman -Syu --noconfirm --needed archiso git grep coreutils findutils fontconfig
+              pacman -Syu --noconfirm --needed archiso git grep coreutils findutils fontconfig gtk-update-icon-cache
 
               echo "=== [1/7] Syntax check on scripts ==="
               bash -n /work/iso/profile/profiledef.sh
@@ -135,6 +135,9 @@ jobs:
                 exit 1
               fi
               echo "[OK] Every package in packages.x86_64 exists in official Arch Linux repositories!"
+              echo "=== Inspecting Plasma 6 / KWin / Aurorae repo metadata ==="
+              pacman --config /tmp/lottus-iso-stage/pacman.conf -Si plasma-desktop kwin aurorae 2>&1 \
+                | grep -E '^(Name|Version|Depends On|Optional Deps|error:)' || true
 
               echo "=== [6/7] Verifying Plasma 6 themes, Big Sur wallpapers, SF Pro Rounded, Plymouth & archiso hooks ==="
               for required in \
@@ -152,19 +155,25 @@ jobs:
                 /tmp/lottus-iso-stage/airootfs/usr/share/icons/WhiteSur-cursors/index.theme \
                 /tmp/lottus-iso-stage/airootfs/usr/share/plasma/plasmoids/luisbocanegra.panel.colorizer/metadata.json \
                 /tmp/lottus-iso-stage/airootfs/usr/share/sddm/themes/WhiteSur-6.2/theme.conf.user \
+                /tmp/lottus-iso-stage/airootfs/usr/share/sddm/themes/WhiteSur-6.2/background.jpeg \
+                /tmp/lottus-iso-stage/airootfs/usr/lib/systemd/system/lottus-font-cache.service \
                 /tmp/lottus-iso-stage/airootfs/usr/share/wallpapers/LottusGlassyCanyon/contents/images/3344x1882.jpg \
                 /tmp/lottus-iso-stage/airootfs/usr/share/wallpapers/LottusCanion/contents/images/1672x941.png \
                 /tmp/lottus-iso-stage/airootfs/usr/share/wallpapers/LottusBigSurAlt/contents/images/2688x1512.jpeg \
                 /tmp/lottus-iso-stage/airootfs/etc/skel/.config/kdeglobals \
                 /tmp/lottus-iso-stage/airootfs/etc/skel/.config/kwinrc \
                 /tmp/lottus-iso-stage/airootfs/etc/skel/.config/kscreenlockerrc \
-                /tmp/lottus-iso-stage/airootfs/etc/skel/.config/plasma-org.kde.plasma.desktop-appletsrc \
+                /tmp/lottus-iso-stage/airootfs/usr/share/lottus/reference/plasma-org.kde.plasma.desktop-appletsrc \
                 /tmp/lottus-iso-stage/airootfs/usr/share/plymouth/themes/lottus/title.png \
                 /tmp/lottus-iso-stage/airootfs/usr/share/plymouth/themes/lottus/subtitle.png \
                 /tmp/lottus-iso-stage/airootfs/usr/share/lottus/THEMES_MANIFEST.txt; do
                 test -f "${required}" || { echo "Missing staged file: ${required}" >&2; exit 1; }
               done
 
+              test ! -f /tmp/lottus-iso-stage/airootfs/etc/skel/.config/plasma-org.kde.plasma.desktop-appletsrc || {
+                echo "ERROR: plasma-org.kde.plasma.desktop-appletsrc must not be in /etc/skel/.config/ (let LookAndFeel layout.js run on first boot)!" >&2
+                exit 1
+              }
               if grep -Fq "Image.Text" /tmp/lottus-iso-stage/airootfs/usr/share/plymouth/themes/lottus/lottus.script; then
                 echo "ERROR: lottus.script still calls Image.Text!" >&2
                 exit 1
@@ -172,6 +181,7 @@ jobs:
               grep -Fq "SF Pro Rounded" /tmp/lottus-iso-stage/airootfs/etc/skel/.config/kdeglobals
               grep -Fq "ButtonsOnLeft=XIA" /tmp/lottus-iso-stage/airootfs/etc/skel/.config/kwinrc
               grep -Fq "Session=plasma" /tmp/lottus-iso-stage/airootfs/etc/sddm.conf.d/10-lottus-live.conf
+              grep -Fq "CompositorCommand=kwin_wayland" /tmp/lottus-iso-stage/airootfs/etc/sddm.conf.d/10-lottus-live.conf
               grep -Eq '^root::' /tmp/lottus-iso-stage/airootfs/etc/shadow
               cat /tmp/lottus-iso-stage/airootfs/usr/share/lottus/THEMES_MANIFEST.txt
 
@@ -204,7 +214,7 @@ jobs:
               pacman -Syu --noconfirm --needed \
                 archiso mkinitcpio grub syslinux rustup git pkgconf base-devel alsa-lib libxkbcommon wayland \
                 libx11 libxcursor libxrandr libxi vulkan-headers vulkan-icd-loader \
-                dbus fontconfig freetype2 gtk3
+                dbus fontconfig freetype2 gtk3 gtk-update-icon-cache
               pacman -Scc --noconfirm
 
               rustup set profile minimal

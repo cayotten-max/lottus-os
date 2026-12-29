@@ -1,6 +1,9 @@
 [General]
+showlogo=hidden
 background=/usr/share/wallpapers/LottusGlassyCanyon/contents/images/3344x1882.jpg
 type=image
+color=#8B5CF6
+fontSize=10
 FillMode=2
 AccentColor=#8B5CF6
 BackgroundColor=#0B0714

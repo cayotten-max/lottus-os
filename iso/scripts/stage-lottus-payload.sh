@@ -83,6 +83,8 @@ mkdir -p \
 # 1. Systemd Units (System & User)
 install -Dm644 "${REPO_ROOT}/packaging/systemd/lottusd.service" \
   "${AIROOTFS}/usr/lib/systemd/system/lottusd.service"
+install -Dm644 "${REPO_ROOT}/packaging/systemd/lottus-font-cache.service" \
+  "${AIROOTFS}/usr/lib/systemd/system/lottus-font-cache.service"
 install -Dm644 "${REPO_ROOT}/packaging/systemd/lottusd-user.service" \
   "${AIROOTFS}/usr/lib/systemd/user/lottusd-user.service"
 
@@ -93,6 +95,14 @@ cp -a "${REPO_ROOT}/packaging/plasma/look-and-feel/org.lottus.obsidian.desktop/.
   "${AIROOTFS}/usr/share/plasma/look-and-feel/org.lottus.obsidian.desktop/"
 cp -a "${REPO_ROOT}/packaging/plasma/skel/.config/." \
   "${AIROOTFS}/etc/skel/.config/"
+# Keep plasma-org.kde.plasma.desktop-appletsrc as reference only so plasmashell executes
+# org.lottus.obsidian.desktop/contents/layouts/org.kde.plasma.desktop-layout.js on first login
+# with the real kactivitymanagerd activity UUID and auto-detected screen(s).
+mkdir -p "${AIROOTFS}/usr/share/lottus/reference"
+if [[ -f "${AIROOTFS}/etc/skel/.config/plasma-org.kde.plasma.desktop-appletsrc" ]]; then
+  mv "${AIROOTFS}/etc/skel/.config/plasma-org.kde.plasma.desktop-appletsrc" \
+    "${AIROOTFS}/usr/share/lottus/reference/plasma-org.kde.plasma.desktop-appletsrc"
+fi
 install -Dm755 "${REPO_ROOT}/packaging/plasma/install-lottus-themes.sh" \
   "${AIROOTFS}/usr/share/lottus/install-lottus-themes.sh"
 
@@ -106,6 +116,8 @@ install -Dm644 "${REPO_ROOT}/packaging/boot/greeter/sddm-lottus.conf" \
   "${AIROOTFS}/etc/sddm.conf.d/00-lottus-theme.conf"
 install -Dm644 "${REPO_ROOT}/packaging/plasma/sddm-theme.conf.user" \
   "${AIROOTFS}/usr/share/sddm/themes/WhiteSur-6.2/theme.conf.user"
+install -Dm644 "${REPO_ROOT}/assets/wallpapers/bigsur-purple/01-lottusos-glassy-canyon.jpg" \
+  "${AIROOTFS}/usr/share/sddm/themes/WhiteSur-6.2/background.jpeg"
 install -Dm644 "${REPO_ROOT}/packaging/plasma/sddm-theme.conf.user" \
   "${AIROOTFS}/usr/share/sddm/themes/breeze/theme.conf.user"
 
