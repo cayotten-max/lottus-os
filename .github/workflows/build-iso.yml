@@ -75,10 +75,10 @@ jobs:
           set -euo pipefail
           docker pull archlinux:base-devel
 
-          docker run --rm \
+          docker run --rm -i \
             -v "${GITHUB_WORKSPACE}:/work" \
             archlinux:base-devel \
-            bash -euo pipefail -c '
+            bash -euo pipefail <<'CONTAINER_EOF'
               pacman -Syu --noconfirm --needed archiso grep coreutils findutils
 
               echo "=== [1/6] Syntax check on profiledef.sh, stage-lottus-payload.sh & first-boot helper ==="
@@ -226,7 +226,7 @@ jobs:
                 echo "file_permissions_count=${#file_permissions[@]}"
               ) | tee /work/dist/iso/ISO_VALIDATION_REPORT.txt
               echo "validate-only=OK" >> /work/dist/iso/ISO_VALIDATION_REPORT.txt
-            '
+          CONTAINER_EOF
 
       - name: Build full bootable LottusOS ISO inside privileged Arch container (full-iso)
         if: ${{ env.EFFECTIVE_MODE == 'full-iso' }}
@@ -235,11 +235,11 @@ jobs:
           set -euo pipefail
           docker pull archlinux:base-devel
 
-          docker run --rm --privileged \
+          docker run --rm -i --privileged \
             -v "${GITHUB_WORKSPACE}:/work" \
             -v "${RUNNER_TEMP}/lottus-iso-cargo:/root/.cargo" \
             archlinux:base-devel \
-            bash -euo pipefail -c '
+            bash -euo pipefail <<'CONTAINER_EOF'
               echo "=== Installing ArchISO + Rust build dependencies ==="
               pacman -Syu --noconfirm --needed \
                 archiso grub syslinux rustup git pkgconf base-devel alsa-lib libxkbcommon wayland \
@@ -330,7 +330,7 @@ jobs:
               ls -lh /work/dist/iso/
               cat /work/dist/iso/SHA256SUMS
               chmod -R a+rX /root/.cargo || true
-            '
+          CONTAINER_EOF
 
       - name: Upload ArchISO validation report or bootable ISO artifact
         uses: actions/upload-artifact@v4
