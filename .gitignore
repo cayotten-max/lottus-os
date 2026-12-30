@@ -17,8 +17,10 @@
 *.pkg.tar.zst.sig
 *.iso
 *.iso.sha256
-/packaging/**/pkg/
-/packaging/**/src/
+/packaging/kernel/**/pkg/
+/packaging/kernel/**/src/
+/packaging/gpu-unlock/pkg/
+/packaging/gpu-unlock/src/
 /iso-builder/work/
 /iso-builder/out/
 
