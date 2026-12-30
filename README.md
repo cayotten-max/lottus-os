@@ -50,7 +50,7 @@ A arquitetura combina **KDE Plasma 6.8.4 (Wayland)** + aplicativos nativos KDE/L
 - **Repositório `[cachyos]` genérico `x86-64`:** compatibilidade universal na ISO; script opt-in pós-instalação [`/usr/local/bin/lottus-enable-x86-64-v3`](packaging/system/lottus-enable-x86-64-v3) (`--dry-run` / `--apply`).
 - **Dual Kernel + DKMS:** **`linux-cachyos 7.3.9-1`** + **`linux-lts 6.18.71-2`** (+ headers), **`nvidia-open-dkms 620.85.02-1`** + `nvidia-utils` + `lib32-nvidia-utils` + `egl-wayland` + `egl-gbm` + **`libva-nvidia-driver 0.0.19-1`** compilado nos dois kernels (`clang`/`llvm`/`lld` + `gcc`), com `nvidia-drm` confirmado nos dois `initramfs`.
 - **Energia em Máximo Desempenho Sempre (Desktop / Gaming):**
-  - **`power-profiles-daemon`** expõe nativamente o seletor de plano de energia no KDE Plasma 6 (`powerdevil` + bandeja) sem conflito com `tuned-ppd`.
+  - **`power-profiles-daemon 0.30-4`** expõe nativamente o seletor de plano de energia no KDE Plasma 6 (`powerdevil` + bandeja) sem conflito com `tuned-ppd`.
   - **`/usr/local/bin/lottus-apply-performance`** ([`lottus-apply-performance`](packaging/system/lottus-apply-performance)) + **`lottus-performance.service`** ([`lottus-performance.service`](packaging/systemd/lottus-performance.service)) ativam `powerprofilesctl set performance`, `cpupower frequency-set -g performance` e `energy_performance_preference=performance` em ambos os kernels — **sem desativar o Turbo Boost** (100% compatível com Unlock Turbo Boost na BIOS de Intel Xeon E5-2690 v3, sem escrever MSRs nem fazer overclock/undervolt).
   - **[`powerdevilrc`](packaging/plasma/skel/.config/powerdevilrc):** AC/Desktop em `PowerProfile=performance`, suspensão automática desligada e tela sem apagar durante vídeos/jogos (mantendo o seletor livre para notebooks na bateria).
 - **Escalonamento:** `scx-scheds 1.1.5-1` (serviços desabilitados por padrão) e `cpupower 7.4-1`.
@@ -66,8 +66,8 @@ A arquitetura combina **KDE Plasma 6.8.4 (Wayland)** + aplicativos nativos KDE/L
 
 - **Interface nativa Qt 6 / QML ([`packaging/store/qt/`](packaging/store/qt/CMakeLists.txt)):** zero barra/semáforos falsos (herda KWin/Aurorae `ButtonsOnRight=XIA`), `SF Pro Rounded`, ícone próprio ([`lottus-store.svg`](packaging/store/icons/lottus-store.svg)), 6 abas em PT-BR (*Descobrir*, *Categorias*, *Gaming & Proton*, *Buscar*, *Instalados*, *Atualizações*), página completa de detalhes ([`AppDetailView.qml`](packaging/store/qt/qml/AppDetailView.qml)), `GridView` virtualizado com paginação ("Carregar mais"), busca com *debounce* de 300 ms e botão **"↻ Atualizar catálogo"**.
 - **Multi-repositórios reais (`/usr/bin/lottus-store-backend`, `#![forbid(unsafe_code)]`, `argv` puro):**
-  - **Flathub completo (API v2):** navegação paginada em **3.400+ aplicativos** (`collection/popular`, categorias oficiais, busca paginada, `/appstream/{id}` e `/summary/{id}`).
-  - **Arch (`core`/`extra`/`multilib`) + `[cachyos]`:** metadados, ícones e descrições locais offline via **`archlinux-appstream-data`** (`/usr/share/swcatalog/xml/*.xml.gz`) + busca `pacman -Ss` / `-Si`.
+  - **Flathub completo (API v2):** navegação paginada em **3.443+ aplicativos** (`collection/popular`, categorias oficiais, busca paginada, `/appstream/{id}` e `/summary/{id}`).
+  - **Arch (`core`/`extra`/`multilib`) + `[cachyos]`:** metadados, ícones e descrições locais offline via **`archlinux-appstream-data 20261227-1`** (**1.427 apps desktop locais** confirmados no `airootfs` via `/usr/share/swcatalog/xml/*.xml.gz`) + busca `pacman -Ss` / `-Si`.
   - **AUR (Comunidade — opt-in / somente consulta segura):** busca via **AUR RPC v5** (`/search` e `/info`) marcada com badge âmbar de aviso, nunca compila PKGBUILDs como root.
   - **`[lottus-repo]`:** gancho reservado para a Etapa 4 (*Em breve*).
   - **Curadoria validada ([`packaging/store/catalog.json`](packaging/store/catalog.json)):** **56 aplicativos essenciais** em **9 categorias** e **4 prateleiras** (*54 com `flatpak_id` validados HTTP 200 no Flathub + 32 com `pacman_pkg` validados via `pacman -Si`; 30 com ambas as fontes, 24 somente Flatpak e 2 somente `pacman`: `strawberry` e `ollama-cuda`*).
@@ -102,12 +102,10 @@ A arquitetura combina **KDE Plasma 6.8.4 (Wayland)** + aplicativos nativos KDE/L
 
 ## 6. Build Atual & Como Testar no Ventoy
 
-> *Os dados abaixo serão atualizados automaticamente no commit final `[skip ci]` assim que o `full-iso` da Etapa 2.5 concluir.*
-
-- **Última ISO estável publicada (Etapa 2):** commit `97a6baa` — Workflow [`#52684359452`](https://github.com/cayotten-max/lottus-os/actions/runs/52684359452) — Artifact **`lottusos-iso-full-iso-20`** (~4,8 GiB / `5.067.268.331` bytes)
+- **ISO atual (Etapa 2.5 — `full-iso`):** commit `537c287` — Workflow [`#52755088350`](https://github.com/cayotten-max/lottus-os/actions/runs/52755088350) — Artifact [**`lottusos-iso-full-iso-23`**](https://github.com/cayotten-max/lottus-os/actions/runs/52755088350/artifacts/18243053397) (`4,9 GB` ISO / `5.092.571.276` bytes ZIP — ~4,74 GiB)
 - **`SHA256SUMS`:**
   ```text
-  c212f916127ae76765c487f82b833a339cec19cb547b0f4bde2250f5e89c526d  lottusos-1.0.0-x86_64.iso
+  5a3848929a5ea75ee5b618317d60a839bb1f0305cdb8daf3d045e86396a10b1a  lottusos-1.0.0-x86_64.iso
   ```
 
 ```powershell
@@ -152,7 +150,7 @@ Guia detalhado: [docs/FIRST_BOOT_LIVE_USB.md](docs/FIRST_BOOT_LIVE_USB.md).
 | **Base (Pré-1)** | `82fe15f` | Rebase para **KDE Plasma 6.8.4 Wayland** + visual Big Sur Purple + 3 wallpapers reais + fonte `SF Pro Rounded`; saída do compositor `niri` padrão (movido para legado). |
 | **Etapa 1** | `3eb7ae2` | Dual kernel **`linux-cachyos` + `linux-lts`** com `nvidia-open-dkms` em ambos; remoção dos 5 apps GUI Rust duplicados da sessão/dock; fim do `ksplash` KDE e do `systemd-firstboot` bugado; fundação Btrfs/Snapper/UFW. |
 | **Etapa 2** | `97a6baa` | Nova **`lottus-store` unificada** em Qt 6/QML + Rust (`lottus-store-backend`, zero chrome duplicado, Polkit, GE-Proton + Proton-CachyOS SHA-512, atualizações em 4 camadas) + `cachyos-gaming-meta`, `libva-nvidia-driver` e `pacman-contrib`. |
-| **Etapa 2.5** | *Em build* | Revisão profunda da `lottus-store` (Flathub 3.400+ paginado, `archlinux-appstream-data`, AUR RPC v5 opt-in, 56 apps curados, ícones em cache, screenshots, página de detalhes e avaliações reais **ODRS**); **Máximo Desempenho** (`power-profiles-daemon` + `lottus-performance.service` + `powerdevilrc`); botões macOS **à direita (`XIA`)** em KWin + GTK (`WhiteSur-Dark-purple`) + Firefox; política viva do `README.md`. |
+| **Etapa 2.5** | `537c287` | Revisão profunda da `lottus-store` (Flathub **3.443+** paginado, `archlinux-appstream-data` com **1.427 apps locais**, AUR RPC v5 opt-in, 56 apps curados, ícones em cache, screenshots, página de detalhes e avaliações reais **ODRS**); **Máximo Desempenho** (`power-profiles-daemon 0.30-4` + `lottus-performance.service` + `powerdevilrc`); botões macOS **à direita (`XIA`)** em KWin + GTK (`WhiteSur-Dark-purple`) + Firefox; Artifact **`lottusos-iso-full-iso-23`** + política viva do `README.md`. |
 
 ---
 
@@ -161,7 +159,7 @@ Guia detalhado: [docs/FIRST_BOOT_LIVE_USB.md](docs/FIRST_BOOT_LIVE_USB.md).
 - ✅ **Base (`82fe15f`):** Rebase KDE Plasma 6.8.4 Wayland + Big Sur Purple + 3 wallpapers + `SF Pro Rounded`.
 - ✅ **Etapa 1 (`3eb7ae2`):** Dual kernel `linux-cachyos` + `linux-lts`, `nvidia-open-dkms` dual, limpeza de apps duplicados, fim do `ksplash`/`systemd-firstboot`, fundação Btrfs/UFW.
 - ✅ **Etapa 2 (`97a6baa`):** `lottus-store` unificada (Qt 6/QML + Rust, GE-Proton/Proton-CachyOS SHA-512, 4 camadas) + `cachyos-gaming-meta`.
-- ✅ **Etapa 2.5 (Atual):** Catálogo amplo na `lottus-store` (Flathub 3.400+, AppStream, ODRS, ícones/detalhes/AUR opt-in), plano **Máximo Desempenho** (`power-profiles-daemon`), botões macOS à direita (`XIA` em KWin + GTK/Firefox) e `README.md` vivo.
+- ✅ **Etapa 2.5 (`537c287`):** Catálogo amplo na `lottus-store` (Flathub 3.443+, AppStream 1.427 locais, ODRS, ícones/detalhes/AUR opt-in), plano **Máximo Desempenho** (`power-profiles-daemon`), botões macOS à direita (`XIA` em KWin + GTK/Firefox) e `README.md` vivo (`lottusos-iso-full-iso-23`).
 - 🔜 **Etapa 3:** Instalador **Calamares** (Btrfs com subvolumes `@`, `@home`, `@snapshots`, `@log`, `@pkg`), **Lottus Welcome** (fuso horário Cuiabá/Brasília, vídeo/música, extras gamer, Dev & IA) e **Lottus Update Center** plugado à 4ª camada da `lottus-store`.
 - 📋 **Etapa 4:** Repositório `[lottus-repo]` assinado com GPG + `publish-repo.yml` / `release-feed.json` + rebuild mensal.
 - 📋 **Etapa 5:** Polimento GTK/Electron/Flatpak/Firefox + testes pesados de 4K HDR, Proton, áudio e benchmark A/B do `lottus-gpu-unlock` opt-in.
