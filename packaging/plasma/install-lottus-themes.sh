@@ -130,7 +130,10 @@ cp -a "${WC_DIR}/dist" "${AIROOTFS}/usr/share/icons/WhiteSur-cursors"
 # 4. vinceliuice/WhiteSur-gtk-theme (Purple Obsidian GTK3/GTK4 theme for Firefox & GTK apps)
 WG_DIR="${WORK_TMP}/WhiteSur-gtk-theme"
 clone_pinned "${WHITESUR_GTK_REPO}" "${WHITESUR_GTK_COMMIT}" "${WG_DIR}"
-USER="${USER:-root}" bash "${WG_DIR}/install.sh" -d "${AIROOTFS}/usr/share/themes" -c dark -o normal -t purple
+USER="${USER:-root}" TERM="xterm-256color" \
+  bash "${WG_DIR}/install.sh" -d "${AIROOTFS}/usr/share/themes" -c dark -o normal -t purple --silent-mode
+rm -rf "${AIROOTFS}/usr/share/themes/WhiteSur-Dark-purple-hdpi" \
+       "${AIROOTFS}/usr/share/themes/WhiteSur-Dark-purple-xhdpi"
 test -f "${AIROOTFS}/usr/share/themes/WhiteSur-Dark-purple/gtk-3.0/gtk.css"
 test -f "${AIROOTFS}/usr/share/themes/WhiteSur-Dark-purple/gtk-4.0/gtk.css"
 if [[ -f "${AIROOTFS}/usr/share/themes/WhiteSur-Dark-purple/index.theme" ]]; then
