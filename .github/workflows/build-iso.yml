@@ -16,7 +16,7 @@ on:
       - "iso-v*"
 
 permissions:
-  contents: read
+  contents: write
 
 concurrency:
   group: lottus-iso-${{ github.ref }}-${{ inputs.build_mode || 'tag' }}
@@ -607,17 +607,102 @@ jobs:
               rm -rf "${WORK_DIR}" "${STAGE_DIR}"
               (
                 cd /work/dist/iso
-                find . -maxdepth 1 -type f -name "*.iso" | sed "s|^\./||" | LC_ALL=C sort | xargs sha256sum > SHA256SUMS
+                ISO_FILE="$(find . -maxdepth 1 -type f -name '*.iso' | sed 's|^\./||' | LC_ALL=C sort | head -n 1)"
+                test -n "${ISO_FILE}" || { echo "FATAL: No .iso file generated!" >&2; exit 1; }
+                ISO_BYTES="$(stat -c '%s' "${ISO_FILE}")"
+                ISO_HUMAN="$(ls -lh "${ISO_FILE}" | awk '{print $5}')"
+                ISO_SHA="$(sha256sum "${ISO_FILE}" | awk '{print $1}')"
+                echo "=== Splitting ${ISO_FILE} (${ISO_HUMAN} / ${ISO_BYTES} bytes) into 1800M GitHub Release parts ==="
+                split -b 1800M -a 2 "${ISO_FILE}" "${ISO_FILE}.part-"
+                {
+                  echo "${ISO_SHA}  ${ISO_FILE}"
+                  find . -maxdepth 1 -type f -name "${ISO_FILE}.part-*" | sed 's|^\./||' | LC_ALL=C sort | xargs sha256sum
+                } > SHA256SUMS
+                printf 'ISO_FILE=%s\nISO_BYTES=%s\nISO_HUMAN=%s\nISO_SHA=%s\n' \
+                  "${ISO_FILE}" "${ISO_BYTES}" "${ISO_HUMAN}" "${ISO_SHA}" > ISO_METADATA.env
+                rm -f "${ISO_FILE}"
               )
               ls -lh /work/dist/iso/
               cat /work/dist/iso/SHA256SUMS
               chmod -R a+rX /root/.cargo || true
           CONTAINER_EOF
 
-      - name: Upload ArchISO validation report or bootable ISO artifact
-        uses: actions/upload-artifact@v4
-        with:
-          name: lottusos-iso-${{ env.EFFECTIVE_MODE }}-${{ github.run_number }}
-          path: dist/iso/
-          if-no-files-found: error
-          retention-days: 14
+      - name: Summarize validate-only report (zero Actions Artifact storage)
+        if: ${{ env.EFFECTIVE_MODE == 'validate-only' }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          {
+            echo "## LottusOS ArchISO validate-only (Run #${GITHUB_RUN_NUMBER})"
+            echo '```text'
+            cat dist/iso/ISO_VALIDATION_REPORT.txt
+            echo '```'
+          } >> "${GITHUB_STEP_SUMMARY}"
+          cat dist/iso/ISO_VALIDATION_REPORT.txt
+
+      - name: Publish split ISO (1800M parts + SHA256SUMS) as GitHub Pre-release & prune older dev pre-releases
+        if: ${{ env.EFFECTIVE_MODE == 'full-iso' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          source dist/iso/ISO_METADATA.env
+          SHORT_SHA="${GITHUB_SHA::7}"
+          TAG="dev-etapa-3-${GITHUB_RUN_NUMBER}"
+          PARTS_LIST="$(cd dist/iso && find . -maxdepth 1 -type f -name "${ISO_FILE}.part-*" | sed 's|^\./||' | LC_ALL=C sort | tr '\n' ' ')"
+          PART_COUNT="$(cd dist/iso && find . -maxdepth 1 -type f -name "${ISO_FILE}.part-*" | wc -l | tr -d ' ')"
+
+          cat > /tmp/release-notes.md <<EOF
+          ## LottusOS 1.0 Obsidian — Build \`#${GITHUB_RUN_NUMBER}\` (commit \`${SHORT_SHA}\`)
+
+          - **Imagem ISO completa:** \`${ISO_FILE}\` (**${ISO_HUMAN}** / \`${ISO_BYTES}\` bytes, dividida em **${PART_COUNT} partes** de até \`1800M\`)
+          - **SHA-256 da ISO inteira:** \`${ISO_SHA}\`
+          - **Workflow Run:** https://github.com/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}
+
+          ### Como juntar e validar a ISO (1 linha)
+
+          **Windows (Prompt de Comando / CMD):**
+          \`\`\`bat
+          copy /b ${ISO_FILE}.part-* ${ISO_FILE} && certutil -hashfile ${ISO_FILE} SHA256
+          \`\`\`
+
+          **Linux / macOS:**
+          \`\`\`bash
+          cat ${ISO_FILE}.part-* > ${ISO_FILE} && sha256sum -c SHA256SUMS
+          \`\`\`
+
+          ### \`SHA256SUMS\`
+          \`\`\`text
+          $(cat dist/iso/SHA256SUMS)
+          \`\`\`
+          EOF
+
+          echo "=== Publishing GitHub Pre-release ${TAG} (${PART_COUNT} parts: ${PARTS_LIST}) ==="
+          gh release create "${TAG}" \
+            dist/iso/*.part-* \
+            dist/iso/SHA256SUMS \
+            --repo "${GITHUB_REPOSITORY}" \
+            --target "${GITHUB_SHA}" \
+            --prerelease \
+            --title "LottusOS 1.0 Obsidian — Etapa 3 Build #${GITHUB_RUN_NUMBER} (${SHORT_SHA})" \
+            --notes-file /tmp/release-notes.md
+
+          RELEASE_URL="$(gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" --json url --jq .url)"
+          echo "RELEASE_TAG=${TAG}"
+          echo "RELEASE_URL=${RELEASE_URL}"
+
+          {
+            echo "## LottusOS 1.0 Obsidian — Pre-release \`${TAG}\`"
+            echo "- **URL:** ${RELEASE_URL}"
+            echo "- **ISO:** \`${ISO_FILE}\` (${ISO_HUMAN} / ${ISO_BYTES} bytes, ${PART_COUNT} partes de 1800M)"
+            echo "- **SHA-256:** \`${ISO_SHA}\`"
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+          echo "=== Pruning older dev-* pre-releases (keeping strictly the 2 most recent) ==="
+          OLD_TAGS="$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=50" \
+            --jq '[.[] | select(.prerelease == true and (.tag_name | startswith("dev-"))) | .tag_name] | .[2:] | .[]')"
+          for old_tag in ${OLD_TAGS}; do
+            echo "Deleting old dev pre-release: ${old_tag}"
+            gh release delete "${old_tag}" --repo "${GITHUB_REPOSITORY}" --yes --cleanup-tag || true
+          done

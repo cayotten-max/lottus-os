@@ -109,20 +109,24 @@ A arquitetura combina **KDE Plasma 6.8.4 (Wayland)** + aplicativos nativos KDE/L
 
 ## 6. Build Atual & Como Testar no Ventoy
 
-- **ISO atual (Etapa 2.5 — `full-iso`):** commit `537c287` — Workflow [`#52755088350`](https://github.com/cayotten-max/lottus-os/actions/runs/52755088350) — Artifact [**`lottusos-iso-full-iso-23`**](https://github.com/cayotten-max/lottus-os/actions/runs/52755088350/artifacts/18243053397) (`4,9 GB` ISO / `5.092.571.276` bytes ZIP — ~4,74 GiB)
-- **`SHA256SUMS`:**
+> **Distribuição via GitHub Pre-releases (0 MB em Actions Artifacts):** a partir da Etapa 3, a ISO completa (~5 GB) é publicada como **GitHub Pre-release** dividida em partes de `1800M` (`lottusos-1.0.0-x86_64.iso.part-aa`, `.part-ab`, `.part-ac`...) acompanhadas de `SHA256SUMS` (com hash das partes e da ISO remontada), mantendo automaticamente as 2 últimas Pre-releases de desenvolvimento.
+
+- **Última ISO publicada (Etapa 2.5 — em atualização pela Etapa 3):** commit `537c287` — Workflow [`#52755088350`](https://github.com/cayotten-max/lottus-os/actions/runs/52755088350)
+- **`SHA256SUMS` (Etapa 2.5):**
   ```text
   5a3848929a5ea75ee5b618317d60a839bb1f0305cdb8daf3d045e86396a10b1a  lottusos-1.0.0-x86_64.iso
   ```
 
-```powershell
-# Windows (PowerShell)
-Get-FileHash .\lottusos-1.0.0-x86_64.iso -Algorithm SHA256
+### Como remontar e validar a ISO dividida (1 linha)
+
+```bat
+:: Windows (Prompt de Comando / CMD)
+copy /b lottusos-1.0.0-x86_64.iso.part-* lottusos-1.0.0-x86_64.iso && certutil -hashfile lottusos-1.0.0-x86_64.iso SHA256
 ```
 
 ```bash
-# Linux
-sha256sum -c SHA256SUMS
+# Linux / macOS
+cat lottusos-1.0.0-x86_64.iso.part-* > lottusos-1.0.0-x86_64.iso && sha256sum -c SHA256SUMS
 ```
 
 > **Ventoy (> 4 GB):** use partição **exFAT** (padrão do Ventoy) ou NTFS. **Hardware de referência:** Intel Xeon E5-2690 v3 (Unlock Turbo Boost na BIOS) + NVIDIA GeForce RTX 3060 12 GB (padrão 1 monitor auto-detectado; HDR/multi-monitor via `kscreen`).
