@@ -12,46 +12,60 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use lottus_core::{DEFAULT_PACMAN_DB_ROOT, read_pacman_local_db};
 use lottus_store_core::{
     ChecksumAlgo, CuratedApp, CuratedCatalog, GE_PROTON_RELEASES_API, GamingHubSnapshot,
-    GamingStackStatus, InstalledRunner, LauncherKind, OnlineCatalogClient,
-    PROTON_CACHYOS_RELEASES_API, PolkitAction, RemoteRunnerRelease, RunnerFamily, STORE_CATEGORIES,
-    StoreCategoryInfo, StoreError, StoreResult, UnifiedUpdateReport, UpdateHistoryEntry,
-    build_polkit_command, build_unified_update_report, compute_runner_updates,
-    detect_launchers_from_paths, is_protected_critical_package, load_curated_catalog,
-    parse_checksum_file, parse_flatpak_list_tsv, parse_flatpak_updates_tsv,
-    parse_github_releases_json, parse_pacman_updates, remove_runner_safely, validate_flatpak_id,
-    validate_pacman_package, validate_release_tag, validate_tar_tvf_listing, verify_bytes_checksum,
+    GamingStackStatus, InstalledRunner, LauncherKind, LocalAppStreamIndex, OdrsCacheDb,
+    OnlineCatalogClient, PROTON_CACHYOS_RELEASES_API, PolkitAction, RemoteRunnerRelease,
+    RunnerFamily, STORE_CATEGORIES, StoreCategoryInfo, StoreError, StoreResult,
+    UnifiedUpdateReport, UpdateHistoryEntry, build_polkit_command, build_unified_update_report,
+    compute_runner_updates, detect_launchers_from_paths, format_odrs_badge,
+    is_protected_critical_package, load_curated_catalog, parse_checksum_file,
+    parse_flatpak_list_tsv, parse_flatpak_updates_tsv, parse_github_releases_json,
+    parse_pacman_updates, remove_runner_safely, validate_flatpak_id, validate_pacman_package,
+    validate_release_tag, validate_tar_tvf_listing, verify_bytes_checksum,
 };
 use reqwest::Client;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256, Sha512};
+
+use crate::browse::{flathub_hit_to_view, populate_missing_icons};
+use crate::media::{
+    load_host_appstream_index, lookup_item_odrs_rating, open_and_maybe_refresh_odrs,
+    resolve_local_icon_url, user_home_dir,
+};
 
 const FLATHUB_REPO_URL: &str = "https://dl.flathub.org/repo/flathub.flatpakrepo";
 const USER_AGENT: &str = "LottusOS-Store/1.0 (https://github.com/cayotten-max/lottus-os)";
 const SYSTEM_STEAM_COMPAT_DIR: &str = "/usr/share/steam/compatibilitytools.d";
 
 /// Unified storefront item returned to the native Qt 6 / QML frontend.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct StoreAppView {
     /// Stable item slug or package ID.
     pub id: String,
     /// Human-readable application name.
     pub name: String,
-    /// Localized Portuguese-BR summary.
+    /// Short localized summary.
     pub summary: String,
     /// Category slug (`games`, `emulation`, `media`, `audio`, `creative`, `browsers`, `communication`, `dev_ai`, `utilities`).
     pub category: String,
     /// Discover shelves.
     pub shelves: Vec<String>,
-    /// Preferred install source (`"flatpak"` or `"pacman"`).
+    /// Preferred install source (`"flatpak"`, `"pacman"`, or `"aur"`).
     pub primary_source: String,
-    /// Visible source badge (`"Flatpak"`, `"Arch"`, `"CachyOS"`, `"Lottus"`).
+    /// Visible source badge (`"Flatpak"`, `"Arch"`, `"CachyOS"`, `"AUR"`, `"Lottus"`).
     pub source_badge: String,
     /// Flathub app ID, if available.
     pub flatpak_id: Option<String>,
     /// Arch/CachyOS package name, if available.
     pub pacman_pkg: Option<String>,
-    /// Freedesktop/WhiteSur icon name.
+    /// Optional AUR package name (community opt-in).
+    pub aur_pkg: Option<String>,
+    /// Freedesktop/`WhiteSur` icon name.
     pub icon: String,
+    /// Resolved local `file://` icon path (`AppStream` / cache / theme); empty triggers QML monogram fallback.
+    pub icon_path: String,
+    /// Official remote icon URL (used for background caching).
+    pub icon_url: Option<String>,
     /// Developer name.
     pub developer: String,
     /// Featured hero/shelf highlight.
@@ -62,10 +76,22 @@ pub struct StoreAppView {
     pub installed_source: Option<String>,
     /// Installed version string, if detected.
     pub installed_version: Option<String>,
+    /// Latest known upstream version string.
+    pub version: Option<String>,
     /// Summary of Flatpak sandbox permissions (when installed via Flatpak).
     pub permissions_summary: Option<String>,
     /// `true` if removal is blocked by critical package guardrail.
     pub protected: bool,
+    /// Real ODRS weighted average (`1.0..=5.0`) or `None` when unrated.
+    pub rating_stars: Option<f64>,
+    /// Real ODRS rating count (`0` when unrated).
+    pub rating_count: u32,
+    /// Formatted badge (`"★ 4,6 · 497"` or `"Sem avaliações"`).
+    pub rating_label: String,
+    /// Monthly Flathub install count (`0` when unavailable).
+    pub installs_last_month: u64,
+    /// `true` for opt-in AUR community packages (displays amber caution badge).
+    pub aur_warning: bool,
 }
 
 /// JSON payload returned by `lottus-store-backend catalog`.
@@ -83,23 +109,38 @@ pub struct CatalogResponse {
     pub lottus_repo_status: String,
     /// Official Flathub URL.
     pub flathub_repo_url: String,
+    /// Total curated applications in `catalog.json`.
+    pub curated_total: usize,
+    /// Total local desktop applications indexed from `archlinux-appstream-data` / Flatpak `AppStream`.
+    pub local_appstream_apps: usize,
     /// Available categories.
     pub categories: &'static [StoreCategoryInfo],
-    /// Curated apps enriched with live installed status.
+    /// Curated apps enriched with live installed status, real icons & ODRS ratings.
     pub apps: Vec<StoreAppView>,
 }
 
 /// JSON payload returned by `lottus-store-backend search`.
+#[allow(clippy::struct_excessive_bools)]
 #[derive(Debug, Clone, Serialize)]
 pub struct SearchResponse {
     /// Original query string.
     pub query: String,
-    /// Source filter applied (`all`, `flatpak`, `arch`, `cachyos`, `lottus`).
+    /// Source filter applied (`all`, `flatpak`, `arch`, `cachyos`, `aur`, `lottus`).
     pub source_filter: String,
+    /// 1-indexed page number.
+    pub page: u32,
+    /// Total matching pages reported by Flathub.
+    pub total_pages: u32,
+    /// Total matching hits.
+    pub total_hits: u64,
+    /// Whether additional search pages exist.
+    pub has_more: bool,
     /// Whether Flathub online search succeeded.
     pub flathub_online: bool,
     /// Whether local `pacman -Ss` succeeded.
     pub pacman_available: bool,
+    /// Whether AUR RPC v5 was queried (opt-in).
+    pub aur_queried: bool,
     /// Human-readable status notice.
     pub notice: String,
     /// Unified deduplicated search hits.
@@ -150,12 +191,6 @@ pub fn has_btrfs_snapper_host() -> bool {
     Path::new("/etc/snapper/configs/root").is_file()
 }
 
-fn user_home_dir() -> PathBuf {
-    std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .map_or_else(|| PathBuf::from("/home/lottus"), PathBuf::from)
-}
-
 fn history_file_path() -> PathBuf {
     let base = std::env::var_os("XDG_DATA_HOME")
         .map_or_else(|| user_home_dir().join(".local/share"), PathBuf::from);
@@ -196,7 +231,8 @@ pub fn append_history(action: &str, status: &str, summary: &str) {
     }
 }
 
-fn read_installed_pacman_map() -> HashMap<String, String> {
+/// Reads the local `pacman` database into a `pkgname -> version` map.
+pub fn read_installed_pacman_map() -> HashMap<String, String> {
     read_pacman_local_db(Path::new(DEFAULT_PACMAN_DB_ROOT))
         .unwrap_or_default()
         .into_iter()
@@ -204,7 +240,8 @@ fn read_installed_pacman_map() -> HashMap<String, String> {
         .collect()
 }
 
-fn read_installed_flatpak_map() -> HashMap<String, (String, String, String)> {
+/// Reads installed Flatpak apps via `flatpak list --app`.
+pub fn read_installed_flatpak_map() -> HashMap<String, (String, String, String)> {
     let Ok(out) = Command::new("flatpak")
         .args([
             "list",
@@ -261,7 +298,8 @@ pub fn summarize_flatpak_permissions(raw: &str) -> String {
     }
 }
 
-fn query_flatpak_permissions(app_id: &str) -> Option<String> {
+/// Queries Flatpak sandbox permissions for an installed app ID.
+pub fn query_flatpak_permissions(app_id: &str) -> Option<String> {
     let out = Command::new("flatpak")
         .args(["info", "--show-permissions", app_id])
         .output()
@@ -274,10 +312,13 @@ fn query_flatpak_permissions(app_id: &str) -> Option<String> {
     )))
 }
 
-fn curated_to_view(
+/// Converts a curated catalog entry into an enriched [`StoreAppView`] with real icons and ODRS ratings.
+pub fn curated_to_view_enriched(
     app: &CuratedApp,
     pacman_map: &HashMap<String, String>,
     flatpak_map: &HashMap<String, (String, String, String)>,
+    appstream_index: &LocalAppStreamIndex,
+    odrs_db: Option<&OdrsCacheDb>,
     include_perms: bool,
 ) -> StoreAppView {
     let fp_installed = app
@@ -318,6 +359,45 @@ fn curated_to_view(
         .as_deref()
         .is_some_and(is_protected_critical_package);
 
+    let as_comp = app
+        .flatpak_id
+        .as_deref()
+        .and_then(|fp| appstream_index.find_by_app_id(fp))
+        .or_else(|| {
+            app.pacman_pkg
+                .as_deref()
+                .and_then(|pk| appstream_index.find_by_pkgname(pk))
+        });
+
+    let icon_url = app
+        .flatpak_id
+        .as_deref()
+        .map(|fp| format!("https://dl.flathub.org/media/icons/128x128/{fp}.png"))
+        .or_else(|| as_comp.and_then(|c| c.remote_icon_url.clone()));
+
+    let cache_key = app
+        .flatpak_id
+        .as_deref()
+        .or(app.pacman_pkg.as_deref())
+        .unwrap_or(&app.id);
+
+    let mut theme_candidates: Vec<&str> = vec![&app.icon];
+    if let Some(fp) = app.flatpak_id.as_deref() {
+        theme_candidates.push(fp);
+    }
+    if let Some(pk) = app.pacman_pkg.as_deref() {
+        theme_candidates.push(pk);
+    }
+    let icon_path =
+        resolve_local_icon_url(as_comp, cache_key, icon_url.as_deref(), &theme_candidates);
+
+    let rating = lookup_item_odrs_rating(
+        odrs_db,
+        app.flatpak_id.as_deref(),
+        as_comp,
+        app.pacman_pkg.as_deref(),
+    );
+
     StoreAppView {
         id: app.id.clone(),
         name: app.name.clone(),
@@ -328,28 +408,101 @@ fn curated_to_view(
         source_badge,
         flatpak_id: app.flatpak_id.clone(),
         pacman_pkg: app.pacman_pkg.clone(),
+        aur_pkg: None,
         icon: app.icon.clone(),
+        icon_path,
+        icon_url,
         developer: app.developer.clone(),
         featured: app.featured,
         installed,
         installed_source,
         installed_version,
+        version: None,
         permissions_summary,
         protected,
+        rating_stars: rating.map(|r| r.stars),
+        rating_count: rating.map_or(0, |r| r.total),
+        rating_label: format_odrs_badge(rating),
+        installs_last_month: 0,
+        aur_warning: false,
     }
 }
 
-/// Builds the full [`CatalogResponse`] enriched with local installed state.
+/// Builds the full [`CatalogResponse`] enriched with local installed state, `AppStream` icons,
+/// persistent icon cache, and ODRS ratings.
+pub async fn build_catalog_response_async(
+    catalog_path: Option<&Path>,
+    online: bool,
+) -> StoreResult<CatalogResponse> {
+    let catalog: CuratedCatalog = load_curated_catalog(catalog_path)?;
+    let pacman_map = read_installed_pacman_map();
+    let flatpak_map = read_installed_flatpak_map();
+    let appstream_index = load_host_appstream_index();
+    let client = if online {
+        OnlineCatalogClient::new()
+    } else {
+        OnlineCatalogClient::offline()
+    };
+    let odrs_db = open_and_maybe_refresh_odrs(client.http_client(), online, false).await;
+
+    let mut apps: Vec<StoreAppView> = catalog
+        .apps
+        .iter()
+        .map(|a| {
+            curated_to_view_enriched(
+                a,
+                &pacman_map,
+                &flatpak_map,
+                &appstream_index,
+                odrs_db.as_ref(),
+                false,
+            )
+        })
+        .collect();
+
+    if online {
+        populate_missing_icons(&client, &mut apps).await;
+    }
+
+    let curated_total = apps.len();
+    Ok(CatalogResponse {
+        store_name: catalog.store_name,
+        edition: catalog.edition,
+        is_live_iso: is_live_iso_host(),
+        has_btrfs_snapper: has_btrfs_snapper_host(),
+        lottus_repo_status: catalog.lottus_repo_status,
+        flathub_repo_url: catalog.flathub_repo_url,
+        curated_total,
+        local_appstream_apps: appstream_index.len(),
+        categories: STORE_CATEGORIES,
+        apps,
+    })
+}
+
+/// Synchronous offline catalog builder (used by deterministic unit tests).
+#[cfg(test)]
 pub fn build_catalog_response(catalog_path: Option<&Path>) -> StoreResult<CatalogResponse> {
     let catalog: CuratedCatalog = load_curated_catalog(catalog_path)?;
     let pacman_map = read_installed_pacman_map();
     let flatpak_map = read_installed_flatpak_map();
+    let appstream_index = load_host_appstream_index();
+    let odrs_db = OdrsCacheDb::open(&crate::media::odrs_cache_db_path()).ok();
 
-    let apps = catalog
+    let apps: Vec<StoreAppView> = catalog
         .apps
         .iter()
-        .map(|a| curated_to_view(a, &pacman_map, &flatpak_map, false))
+        .map(|a| {
+            curated_to_view_enriched(
+                a,
+                &pacman_map,
+                &flatpak_map,
+                &appstream_index,
+                odrs_db.as_ref(),
+                false,
+            )
+        })
         .collect();
+    let curated_total = apps.len();
 
     Ok(CatalogResponse {
         store_name: catalog.store_name,
@@ -358,15 +511,30 @@ pub fn build_catalog_response(catalog_path: Option<&Path>) -> StoreResult<Catalo
         has_btrfs_snapper: has_btrfs_snapper_host(),
         lottus_repo_status: catalog.lottus_repo_status,
         flathub_repo_url: catalog.flathub_repo_url,
+        curated_total,
+        local_appstream_apps: appstream_index.len(),
         categories: STORE_CATEGORIES,
         apps,
     })
 }
 
-/// Parses `pacman -Ss <query>` output into [`StoreAppView`] items with `Arch` / `CachyOS` badges.
+/// Parses `pacman -Ss <query>` output into [`StoreAppView`] items enriched with local `AppStream`
+/// icons/descriptions and ODRS ratings.
+#[cfg(test)]
 pub fn parse_pacman_search_output(
     stdout: &str,
     installed_map: &HashMap<String, String>,
+) -> Vec<StoreAppView> {
+    let empty_as = LocalAppStreamIndex::default();
+    parse_pacman_search_output_enriched(stdout, installed_map, &empty_as, None)
+}
+
+/// Enriched `pacman -Ss` parser resolving local `AppStream` icons & ODRS ratings.
+pub fn parse_pacman_search_output_enriched(
+    stdout: &str,
+    installed_map: &HashMap<String, String>,
+    appstream_index: &LocalAppStreamIndex,
+    odrs_db: Option<&OdrsCacheDb>,
 ) -> Vec<StoreAppView> {
     let mut results = Vec::new();
     let mut lines = stdout.lines().peekable();
@@ -395,31 +563,60 @@ pub fn parse_pacman_search_output(
             "lottus-repo" => "Lottus",
             _ => "Arch",
         };
+        let as_comp = appstream_index.find_by_pkgname(pkg);
+        let rating = lookup_item_odrs_rating(odrs_db, None, as_comp, Some(pkg));
+        let theme_cands: Vec<&str> = as_comp
+            .and_then(|c| c.stock_icon.as_deref())
+            .map_or_else(|| vec![pkg], |s| vec![s, pkg]);
+        let icon_path = resolve_local_icon_url(
+            as_comp,
+            as_comp.map_or(pkg, |c| c.app_id.as_str()),
+            as_comp.and_then(|c| c.remote_icon_url.as_deref()),
+            &theme_cands,
+        );
         let installed_ver = installed_map.get(pkg).cloned();
         results.push(StoreAppView {
             id: format!("pacman:{pkg}"),
-            name: pkg.to_owned(),
-            summary: if summary.is_empty() {
+            name: as_comp.map_or_else(|| pkg.to_owned(), |c| c.name.clone()),
+            summary: if let Some(c) = as_comp
+                && !c.summary.is_empty()
+            {
+                c.summary.clone()
+            } else if summary.is_empty() {
                 format!("Pacote {source_badge} ({repo}/{pkg} {version})")
             } else {
                 summary
             },
-            category: "utilities".to_owned(),
+            category: as_comp.map_or_else(
+                || "utilities".to_owned(),
+                |c| lottus_store_core::map_freedesktop_categories_to_slug(&c.categories).to_owned(),
+            ),
             shelves: Vec::new(),
             primary_source: "pacman".to_owned(),
             source_badge: source_badge.to_owned(),
             flatpak_id: None,
             pacman_pkg: Some(pkg.to_owned()),
-            icon: "package-x-generic".to_owned(),
-            developer: source_badge.to_owned(),
+            aur_pkg: None,
+            icon: as_comp
+                .and_then(|c| c.stock_icon.clone())
+                .unwrap_or_else(|| "package-x-generic".to_owned()),
+            icon_path,
+            icon_url: as_comp.and_then(|c| c.remote_icon_url.clone()),
+            developer: as_comp.map_or_else(|| source_badge.to_owned(), |c| c.developer.clone()),
             featured: false,
             installed: installed_ver.is_some(),
             installed_source: installed_ver.as_ref().map(|_| "pacman".to_owned()),
             installed_version: installed_ver,
+            version: Some(version),
             permissions_summary: None,
             protected: is_protected_critical_package(pkg),
+            rating_stars: rating.map(|r| r.stars),
+            rating_count: rating.map_or(0, |r| r.total),
+            rating_label: format_odrs_badge(rating),
+            installs_last_month: 0,
+            aur_warning: false,
         });
-        if results.len() >= 24 {
+        if results.len() >= 32 {
             break;
         }
     }
@@ -431,6 +628,7 @@ fn matches_source_filter(item: &StoreAppView, filter: &str) -> bool {
         "flatpak" => item.flatpak_id.is_some() || item.source_badge == "Flatpak",
         "arch" => item.source_badge == "Arch" || item.source_badge == "CachyOS",
         "cachyos" => item.source_badge == "CachyOS",
+        "aur" => item.source_badge == "AUR",
         "lottus" => item.source_badge == "Lottus",
         _ => true,
     }
@@ -440,6 +638,8 @@ fn append_pacman_search_hits(
     q: &str,
     filter: &str,
     pacman_map: &HashMap<String, String>,
+    appstream_index: &LocalAppStreamIndex,
+    odrs_db: Option<&OdrsCacheDb>,
     seen_pacman: &mut HashSet<String>,
     results: &mut Vec<StoreAppView>,
 ) -> bool {
@@ -452,7 +652,12 @@ fn append_pacman_search_hits(
     if !out.status.success() {
         return false;
     }
-    let parsed = parse_pacman_search_output(&String::from_utf8_lossy(&out.stdout), pacman_map);
+    let parsed = parse_pacman_search_output_enriched(
+        &String::from_utf8_lossy(&out.stdout),
+        pacman_map,
+        appstream_index,
+        odrs_db,
+    );
     for item in parsed {
         if !matches_source_filter(&item, filter) {
             continue;
@@ -467,99 +672,196 @@ fn append_pacman_search_hits(
     true
 }
 
-/// Runs unified search across curated catalog, Flathub API v2 (live), and local `pacman -Ss`.
+/// Runs unified paginated search across curated apps, Flathub API v2 (thousands of apps),
+/// local Arch/CachyOS `AppStream` & `pacman -Ss`, and opt-in AUR RPC v5.
+#[allow(clippy::too_many_lines)]
 pub async fn run_unified_search(
     query: &str,
     source_filter: &str,
+    page: u32,
+    per_page: u32,
+    include_aur: bool,
     online: bool,
 ) -> StoreResult<SearchResponse> {
     let q = query.trim();
     let filter = source_filter.trim().to_ascii_lowercase();
+    let safe_page = page.max(1);
+    let safe_per_page = per_page.clamp(6, 48);
+
     let catalog = load_curated_catalog(None)?;
+    let appstream_index = load_host_appstream_index();
     let pacman_map = read_installed_pacman_map();
     let flatpak_map = read_installed_flatpak_map();
+    let client = if online {
+        OnlineCatalogClient::new()
+    } else {
+        OnlineCatalogClient::offline()
+    };
+    let odrs_db = open_and_maybe_refresh_odrs(client.http_client(), online, false).await;
 
     let mut results = Vec::new();
     let mut seen_flatpak: HashSet<String> = HashSet::new();
     let mut seen_pacman: HashSet<String> = HashSet::new();
     let q_lower = q.to_ascii_lowercase();
 
-    for app in &catalog.apps {
-        let hit = q_lower.is_empty()
-            || app.name.to_ascii_lowercase().contains(&q_lower)
-            || app.summary.to_ascii_lowercase().contains(&q_lower)
-            || app.id.to_ascii_lowercase().contains(&q_lower)
-            || app
-                .flatpak_id
-                .as_deref()
-                .is_some_and(|s| s.to_ascii_lowercase().contains(&q_lower))
-            || app
-                .pacman_pkg
-                .as_deref()
-                .is_some_and(|s| s.to_ascii_lowercase().contains(&q_lower));
-        if hit {
-            let view = curated_to_view(app, &pacman_map, &flatpak_map, false);
-            if matches_source_filter(&view, &filter) {
-                if let Some(fp) = &view.flatpak_id {
-                    seen_flatpak.insert(fp.clone());
+    if safe_page == 1 && filter != "aur" {
+        for app in &catalog.apps {
+            let hit = q_lower.is_empty()
+                || app.name.to_ascii_lowercase().contains(&q_lower)
+                || app.summary.to_ascii_lowercase().contains(&q_lower)
+                || app.id.to_ascii_lowercase().contains(&q_lower)
+                || app
+                    .flatpak_id
+                    .as_deref()
+                    .is_some_and(|s| s.to_ascii_lowercase().contains(&q_lower))
+                || app
+                    .pacman_pkg
+                    .as_deref()
+                    .is_some_and(|s| s.to_ascii_lowercase().contains(&q_lower));
+            if hit {
+                let view = curated_to_view_enriched(
+                    app,
+                    &pacman_map,
+                    &flatpak_map,
+                    &appstream_index,
+                    odrs_db.as_ref(),
+                    false,
+                );
+                if matches_source_filter(&view, &filter) {
+                    if let Some(fp) = &view.flatpak_id {
+                        seen_flatpak.insert(fp.clone());
+                    }
+                    if let Some(pk) = &view.pacman_pkg {
+                        seen_pacman.insert(pk.clone());
+                    }
+                    results.push(view);
                 }
-                if let Some(pk) = &view.pacman_pkg {
-                    seen_pacman.insert(pk.clone());
-                }
-                results.push(view);
             }
         }
     }
 
     let mut flathub_online = false;
-    if online && !q.is_empty() && matches!(filter.as_str(), "all" | "flatpak") {
-        let client = OnlineCatalogClient::new();
-        if let Ok(hits) = client.search_flathub(q).await {
-            flathub_online = true;
-            for hit in hits {
-                if !seen_flatpak.insert(hit.package_id.clone()) {
-                    continue;
-                }
-                let installed_ver = flatpak_map.get(&hit.package_id).map(|(_, v, _)| v.clone());
-                results.push(StoreAppView {
-                    id: format!("flatpak:{}", hit.package_id),
-                    name: hit.name,
-                    summary: hit.summary,
-                    category: "utilities".to_owned(),
-                    shelves: Vec::new(),
-                    primary_source: "flatpak".to_owned(),
-                    source_badge: "Flatpak".to_owned(),
-                    flatpak_id: Some(hit.package_id),
-                    pacman_pkg: None,
-                    icon: "package-x-generic".to_owned(),
-                    developer: hit.developer,
-                    featured: false,
-                    installed: installed_ver.is_some(),
-                    installed_source: installed_ver.as_ref().map(|_| "flatpak".to_owned()),
-                    installed_version: installed_ver,
-                    permissions_summary: None,
-                    protected: false,
-                });
+    let mut total_pages: u32 = 1;
+    let mut total_hits: u64 = results.len() as u64;
+
+    if online
+        && !q.is_empty()
+        && matches!(filter.as_str(), "all" | "flatpak")
+        && let Ok(fh_page) = client
+            .search_flathub_paginated(q, safe_page, safe_per_page)
+            .await
+    {
+        flathub_online = true;
+        total_pages = fh_page.total_pages;
+        total_hits = fh_page.total_hits.max(results.len() as u64);
+        for hit in &fh_page.hits {
+            if !seen_flatpak.insert(hit.app_id.clone()) {
+                continue;
             }
+            results.push(flathub_hit_to_view(
+                hit,
+                &appstream_index,
+                odrs_db.as_ref(),
+                &flatpak_map,
+                &pacman_map,
+                None,
+            ));
         }
     }
 
-    let pacman_available =
-        append_pacman_search_hits(q, &filter, &pacman_map, &mut seen_pacman, &mut results);
+    let pacman_available = safe_page == 1
+        && append_pacman_search_hits(
+            q,
+            &filter,
+            &pacman_map,
+            &appstream_index,
+            odrs_db.as_ref(),
+            &mut seen_pacman,
+            &mut results,
+        );
 
+    let mut aur_queried = false;
+    if online && !q.is_empty() && safe_page == 1 && (filter == "aur" || include_aur) {
+        aur_queried = true;
+        if let Ok(aur_hits) = client.search_aur_rich(q, 20).await {
+            for rec in aur_hits {
+                if seen_pacman.contains(&rec.name) {
+                    continue;
+                }
+                let installed_ver = pacman_map.get(&rec.name).cloned();
+                results.push(StoreAppView {
+                    id: format!("aur:{}", rec.name),
+                    name: rec.name.clone(),
+                    summary: if rec.description.is_empty() {
+                        format!(
+                            "Pacote comunitário AUR ({} • {} votos)",
+                            rec.version, rec.num_votes
+                        )
+                    } else {
+                        rec.description
+                    },
+                    category: "utilities".to_owned(),
+                    shelves: Vec::new(),
+                    primary_source: "aur".to_owned(),
+                    source_badge: "AUR".to_owned(),
+                    flatpak_id: None,
+                    pacman_pkg: None,
+                    aur_pkg: Some(rec.name.clone()),
+                    icon: "package-x-generic".to_owned(),
+                    icon_path: String::new(),
+                    icon_url: None,
+                    developer: format!("{} ({} votos AUR)", rec.maintainer, rec.num_votes),
+                    featured: false,
+                    installed: installed_ver.is_some(),
+                    installed_source: installed_ver.as_ref().map(|_| "pacman".to_owned()),
+                    installed_version: installed_ver,
+                    version: Some(rec.version),
+                    permissions_summary: None,
+                    protected: is_protected_critical_package(&rec.name),
+                    rating_stars: None,
+                    rating_count: 0,
+                    rating_label: "Sem avaliações".to_owned(),
+                    installs_last_month: 0,
+                    aur_warning: true,
+                });
+            }
+            total_hits = total_hits.max(results.len() as u64);
+        }
+    }
+
+    if online {
+        populate_missing_icons(&client, &mut results).await;
+    }
+
+    let has_more = safe_page < total_pages;
     let notice = if filter == "lottus" && results.is_empty() {
-        "Repositório [lottus-repo]: Em breve — nenhum pacote exclusivo publicado ainda.".to_owned()
-    } else if !online || (!flathub_online && !q.is_empty()) {
-        "Modo offline ou Flathub indisponível: exibindo catálogo curado e índice local.".to_owned()
+        "Repositório [lottus-repo]: Em breve (Etapa 4) — nenhum pacote exclusivo publicado ainda."
+            .to_owned()
+    } else if filter == "aur" {
+        format!(
+            "AUR (Comunidade — somente leitura/opt-in): {} resultado(s). Pacotes AUR não são mantidos oficialmente e nunca rodam como root.",
+            results.len()
+        )
+    } else if !online || (!flathub_online && !q.is_empty() && filter != "arch") {
+        "Modo offline ou Flathub indisponível: exibindo catálogo curado e AppStream/pacman local."
+            .to_owned()
     } else {
-        format!("{} resultado(s) encontrado(s).", results.len())
+        format!(
+            "{} resultado(s) exibido(s) (total estimado: {total_hits} • página {safe_page}/{total_pages}).",
+            results.len()
+        )
     };
 
     Ok(SearchResponse {
         query: q.to_owned(),
         source_filter: filter,
+        page: safe_page,
+        total_pages,
+        total_hits,
+        has_more,
         flathub_online,
         pacman_available,
+        aur_queried,
         notice,
         results,
     })
@@ -568,6 +870,8 @@ pub async fn run_unified_search(
 /// Lists installed Flatpak apps (with permission summaries), installed curated packages, and runners.
 pub fn build_installed_response() -> StoreResult<InstalledResponse> {
     let catalog = load_curated_catalog(None)?;
+    let appstream_index = load_host_appstream_index();
+    let odrs_db = OdrsCacheDb::open(&crate::media::odrs_cache_db_path()).ok();
     let pacman_map = read_installed_pacman_map();
     let flatpak_map = read_installed_flatpak_map();
 
@@ -575,7 +879,14 @@ pub fn build_installed_response() -> StoreResult<InstalledResponse> {
     let mut seen_fp = HashSet::new();
 
     for app in &catalog.apps {
-        let view = curated_to_view(app, &pacman_map, &flatpak_map, true);
+        let view = curated_to_view_enriched(
+            app,
+            &pacman_map,
+            &flatpak_map,
+            &appstream_index,
+            odrs_db.as_ref(),
+            true,
+        );
         if view.installed {
             if let Some(fp) = &view.flatpak_id {
                 seen_fp.insert(fp.clone());
@@ -589,6 +900,12 @@ pub fn build_installed_response() -> StoreResult<InstalledResponse> {
         if seen_fp.contains(app_id) {
             continue;
         }
+        let as_comp = appstream_index.find_by_app_id(app_id);
+        let rating = lookup_item_odrs_rating(odrs_db.as_ref(), Some(app_id), as_comp, None);
+        let icon_url = Some(format!(
+            "https://dl.flathub.org/media/icons/128x128/{app_id}.png"
+        ));
+        let icon_path = resolve_local_icon_url(as_comp, app_id, icon_url.as_deref(), &[app_id]);
         apps.push(StoreAppView {
             id: format!("flatpak:{app_id}"),
             name: name.clone(),
@@ -599,14 +916,23 @@ pub fn build_installed_response() -> StoreResult<InstalledResponse> {
             source_badge: "Flatpak".to_owned(),
             flatpak_id: Some(app_id.clone()),
             pacman_pkg: None,
-            icon: "package-x-generic".to_owned(),
-            developer: "Flathub".to_owned(),
+            aur_pkg: None,
+            icon: app_id.clone(),
+            icon_path,
+            icon_url,
+            developer: as_comp.map_or_else(|| "Flathub".to_owned(), |c| c.developer.clone()),
             featured: false,
             installed: true,
             installed_source: Some("flatpak".to_owned()),
             installed_version: Some(version.clone()),
+            version: Some(version.clone()),
             permissions_summary: query_flatpak_permissions(app_id),
             protected: false,
+            rating_stars: rating.map(|r| r.stars),
+            rating_count: rating.map_or(0, |r| r.total),
+            rating_label: format_odrs_badge(rating),
+            installs_last_month: 0,
+            aur_warning: false,
         });
     }
 
@@ -877,6 +1203,12 @@ pub fn run_install_package(source: &str, id: &str) -> StoreResult<()> {
                 format!("Pacote {clean} instalado com sucesso!"),
             );
             Ok(())
+        }
+        "aur" => {
+            let clean = validate_pacman_package(id)?;
+            Err(StoreError::Backend(format!(
+                "'{clean}' é um pacote comunitário AUR (somente consulta segura na Lottus Store). Nunca compile PKGBUILDs como root; em sistema instalado com paru/yay, execute no Konsole: paru -S {clean}"
+            )))
         }
         other => Err(StoreError::Backend(format!(
             "Fonte desconhecida: '{other}'"

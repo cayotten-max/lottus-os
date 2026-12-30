@@ -25,6 +25,7 @@ intel-ucode
 amd-ucode
 scx-scheds
 cpupower
+power-profiles-daemon
 sudo
 bash-completion
 zsh
@@ -75,6 +76,8 @@ qt6-wayland
 qt5-wayland
 xdg-desktop-portal
 xdg-desktop-portal-kde
+xdg-desktop-portal-gtk
+dconf
 polkit
 
 # --- Essential Daily Applications (Browser, Music, Video) ---
@@ -123,6 +126,7 @@ goverlay
 gamescope
 libva-nvidia-driver
 pacman-contrib
+archlinux-appstream-data
 flatpak
 
 # --- Boot, Splash, Networking, Bluetooth, Firewall & ZRAM ---

@@ -29,8 +29,14 @@ cursorTheme=WhiteSur-cursors
 [kwinrc][org.kde.kdecoration2]
 library=org.kde.kwin.aurorae
 theme=__aurorae__svg__WhiteSur-dark
-ButtonsOnLeft=XIA
-ButtonsOnRight=
+ButtonsOnLeft=
+ButtonsOnRight=XIA
+
+[powerdevilrc][AC][Performance]
+PowerProfile=performance
+
+[powerdevilrc][AC][SuspendAndShutdown]
+AutoSuspendAction=0
 
 [Wallpaper]
 defaultWallpaperTheme=LottusGlassyCanyon

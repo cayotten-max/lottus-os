@@ -18,10 +18,36 @@ class StoreBridge : public QObject {
     Q_PROPERTY(bool isLiveIso READ isLiveIso NOTIFY catalogChanged)
     Q_PROPERTY(bool hasBtrfsSnapper READ hasBtrfsSnapper NOTIFY catalogChanged)
     Q_PROPERTY(QString lottusRepoStatus READ lottusRepoStatus NOTIFY catalogChanged)
+    Q_PROPERTY(int curatedTotal READ curatedTotal NOTIFY catalogChanged)
+    Q_PROPERTY(int localAppstreamApps READ localAppstreamApps NOTIFY catalogChanged)
+    Q_PROPERTY(bool refreshingCatalog READ refreshingCatalog NOTIFY catalogChanged)
+
+    Q_PROPERTY(QVariantList popularApps READ popularApps NOTIFY popularChanged)
+    Q_PROPERTY(bool popularLoading READ popularLoading NOTIFY popularChanged)
+    Q_PROPERTY(int popularPage READ popularPage NOTIFY popularChanged)
+    Q_PROPERTY(int popularTotalPages READ popularTotalPages NOTIFY popularChanged)
+    Q_PROPERTY(int flathubTotalApps READ flathubTotalApps NOTIFY popularChanged)
+    Q_PROPERTY(bool popularHasMore READ popularHasMore NOTIFY popularChanged)
+    Q_PROPERTY(QString popularNotice READ popularNotice NOTIFY popularChanged)
+
+    Q_PROPERTY(QVariantList categoryApps READ categoryApps NOTIFY categoryBrowseChanged)
+    Q_PROPERTY(bool categoryLoading READ categoryLoading NOTIFY categoryBrowseChanged)
+    Q_PROPERTY(int categoryPage READ categoryPage NOTIFY categoryBrowseChanged)
+    Q_PROPERTY(int categoryTotalPages READ categoryTotalPages NOTIFY categoryBrowseChanged)
+    Q_PROPERTY(int categoryTotalHits READ categoryTotalHits NOTIFY categoryBrowseChanged)
+    Q_PROPERTY(bool categoryHasMore READ categoryHasMore NOTIFY categoryBrowseChanged)
+    Q_PROPERTY(QString categoryNotice READ categoryNotice NOTIFY categoryBrowseChanged)
 
     Q_PROPERTY(QVariantList searchResults READ searchResults NOTIFY searchChanged)
     Q_PROPERTY(QString searchNotice READ searchNotice NOTIFY searchChanged)
     Q_PROPERTY(bool searching READ searching NOTIFY searchChanged)
+    Q_PROPERTY(int searchPage READ searchPage NOTIFY searchChanged)
+    Q_PROPERTY(int searchTotalPages READ searchTotalPages NOTIFY searchChanged)
+    Q_PROPERTY(bool searchHasMore READ searchHasMore NOTIFY searchChanged)
+
+    Q_PROPERTY(bool detailVisible READ detailVisible NOTIFY detailChanged)
+    Q_PROPERTY(bool detailLoading READ detailLoading NOTIFY detailChanged)
+    Q_PROPERTY(QVariantMap detailData READ detailData NOTIFY detailChanged)
 
     Q_PROPERTY(QVariantList installedApps READ installedApps NOTIFY installedChanged)
     Q_PROPERTY(QVariantList installedRunners READ installedRunners NOTIFY installedChanged)
@@ -55,10 +81,36 @@ public:
     bool isLiveIso() const { return m_isLiveIso; }
     bool hasBtrfsSnapper() const { return m_hasBtrfsSnapper; }
     QString lottusRepoStatus() const { return m_lottusRepoStatus; }
+    int curatedTotal() const { return m_curatedTotal; }
+    int localAppstreamApps() const { return m_localAppstreamApps; }
+    bool refreshingCatalog() const { return m_refreshingCatalog; }
+
+    QVariantList popularApps() const { return m_popularApps; }
+    bool popularLoading() const { return m_popularLoading; }
+    int popularPage() const { return m_popularPage; }
+    int popularTotalPages() const { return m_popularTotalPages; }
+    int flathubTotalApps() const { return m_flathubTotalApps; }
+    bool popularHasMore() const { return m_popularHasMore; }
+    QString popularNotice() const { return m_popularNotice; }
+
+    QVariantList categoryApps() const { return m_categoryApps; }
+    bool categoryLoading() const { return m_categoryLoading; }
+    int categoryPage() const { return m_categoryPage; }
+    int categoryTotalPages() const { return m_categoryTotalPages; }
+    int categoryTotalHits() const { return m_categoryTotalHits; }
+    bool categoryHasMore() const { return m_categoryHasMore; }
+    QString categoryNotice() const { return m_categoryNotice; }
 
     QVariantList searchResults() const { return m_searchResults; }
     QString searchNotice() const { return m_searchNotice; }
     bool searching() const { return m_searching; }
+    int searchPage() const { return m_searchPage; }
+    int searchTotalPages() const { return m_searchTotalPages; }
+    bool searchHasMore() const { return m_searchHasMore; }
+
+    bool detailVisible() const { return m_detailVisible; }
+    bool detailLoading() const { return m_detailLoading; }
+    QVariantMap detailData() const { return m_detailData; }
 
     QVariantList installedApps() const { return m_installedApps; }
     QVariantList installedRunners() const { return m_installedRunners; }
@@ -85,7 +137,12 @@ public:
 
     Q_INVOKABLE void initialize();
     Q_INVOKABLE void loadCatalog();
-    Q_INVOKABLE void runSearch(const QString &query, const QString &sourceFilter);
+    Q_INVOKABLE void refreshCatalog();
+    Q_INVOKABLE void loadPopular(int page = 1, bool append = false);
+    Q_INVOKABLE void loadCategoryBrowse(const QString &category, const QString &sourceFilter, int page = 1, bool append = false);
+    Q_INVOKABLE void runSearch(const QString &query, const QString &sourceFilter, bool includeAur = false, int page = 1, bool append = false);
+    Q_INVOKABLE void openAppDetail(const QVariantMap &appCard);
+    Q_INVOKABLE void closeAppDetail();
     Q_INVOKABLE void loadInstalled();
     Q_INVOKABLE void loadGamingStatus(bool online = true);
     Q_INVOKABLE void loadUpdates(bool online = true);
@@ -101,7 +158,10 @@ public:
 
 signals:
     void catalogChanged();
+    void popularChanged();
+    void categoryBrowseChanged();
     void searchChanged();
+    void detailChanged();
     void installedChanged();
     void gamingChanged();
     void updatesChanged();
@@ -120,10 +180,36 @@ private:
     bool m_isLiveIso = false;
     bool m_hasBtrfsSnapper = false;
     QString m_lottusRepoStatus = QStringLiteral("coming_soon");
+    int m_curatedTotal = 0;
+    int m_localAppstreamApps = 0;
+    bool m_refreshingCatalog = false;
+
+    QVariantList m_popularApps;
+    bool m_popularLoading = false;
+    int m_popularPage = 1;
+    int m_popularTotalPages = 1;
+    int m_flathubTotalApps = 0;
+    bool m_popularHasMore = false;
+    QString m_popularNotice = QStringLiteral("Carregando catálogo completo do Flathub e avaliações ODRS...");
+
+    QVariantList m_categoryApps;
+    bool m_categoryLoading = false;
+    int m_categoryPage = 1;
+    int m_categoryTotalPages = 1;
+    int m_categoryTotalHits = 0;
+    bool m_categoryHasMore = false;
+    QString m_categoryNotice;
 
     QVariantList m_searchResults;
-    QString m_searchNotice = QStringLiteral("Digite o nome de um aplicativo ou pacote para buscar.");
+    QString m_searchNotice = QStringLiteral("Digite o nome de um aplicativo ou pacote para buscar em Flathub, Arch/CachyOS e AUR (opt-in).");
     bool m_searching = false;
+    int m_searchPage = 1;
+    int m_searchTotalPages = 1;
+    bool m_searchHasMore = false;
+
+    bool m_detailVisible = false;
+    bool m_detailLoading = false;
+    QVariantMap m_detailData;
 
     QVariantList m_installedApps;
     QVariantList m_installedRunners;

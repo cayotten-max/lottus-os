@@ -244,7 +244,7 @@ jobs:
           # Run qmllint on every QML file
           QMLLINT="/usr/lib/qt6/bin/qmllint"
           test -x "${QMLLINT}"
-          "${QMLLINT}" packaging/store/qt/qml/AppCard.qml packaging/store/qt/qml/GamingTab.qml packaging/store/qt/qml/UpdatesTab.qml packaging/store/qt/qml/Main.qml || true
+          "${QMLLINT}" packaging/store/qt/qml/AppCard.qml packaging/store/qt/qml/AppDetailView.qml packaging/store/qt/qml/GamingTab.qml packaging/store/qt/qml/UpdatesTab.qml packaging/store/qt/qml/Main.qml || true
 
           # Build Qt 6 / QML binary & run headless --smoke-test under QT_QPA_PLATFORM=offscreen
           cmake -S packaging/store/qt -B /tmp/lottus-store-qt-ci -DCMAKE_BUILD_TYPE=Release
@@ -262,6 +262,7 @@ jobs:
           bash -n packaging/plasma/install-lottus-themes.sh
           bash -n packaging/fonts/lottus-install-sf-rounded
           bash -n packaging/system/lottus-enable-x86-64-v3
+          bash -n packaging/system/lottus-apply-performance
           bash -n packaging/system-templates/ufw-lottus-rules.sh
           if grep -niE "gpu[-_ ]?unlock" iso/profile/packages.x86_64; then
             echo "ERROR: Live ISO packages.x86_64 must NOT pre-install gpu-unlock by default!" >&2
@@ -312,6 +313,8 @@ jobs:
           grep -Fq "CompositorCommand=kwin_wayland" "${TMP_ISO}/airootfs/etc/sddm.conf.d/10-lottus-live.conf"
           grep -Fq "enable sddm.service" "${TMP_ISO}/airootfs/etc/systemd/system-preset/90-lottus.preset"
           grep -Fq "enable lottus-font-cache.service" "${TMP_ISO}/airootfs/etc/systemd/system-preset/90-lottus.preset"
+          grep -Fq "enable lottus-performance.service" "${TMP_ISO}/airootfs/etc/systemd/system-preset/90-lottus.preset"
+          grep -Fq "enable power-profiles-daemon.service" "${TMP_ISO}/airootfs/etc/systemd/system-preset/90-lottus.preset"
           grep -Fq "enable ufw.service" "${TMP_ISO}/airootfs/etc/systemd/system-preset/90-lottus.preset"
           grep -Fq "disable systemd-firstboot.service" "${TMP_ISO}/airootfs/etc/systemd/system-preset/90-lottus.preset"
           grep -Fq "disable scx.service" "${TMP_ISO}/airootfs/etc/systemd/system-preset/90-lottus.preset"
@@ -328,11 +331,24 @@ jobs:
           grep -Fq "SF Pro Rounded" "${TMP_ISO}/airootfs/etc/fonts/conf.d/99-lottus-rounded.conf"
           test -x "${TMP_ISO}/airootfs/usr/local/bin/lottus-install-sf-rounded"
           test -x "${TMP_ISO}/airootfs/usr/local/bin/lottus-enable-x86-64-v3"
+          test -x "${TMP_ISO}/airootfs/usr/local/bin/lottus-apply-performance"
+          test -f "${TMP_ISO}/airootfs/usr/lib/systemd/system/lottus-performance.service"
+          test -f "${TMP_ISO}/airootfs/etc/skel/.config/powerdevilrc"
+          grep -Fq "PowerProfile=performance" "${TMP_ISO}/airootfs/etc/skel/.config/powerdevilrc"
+          test -f "${TMP_ISO}/airootfs/etc/skel/.config/gtk-3.0/settings.ini"
+          test -f "${TMP_ISO}/airootfs/etc/skel/.config/gtk-4.0/settings.ini"
+          grep -Fq "gtk-decoration-layout=:close,minimize,maximize" "${TMP_ISO}/airootfs/etc/skel/.config/gtk-3.0/settings.ini"
+          grep -Fq "gtk-decoration-layout=:close,minimize,maximize" "${TMP_ISO}/airootfs/etc/skel/.config/gtk-4.0/settings.ini"
+          grep -Fq "gtk-theme-name=WhiteSur-Dark-purple" "${TMP_ISO}/airootfs/etc/skel/.config/gtk-3.0/settings.ini"
+          test -f "${TMP_ISO}/airootfs/etc/dconf/db/local.d/00-lottus-gtk"
+          test -f "${TMP_ISO}/airootfs/usr/lib/firefox/browser/defaults/preferences/lottus-firefox.js"
+          test -f "${TMP_ISO}/airootfs/etc/skel/.mozilla/firefox/lottus.default-release/chrome/userChrome.css"
           test -f "${TMP_ISO}/airootfs/usr/share/lottus/system-templates/snapper-root.conf"
           test -f "${TMP_ISO}/airootfs/usr/share/lottus/system-templates/grub-btrfs.conf"
           test -x "${TMP_ISO}/airootfs/usr/share/lottus/system-templates/ufw-lottus-rules.sh"
           grep -Fq "SF Pro Rounded" "${TMP_ISO}/airootfs/etc/skel/.config/kdeglobals"
-          grep -Fq "ButtonsOnLeft=XIA" "${TMP_ISO}/airootfs/etc/skel/.config/kwinrc"
+          grep -Fxq "ButtonsOnLeft=" "${TMP_ISO}/airootfs/etc/skel/.config/kwinrc"
+          grep -Fxq "ButtonsOnRight=XIA" "${TMP_ISO}/airootfs/etc/skel/.config/kwinrc"
           test -f "${TMP_ISO}/airootfs/usr/share/wallpapers/LottusGlassyCanyon/contents/images/3344x1882.jpg"
           test -f "${TMP_ISO}/airootfs/usr/share/wallpapers/LottusCanion/contents/images/1672x941.png"
           test -f "${TMP_ISO}/airootfs/usr/share/wallpapers/LottusBigSurAlt/contents/images/2688x1512.jpeg"
@@ -355,13 +371,13 @@ jobs:
           test -f "${TMP_ISO}/airootfs/etc/shadow"
           grep -Eq '^root::' "${TMP_ISO}/airootfs/etc/shadow"
           grep -Fq '["/etc/shadow"]="0:0:400"' "${TMP_ISO}/profiledef.sh"
-          for exec_bin in /usr/bin/lottusd /usr/bin/lottus /usr/bin/lottus-store /usr/bin/lottus-store-backend /usr/bin/lottus-gpu-unlock-ctl /usr/lib/lottus/lottus-store-pkexec-helper /usr/local/bin/lottus-first-boot-check /usr/local/bin/lottus-install-sf-rounded /usr/local/bin/lottus-enable-x86-64-v3; do
+          for exec_bin in /usr/bin/lottusd /usr/bin/lottus /usr/bin/lottus-store /usr/bin/lottus-store-backend /usr/bin/lottus-gpu-unlock-ctl /usr/lib/lottus/lottus-store-pkexec-helper /usr/local/bin/lottus-first-boot-check /usr/local/bin/lottus-install-sf-rounded /usr/local/bin/lottus-enable-x86-64-v3 /usr/local/bin/lottus-apply-performance; do
             grep -Fq "[\"${exec_bin}\"]=\"0:0:755\"" "${TMP_ISO}/profiledef.sh"
           done
-          for pkg in base systemd-sysvcompat cachyos-keyring cachyos-mirrorlist cachyos-gaming-meta linux-cachyos linux-cachyos-headers linux-lts linux-lts-headers scx-scheds cpupower clang llvm lld nvidia-open-dkms mkinitcpio mkinitcpio-archiso plasma-desktop kscreen plasma-nm plasma-pa sddm dolphin gwenview elisa haruna firefox pipewire mangohud goverlay libva-nvidia-driver pacman-contrib btrfs-progs snapper snap-pac grub-btrfs inotify-tools ufw noto-fonts noto-fonts-emoji ttf-dejavu ttf-liberation ttf-jetbrains-mono-nerd; do
+          for pkg in base systemd-sysvcompat cachyos-keyring cachyos-mirrorlist cachyos-gaming-meta linux-cachyos linux-cachyos-headers linux-lts linux-lts-headers scx-scheds cpupower power-profiles-daemon clang llvm lld nvidia-open-dkms mkinitcpio mkinitcpio-archiso plasma-desktop kscreen plasma-nm plasma-pa sddm dolphin gwenview elisa haruna firefox xdg-desktop-portal-gtk dconf pipewire mangohud goverlay libva-nvidia-driver pacman-contrib archlinux-appstream-data btrfs-progs snapper snap-pac grub-btrfs inotify-tools ufw noto-fonts noto-fonts-emoji ttf-dejavu ttf-liberation ttf-jetbrains-mono-nerd; do
             grep -Fxq "${pkg}" "${TMP_ISO}/packages.x86_64"
           done
-          for forbidden in gnome-shell gdm niri hyprland greetd linux; do
+          for forbidden in gnome-shell gdm niri hyprland greetd linux tuned-ppd; do
             if grep -Fxq "${forbidden}" "${TMP_ISO}/packages.x86_64"; then
               echo "ERROR: Prohibited default package '${forbidden}' in packages.x86_64!" >&2
               exit 1

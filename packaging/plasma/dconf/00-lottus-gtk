@@ -1,0 +1,9 @@
+[org/gnome/desktop/interface]
+gtk-theme='WhiteSur-Dark-purple'
+icon-theme='WhiteSur-purple-dark'
+cursor-theme='WhiteSur-cursors'
+font-name='SF Pro Rounded 10'
+color-scheme='prefer-dark'
+
+[org/gnome/desktop/wm/preferences]
+button-layout=':close,minimize,maximize'

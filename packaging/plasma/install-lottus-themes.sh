@@ -14,6 +14,9 @@ WHITESUR_ICONS_COMMIT="73d8040da51a9ed74e47c7366e7e9ff437601a5c"
 WHITESUR_CURSORS_REPO="https://github.com/vinceliuice/WhiteSur-cursors.git"
 WHITESUR_CURSORS_COMMIT="e190baf618ed95ee217d2fd45589bd309b37672b"
 
+WHITESUR_GTK_REPO="https://github.com/vinceliuice/WhiteSur-gtk-theme.git"
+WHITESUR_GTK_COMMIT="d5782652d412137e26fb8ff55b55a5572e4c6995"
+
 PANEL_COLORIZER_REPO="https://github.com/luisbocanegra/plasma-panel-colorizer.git"
 PANEL_COLORIZER_COMMIT="ea9a6d0fa8f5983674f0dd65eb0c0751598c7633"
 
@@ -71,6 +74,7 @@ mkdir -p \
   "${AIROOTFS}/usr/share/plasma/plasmoids" \
   "${AIROOTFS}/usr/share/Kvantum" \
   "${AIROOTFS}/usr/share/icons" \
+  "${AIROOTFS}/usr/share/themes" \
   "${AIROOTFS}/usr/share/sddm/themes" \
   "${AIROOTFS}/usr/share/lottus"
 
@@ -123,7 +127,18 @@ clone_pinned "${WHITESUR_CURSORS_REPO}" "${WHITESUR_CURSORS_COMMIT}" "${WC_DIR}"
 rm -rf "${AIROOTFS}/usr/share/icons/WhiteSur-cursors"
 cp -a "${WC_DIR}/dist" "${AIROOTFS}/usr/share/icons/WhiteSur-cursors"
 
-# 4. luisbocanegra/plasma-panel-colorizer (Plasma 6.0+ optional floating/blur panel colorizer)
+# 4. vinceliuice/WhiteSur-gtk-theme (Purple Obsidian GTK3/GTK4 theme for Firefox & GTK apps)
+WG_DIR="${WORK_TMP}/WhiteSur-gtk-theme"
+clone_pinned "${WHITESUR_GTK_REPO}" "${WHITESUR_GTK_COMMIT}" "${WG_DIR}"
+USER="${USER:-root}" bash "${WG_DIR}/install.sh" -d "${AIROOTFS}/usr/share/themes" -c dark -o normal -t purple
+test -f "${AIROOTFS}/usr/share/themes/WhiteSur-Dark-purple/gtk-3.0/gtk.css"
+test -f "${AIROOTFS}/usr/share/themes/WhiteSur-Dark-purple/gtk-4.0/gtk.css"
+if [[ -f "${AIROOTFS}/usr/share/themes/WhiteSur-Dark-purple/index.theme" ]]; then
+  sed -i 's|^ButtonLayout=.*|ButtonLayout=:close,minimize,maximize|' "${AIROOTFS}/usr/share/themes/WhiteSur-Dark-purple/index.theme"
+  sed -i 's|^IconTheme=.*|IconTheme=WhiteSur-purple-dark|' "${AIROOTFS}/usr/share/themes/WhiteSur-Dark-purple/index.theme"
+fi
+
+# 5. luisbocanegra/plasma-panel-colorizer (Plasma 6.0+ optional floating/blur panel colorizer)
 PC_DIR="${WORK_TMP}/plasma-panel-colorizer"
 clone_pinned "${PANEL_COLORIZER_REPO}" "${PANEL_COLORIZER_COMMIT}" "${PC_DIR}"
 if [[ -f "${PC_DIR}/package/metadata.json" ]] && grep -Fq '"X-Plasma-API-Minimum-Version": "6.0"' "${PC_DIR}/package/metadata.json"; then
@@ -134,6 +149,7 @@ fi
 
 cat > "${AIROOTFS}/usr/share/lottus/THEMES_MANIFEST.txt" <<EOF
 vinceliuice/WhiteSur-kde=${WHITESUR_KDE_COMMIT}
+vinceliuice/WhiteSur-gtk-theme=${WHITESUR_GTK_COMMIT}
 vinceliuice/WhiteSur-icon-theme=${WHITESUR_ICONS_COMMIT}
 vinceliuice/WhiteSur-cursors=${WHITESUR_CURSORS_COMMIT}
 luisbocanegra/plasma-panel-colorizer=${PANEL_COLORIZER_COMMIT}

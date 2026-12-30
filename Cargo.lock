@@ -2753,8 +2753,10 @@ dependencies = [
 name = "lottus-store-core"
 version = "1.0.0"
 dependencies = [
+ "flate2",
  "lottus-core",
  "reqwest",
+ "roxmltree 0.20.0",
  "rusqlite",
  "serde",
  "serde_json",

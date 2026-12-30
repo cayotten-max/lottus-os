@@ -1427,6 +1427,10 @@ mod tests {
         "gamescope",
         "libva-nvidia-driver",
         "pacman-contrib",
+        "archlinux-appstream-data",
+        "power-profiles-daemon",
+        "xdg-desktop-portal-gtk",
+        "dconf",
         "wayland",
         "plymouth",
         "grub",
@@ -1505,8 +1509,16 @@ mod tests {
             );
         }
 
-        // Architectural rule: NO GNOME, Niri, Hyprland, greetd, or stock `linux` kernel in default Live ISO
-        for forbidden in ["gnome-shell", "gdm", "niri", "hyprland", "greetd", "linux"] {
+        // Architectural rule: NO GNOME, Niri, Hyprland, greetd, tuned-ppd conflict, or stock `linux` kernel in default Live ISO
+        for forbidden in [
+            "gnome-shell",
+            "gdm",
+            "niri",
+            "hyprland",
+            "greetd",
+            "linux",
+            "tuned-ppd",
+        ] {
             assert!(
                 !packages.lines().any(|l| l.trim() == forbidden),
                 "prohibited default package `{forbidden}` found in iso/profile/packages.x86_64"
@@ -1518,6 +1530,8 @@ mod tests {
         assert!(preset.contains("enable sddm.service"));
         assert!(preset.contains("enable lottus-font-cache.service"));
         assert!(preset.contains("enable lottus-pacman-init.service"));
+        assert!(preset.contains("enable lottus-performance.service"));
+        assert!(preset.contains("enable power-profiles-daemon.service"));
         assert!(preset.contains("enable ufw.service"));
         assert!(preset.contains("disable systemd-firstboot.service"));
         assert!(preset.contains("disable scx.service"));
@@ -1772,6 +1786,7 @@ mod tests {
             "/usr/local/bin/lottus-first-boot-check",
             "/usr/local/bin/lottus-install-sf-rounded",
             "/usr/local/bin/lottus-enable-x86-64-v3",
+            "/usr/local/bin/lottus-apply-performance",
             "/usr/share/lottus/system-templates/ufw-lottus-rules.sh",
         ] {
             let entry = format!("[\"{exec_bin}\"]=\"0:0:755\"");
@@ -1924,7 +1939,7 @@ mod tests {
 
         assert!(kdeglobals.contains("SF Pro Rounded") && kdeglobals.contains("LottusObsidian"));
         assert!(kdeglobals.contains("WhiteSur-purple-dark"));
-        assert!(kwinrc.contains("ButtonsOnLeft=XIA") && kwinrc.contains("ButtonsOnRight="));
+        assert!(kwinrc.contains("ButtonsOnLeft=\n") && kwinrc.contains("ButtonsOnRight=XIA"));
         assert!(kwinrc.contains("blurEnabled=true") && kwinrc.contains("WhiteSur-dark"));
         assert!(lockrc.contains("LottusGlassyCanyon") && lockrc.contains("FillMode=2"));
         assert!(appletsrc.contains("LottusGlassyCanyon") && appletsrc.contains("FillMode=2"));
@@ -1998,6 +2013,93 @@ mod tests {
             ("org.lottus.store.policy", &store_policy),
             ("lottus-store-pkexec-helper", &store_helper),
             ("Main.qml", &store_qml),
+        ] {
+            assert!(!txt.contains('\r'), "CRLF found in {name}");
+        }
+    }
+
+    #[test]
+    fn shipped_stage25_performance_right_buttons_gtk_firefox_and_store_detail_are_valid() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let read = |rel: &str| fs::read_to_string(root.join(rel)).expect(rel);
+
+        let perf_sh = read("packaging/system/lottus-apply-performance");
+        let perf_unit = read("packaging/systemd/lottus-performance.service");
+        let powerdevil = read("packaging/plasma/skel/.config/powerdevilrc");
+        let kwinrc = read("packaging/plasma/skel/.config/kwinrc");
+        let defaults =
+            read("packaging/plasma/look-and-feel/org.lottus.obsidian.desktop/contents/defaults");
+        let gtk3 = read("packaging/plasma/skel/.config/gtk-3.0/settings.ini");
+        let gtk4 = read("packaging/plasma/skel/.config/gtk-4.0/settings.ini");
+        let dconf_gtk = read("packaging/plasma/dconf/00-lottus-gtk");
+        let ff_js = read("packaging/plasma/firefox/lottus-firefox.js");
+        let ff_css = read("packaging/plasma/firefox/userChrome.css");
+        let themes_sh = read("packaging/plasma/install-lottus-themes.sh");
+        let detail_qml = read("packaging/store/qt/qml/AppDetailView.qml");
+
+        // 1. Maximum Performance profile (desktop/gaming + BIOS Turbo Boost untouched)
+        assert!(
+            perf_sh.contains("powerprofilesctl set performance")
+                && perf_sh.contains("cpupower frequency-set -g performance")
+                && perf_sh.contains("scaling_governor")
+                && perf_sh.contains("energy_performance_preference")
+        );
+        assert!(
+            perf_unit.contains("ExecStart=/usr/local/bin/lottus-apply-performance")
+                && perf_unit.contains("power-profiles-daemon.service")
+        );
+        assert!(
+            powerdevil.contains("PowerProfile=performance")
+                && powerdevil.contains("AutoSuspendAction=0")
+        );
+
+        // 2. Right-side macOS buttons preserving exact XIA sequence (KWin + GTK3/4 + dconf + Firefox)
+        assert!(kwinrc.contains("ButtonsOnLeft=\n") && kwinrc.contains("ButtonsOnRight=XIA"));
+        assert!(defaults.contains("ButtonsOnLeft=\n") && defaults.contains("ButtonsOnRight=XIA"));
+        assert!(
+            gtk3.contains("gtk-theme-name=WhiteSur-Dark-purple")
+                && gtk3.contains("gtk-decoration-layout=:close,minimize,maximize")
+        );
+        assert!(
+            gtk4.contains("gtk-theme-name=WhiteSur-Dark-purple")
+                && gtk4.contains("gtk-decoration-layout=:close,minimize,maximize")
+        );
+        assert!(
+            dconf_gtk.contains("button-layout=':close,minimize,maximize'")
+                && dconf_gtk.contains("gtk-theme='WhiteSur-Dark-purple'")
+        );
+        assert!(
+            themes_sh.contains("vinceliuice/WhiteSur-gtk-theme")
+                && themes_sh.contains("d5782652d412137e26fb8ff55b55a5572e4c6995")
+        );
+        assert!(ff_js.contains("toolkit.legacyUserProfileCustomizations.stylesheets"));
+        assert!(
+            ff_css.contains("#FF5F56")
+                && ff_css.contains("#FFBD2E")
+                && ff_css.contains("#27C93F")
+                && ff_css.contains("order: 1")
+                && ff_css.contains("order: 2")
+                && ff_css.contains("order: 3")
+        );
+
+        // 3. Store Detail View present & zero fake chrome
+        assert!(
+            detail_qml.contains("Avaliações da Comunidade (ODRS)")
+                && detail_qml.contains("Capturas de Tela")
+                && !detail_qml.contains("FramelessWindowHint")
+                && !detail_qml.contains("window_traffic_lights")
+        );
+
+        for (name, txt) in [
+            ("lottus-apply-performance", &perf_sh),
+            ("lottus-performance.service", &perf_unit),
+            ("powerdevilrc", &powerdevil),
+            ("gtk-3.0/settings.ini", &gtk3),
+            ("gtk-4.0/settings.ini", &gtk4),
+            ("00-lottus-gtk", &dconf_gtk),
+            ("lottus-firefox.js", &ff_js),
+            ("userChrome.css", &ff_css),
+            ("AppDetailView.qml", &detail_qml),
         ] {
             assert!(!txt.contains('\r'), "CRLF found in {name}");
         }

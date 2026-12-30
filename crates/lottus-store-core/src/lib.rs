@@ -12,6 +12,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod appstream;
 pub mod catalog;
 pub mod clients;
 pub mod curated;
@@ -20,14 +21,25 @@ pub mod dedup;
 pub mod error;
 pub mod linux_pkg;
 pub mod model;
+pub mod odrs;
 pub mod ops;
 pub mod polkit;
 pub mod runners;
 pub mod updates;
 
+pub use appstream::{
+    ARCH_SWCATALOG_ROOT, AppStreamComponent, LocalAppStreamIndex, MAX_ICON_CACHE_BYTES,
+    MAX_SCREENSHOT_CACHE_BYTES, cache_file_path_for_url, load_appstream_file,
+    load_local_appstream_index, map_freedesktop_categories_to_slug, parse_appstream_xml,
+    path_to_file_url, resolve_prioritized_local_icon, resolve_theme_icon_path,
+    sanitize_appstream_html, validate_cached_image_response,
+};
 pub use catalog::curated_seed_packages;
 pub use clients::{
-    AUR_RPC_V5_SEARCH_PREFIX, FLATHUB_SEARCH_URL, OnlineCatalogClient, parse_aur_rpc_v5_json,
+    AUR_RPC_V5_INFO_URL, AUR_RPC_V5_SEARCH_PREFIX, AurPackageInfo, FLATHUB_API_V2_BASE,
+    FLATHUB_SEARCH_URL, FlathubAppDetail, FlathubCatalogHit, FlathubCatalogPage,
+    OnlineCatalogClient, lottus_category_to_flathub_slug, parse_aur_rpc_v5_json,
+    parse_aur_rpc_v5_rich_json, parse_flathub_catalog_page_json, parse_flathub_detail_json,
     parse_flathub_search_json, percent_encode_path_segment,
 };
 pub use curated::{
@@ -46,6 +58,11 @@ pub use linux_pkg::{
 pub use model::{
     AppCategory, InstallState, PackageAction, SourceFilter, SourcePackage, UnifiedApp,
     UnifiedSearchResult,
+};
+pub use odrs::{
+    ODRS_FETCH_URL, ODRS_RATINGS_URL, OdrsCacheDb, OdrsRatingSummary, OdrsReview,
+    compute_odrs_summary, fetch_odrs_ratings_online, fetch_odrs_reviews_online, format_odrs_badge,
+    parse_odrs_ratings_json, parse_odrs_reviews_json,
 };
 pub use ops::{
     SimulatedTestTransactions, StoreService, StoreTransactionBackend, TransactionOutcome,

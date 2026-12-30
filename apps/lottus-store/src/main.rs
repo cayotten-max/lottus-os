@@ -7,9 +7,12 @@
 //! - Zero shell string concatenation (`argv`-only execution + strict ID/tag allowlists).
 //! - Verifies SHA-512/SHA-256 checksums and defends against tarball path traversal on all
 //!   GE-Proton and Proton-CachyOS runner installs.
+//! - AUR RPC v5 is strictly opt-in / read-only (never builds PKGBUILDs as root).
 
 #![forbid(unsafe_code)]
 
+mod browse;
+mod media;
 mod ops;
 
 use std::path::PathBuf;
@@ -17,17 +20,19 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 
+use crate::browse::{run_app_detail, run_browse, run_refresh_catalog};
 use crate::ops::{
-    build_catalog_response, build_gaming_hub_snapshot, build_installed_response, emit_progress,
-    load_history, run_install_package, run_install_runner, run_launch_app, run_remove_package,
-    run_remove_runner, run_unified_search, run_updates_apply, run_updates_check,
+    build_catalog_response_async, build_gaming_hub_snapshot, build_installed_response,
+    emit_progress, load_history, run_install_package, run_install_runner, run_launch_app,
+    run_remove_package, run_remove_runner, run_unified_search, run_updates_apply,
+    run_updates_check,
 };
 
 #[derive(Debug, Parser)]
 #[command(
     name = "lottus-store-backend",
     version,
-    about = "Lottus Store unified JSON/NDJSON backend (Flatpak, Arch/CachyOS, Proton-GE/CachyOS & 4-layer updates)"
+    about = "Lottus Store unified JSON/NDJSON backend (Flathub, Arch/CachyOS AppStream, ODRS, AUR opt-in, Proton-GE/CachyOS & 4-layer updates)"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -36,21 +41,77 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Commands {
-    /// Load validated curated catalog enriched with live local install status.
+    /// Load validated curated catalog enriched with live local install status, icons & ODRS ratings.
     Catalog {
         /// Optional override path to `catalog.json`.
         #[arg(long)]
         catalog_path: Option<PathBuf>,
+        /// Skip online ODRS/icon cache enrichment.
+        #[arg(long)]
+        offline: bool,
     },
-    /// Unified live search across curated apps, Flathub API v2, and Arch/CachyOS pacman.
+    /// Paginated multi-repository catalog browser (Flathub popular/categories & Arch/CachyOS `AppStream`).
+    Browse {
+        /// Browse mode (`popular`, `trending`, `category`, `arch`).
+        #[arg(long, default_value = "popular")]
+        mode: String,
+        /// Category slug (`games`, `emulation`, `media`, `audio`, `creative`, `browsers`, `communication`, `dev_ai`, `utilities`, `all`).
+        #[arg(long, default_value = "all")]
+        category: String,
+        /// Source filter (`all`, `flatpak`, `arch`, `cachyos`).
+        #[arg(long, default_value = "all")]
+        source: String,
+        /// 1-indexed page number.
+        #[arg(long, default_value_t = 1)]
+        page: u32,
+        /// Page size (`6..=48`).
+        #[arg(long, default_value_t = 24)]
+        per_page: u32,
+        /// Skip online Flathub/ODRS calls.
+        #[arg(long)]
+        offline: bool,
+        /// Force refresh of cached ODRS ratings.
+        #[arg(long)]
+        refresh: bool,
+    },
+    /// Fetch full app details, sanitized description, screenshots, source choices, and real ODRS reviews.
+    Detail {
+        /// Active source (`flatpak`, `pacman`, `aur`).
+        #[arg(long)]
+        source: String,
+        /// Application or package identifier.
+        #[arg(long)]
+        id: String,
+        /// Optional known Flathub app ID.
+        #[arg(long)]
+        flatpak_id: Option<String>,
+        /// Optional known Arch/CachyOS package name.
+        #[arg(long)]
+        pacman_pkg: Option<String>,
+        /// Skip online API requests.
+        #[arg(long)]
+        offline: bool,
+    },
+    /// Force-refresh ODRS ratings cache and check multi-repository connectivity.
+    Refresh,
+    /// Unified live search across curated apps, Flathub API v2, Arch/CachyOS `pacman`, and opt-in AUR RPC v5.
     Search {
         /// Search query text.
         #[arg(long)]
         query: String,
-        /// Source filter (`all`, `flatpak`, `arch`, `cachyos`, `lottus`).
+        /// Source filter (`all`, `flatpak`, `arch`, `cachyos`, `aur`, `lottus`).
         #[arg(long, default_value = "all")]
         source: String,
-        /// Skip online Flathub HTTP calls.
+        /// 1-indexed page number.
+        #[arg(long, default_value_t = 1)]
+        page: u32,
+        /// Results per page.
+        #[arg(long, default_value_t = 24)]
+        per_page: u32,
+        /// Opt-in flag to include AUR community packages in `all` searches.
+        #[arg(long)]
+        include_aur: bool,
+        /// Skip online Flathub/AUR HTTP calls.
         #[arg(long)]
         offline: bool,
     },
@@ -64,7 +125,7 @@ enum Commands {
     },
     /// Install a validated Flatpak or Arch/CachyOS package (streams NDJSON progress).
     Install {
-        /// Source (`flatpak` or `pacman`).
+        /// Source (`flatpak`, `pacman`, or `aur`).
         #[arg(long)]
         source: String,
         /// Validated Flatpak app ID or Arch/CachyOS package name.
@@ -138,46 +199,77 @@ async fn main() -> ExitCode {
     }
 }
 
+fn print_json<T: serde::Serialize>(val: &T) -> Result<(), String> {
+    println!("{}", serde_json::to_string(val).map_err(|e| e.to_string())?);
+    Ok(())
+}
+
 async fn dispatch(cmd: Commands) -> Result<(), String> {
     match cmd {
-        Commands::Catalog { catalog_path } => {
-            let resp =
-                build_catalog_response(catalog_path.as_deref()).map_err(|e| e.to_string())?;
-            println!(
-                "{}",
-                serde_json::to_string(&resp).map_err(|e| e.to_string())?
-            );
-            Ok(())
+        Commands::Catalog {
+            catalog_path,
+            offline,
+        } => {
+            let resp = build_catalog_response_async(catalog_path.as_deref(), !offline)
+                .await
+                .map_err(|e| e.to_string())?;
+            print_json(&resp)
+        }
+        Commands::Browse {
+            mode,
+            category,
+            source,
+            page,
+            per_page,
+            offline,
+            refresh,
+        } => {
+            let resp = run_browse(&mode, &category, &source, page, per_page, !offline, refresh)
+                .await
+                .map_err(|e| e.to_string())?;
+            print_json(&resp)
+        }
+        Commands::Detail {
+            source,
+            id,
+            flatpak_id,
+            pacman_pkg,
+            offline,
+        } => {
+            let resp = run_app_detail(
+                &source,
+                &id,
+                flatpak_id.as_deref(),
+                pacman_pkg.as_deref(),
+                !offline,
+            )
+            .await
+            .map_err(|e| e.to_string())?;
+            print_json(&resp)
+        }
+        Commands::Refresh => {
+            let val = run_refresh_catalog().await.map_err(|e| e.to_string())?;
+            print_json(&val)
         }
         Commands::Search {
             query,
             source,
+            page,
+            per_page,
+            include_aur,
             offline,
         } => {
-            let resp = run_unified_search(&query, &source, !offline)
+            let resp = run_unified_search(&query, &source, page, per_page, include_aur, !offline)
                 .await
                 .map_err(|e| e.to_string())?;
-            println!(
-                "{}",
-                serde_json::to_string(&resp).map_err(|e| e.to_string())?
-            );
-            Ok(())
+            print_json(&resp)
         }
         Commands::Installed => {
             let resp = build_installed_response().map_err(|e| e.to_string())?;
-            println!(
-                "{}",
-                serde_json::to_string(&resp).map_err(|e| e.to_string())?
-            );
-            Ok(())
+            print_json(&resp)
         }
         Commands::GamingStatus { offline } => {
-            let snap = build_gaming_hub_snapshot(!offline).await;
-            println!(
-                "{}",
-                serde_json::to_string(&snap).map_err(|e| e.to_string())?
-            );
-            Ok(())
+            print_json(&build_gaming_hub_snapshot(!offline).await)
         }
         Commands::Install { source, id } => {
             run_install_package(&source, &id).map_err(|e| e.to_string())
@@ -196,25 +288,11 @@ async fn dispatch(cmd: Commands) -> Result<(), String> {
         Commands::RunnerRemove { launcher, name } => {
             run_remove_runner(&launcher, &name).map_err(|e| e.to_string())
         }
-        Commands::UpdatesCheck { offline } => {
-            let rep = run_updates_check(!offline).await;
-            println!(
-                "{}",
-                serde_json::to_string(&rep).map_err(|e| e.to_string())?
-            );
-            Ok(())
-        }
+        Commands::UpdatesCheck { offline } => print_json(&run_updates_check(!offline).await),
         Commands::UpdatesApply { layer } => {
             run_updates_apply(&layer).await.map_err(|e| e.to_string())
         }
-        Commands::History => {
-            let hist = load_history();
-            println!(
-                "{}",
-                serde_json::to_string(&hist).map_err(|e| e.to_string())?
-            );
-            Ok(())
-        }
+        Commands::History => print_json(&load_history()),
     }
 }
 
@@ -225,13 +303,39 @@ mod tests {
     use clap::Parser;
 
     use crate::Cli;
+    use crate::browse::{run_app_detail, run_browse};
     use crate::ops::{
         build_catalog_response, parse_pacman_search_output, summarize_flatpak_permissions,
     };
 
     #[test]
     fn cli_parses_all_store_backend_subcommands() {
-        assert!(Cli::try_parse_from(["lottus-store-backend", "catalog"]).is_ok());
+        assert!(Cli::try_parse_from(["lottus-store-backend", "catalog", "--offline"]).is_ok());
+        assert!(
+            Cli::try_parse_from([
+                "lottus-store-backend",
+                "browse",
+                "--mode",
+                "popular",
+                "--page",
+                "1",
+                "--offline"
+            ])
+            .is_ok()
+        );
+        assert!(
+            Cli::try_parse_from([
+                "lottus-store-backend",
+                "detail",
+                "--source",
+                "flatpak",
+                "--id",
+                "com.obsproject.Studio",
+                "--offline"
+            ])
+            .is_ok()
+        );
+        assert!(Cli::try_parse_from(["lottus-store-backend", "refresh"]).is_ok());
         assert!(
             Cli::try_parse_from([
                 "lottus-store-backend",
@@ -239,7 +343,8 @@ mod tests {
                 "--query",
                 "obs",
                 "--source",
-                "flatpak",
+                "aur",
+                "--include-aur",
                 "--offline"
             ])
             .is_ok()
@@ -271,12 +376,35 @@ mod tests {
     }
 
     #[test]
-    fn catalog_response_loads_embedded_validated_catalog() {
+    fn catalog_response_loads_expanded_embedded_validated_catalog() {
         let resp = build_catalog_response(None).expect("catalog response");
         assert_eq!(resp.store_name, "Lottus Store");
         assert_eq!(resp.categories.len(), 9);
-        assert!(resp.apps.len() >= 25);
+        assert!(resp.apps.len() >= 50);
         assert!(resp.apps.iter().all(|a| !a.protected));
+    }
+
+    #[tokio::test]
+    async fn offline_browse_and_detail_return_clean_paginated_metadata_without_fake_ratings() {
+        let page = run_browse("popular", "all", "all", 1, 12, false, false)
+            .await
+            .expect("offline browse");
+        assert_eq!(page.page, 1);
+        assert_eq!(page.apps.len(), 12);
+        assert!(page.has_more);
+
+        let detail = run_app_detail(
+            "flatpak",
+            "com.obsproject.Studio",
+            Some("com.obsproject.Studio"),
+            Some("obs-studio"),
+            false,
+        )
+        .await
+        .expect("offline detail");
+        assert_eq!(detail.name, "OBS Studio");
+        assert_eq!(detail.available_sources.len(), 2);
+        assert_ne!(detail.description, "");
     }
 
     #[test]

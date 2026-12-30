@@ -88,7 +88,13 @@ mkdir -p \
   "${AIROOTFS}/etc/plymouth" \
   "${AIROOTFS}/etc/default" \
   "${AIROOTFS}/etc/sddm.conf.d" \
+  "${AIROOTFS}/etc/dconf/profile" \
+  "${AIROOTFS}/etc/dconf/db/local.d" \
   "${AIROOTFS}/etc/skel/.config/Kvantum" \
+  "${AIROOTFS}/etc/skel/.config/gtk-3.0" \
+  "${AIROOTFS}/etc/skel/.config/gtk-4.0" \
+  "${AIROOTFS}/etc/skel/.mozilla/firefox/lottus.default-release/chrome" \
+  "${AIROOTFS}/usr/lib/firefox/browser/defaults/preferences" \
   "${AIROOTFS}/boot/grub/themes/lottus" \
   "${PROFILE_DIR}/grub/themes/lottus"
 
@@ -104,6 +110,8 @@ install -Dm644 "${REPO_ROOT}/packaging/systemd/lottus-font-cache.service" \
   "${AIROOTFS}/usr/lib/systemd/system/lottus-font-cache.service"
 install -Dm644 "${REPO_ROOT}/packaging/systemd/lottus-pacman-init.service" \
   "${AIROOTFS}/usr/lib/systemd/system/lottus-pacman-init.service"
+install -Dm644 "${REPO_ROOT}/packaging/systemd/lottus-performance.service" \
+  "${AIROOTFS}/usr/lib/systemd/system/lottus-performance.service"
 install -Dm644 "${REPO_ROOT}/packaging/systemd/lottusd-user.service" \
   "${AIROOTFS}/usr/lib/systemd/user/lottusd-user.service"
 
@@ -114,6 +122,21 @@ cp -a "${REPO_ROOT}/packaging/plasma/look-and-feel/org.lottus.obsidian.desktop/.
   "${AIROOTFS}/usr/share/plasma/look-and-feel/org.lottus.obsidian.desktop/"
 cp -a "${REPO_ROOT}/packaging/plasma/skel/.config/." \
   "${AIROOTFS}/etc/skel/.config/"
+# GTK3/GTK4 dconf system defaults (WhiteSur-Dark-purple + right-side XIA button-layout)
+install -Dm644 "${REPO_ROOT}/packaging/plasma/dconf/user" \
+  "${AIROOTFS}/etc/dconf/profile/user"
+install -Dm644 "${REPO_ROOT}/packaging/plasma/dconf/00-lottus-gtk" \
+  "${AIROOTFS}/etc/dconf/db/local.d/00-lottus-gtk"
+if command -v dconf >/dev/null 2>&1; then
+  dconf compile "${AIROOTFS}/etc/dconf/db/local" "${AIROOTFS}/etc/dconf/db/local.d"
+fi
+# Reversible Firefox Big Sur right-side traffic lights (Close Red -> Minimize Yellow -> Maximize Green)
+install -Dm644 "${REPO_ROOT}/packaging/plasma/firefox/lottus-firefox.js" \
+  "${AIROOTFS}/usr/lib/firefox/browser/defaults/preferences/lottus-firefox.js"
+install -Dm644 "${REPO_ROOT}/packaging/plasma/firefox/profiles.ini" \
+  "${AIROOTFS}/etc/skel/.mozilla/firefox/profiles.ini"
+install -Dm644 "${REPO_ROOT}/packaging/plasma/firefox/userChrome.css" \
+  "${AIROOTFS}/etc/skel/.mozilla/firefox/lottus.default-release/chrome/userChrome.css"
 # Keep plasma-org.kde.plasma.desktop-appletsrc as reference only so plasmashell executes
 # org.lottus.obsidian.desktop/contents/layouts/org.kde.plasma.desktop-layout.js on first login
 # with the real kactivitymanagerd activity UUID and auto-detected screen(s).
@@ -234,6 +257,8 @@ install -Dm644 "${REPO_ROOT}/packaging/system/90-lottus-gaming.conf" \
   "${AIROOTFS}/etc/environment.d/90-lottus-gaming.conf"
 install -Dm755 "${REPO_ROOT}/packaging/system/lottus-enable-x86-64-v3" \
   "${AIROOTFS}/usr/local/bin/lottus-enable-x86-64-v3"
+install -Dm755 "${REPO_ROOT}/packaging/system/lottus-apply-performance" \
+  "${AIROOTFS}/usr/local/bin/lottus-apply-performance"
 
 # Post-install Btrfs/Snapper/grub-btrfs/UFW templates (NOT forced onto Live ISO squashfs/overlayfs)
 install -Dm644 "${REPO_ROOT}/packaging/system-templates/snapper-root.conf" \

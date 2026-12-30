@@ -16,7 +16,7 @@ EnablePrimarySelection=true
 
 [org.kde.kdecoration2]
 BorderSize=None
-ButtonsOnLeft=XIA
-ButtonsOnRight=
+ButtonsOnLeft=
+ButtonsOnRight=XIA
 library=org.kde.kwin.aurorae
 theme=__aurorae__svg__WhiteSur-dark

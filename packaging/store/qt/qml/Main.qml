@@ -3,21 +3,36 @@ import QtQuick.Controls
 import QtQuick.Layouts
 
 // Lottus Store 1.0 Obsidian — Native KDE Plasma 6 Wayland Window (KWin / Aurorae WhiteSur-dark)
-// ZERO duplicated macOS traffic lights or fake titlebars!
+// ZERO duplicated macOS traffic lights or fake titlebars — inherits KWin ButtonsOnRight=XIA natively!
 ApplicationWindow {
     id: win
 
     visible: !smokeTestMode
-    width: 1180
-    height: 780
-    minimumWidth: 920
-    minimumHeight: 620
+    width: 1220
+    height: 800
+    minimumWidth: 940
+    minimumHeight: 640
     title: "Lottus Store — LottusOS 1.0 Obsidian"
     color: "#0B0714"
 
     property int currentTab: 0
     property string selectedCategory: "games"
+    property string categorySourceFilter: "all"
     property string searchFilter: "all"
+    property bool includeAurInSearch: false
+
+    // 300ms debounce timer for smooth search without flooding Flathub / pacman / AUR
+    Timer {
+        id: searchDebounce
+        interval: 300
+        repeat: false
+        onTriggered: {
+            var q = searchField.text.trim()
+            if (q.length >= 2 || win.searchFilter === "lottus") {
+                store.runSearch(q, win.searchFilter, win.includeAurInSearch, 1, false)
+            }
+        }
+    }
 
     function appsByShelf(shelfKey) {
         var out = []
@@ -31,25 +46,14 @@ ApplicationWindow {
         return out
     }
 
-    function appsByCategory(catKey) {
-        var out = []
-        var list = store.apps || []
-        for (var i = 0; i < list.length; i++) {
-            if (list[i].category === catKey) {
-                out.push(list[i])
-            }
-        }
-        return out
-    }
-
     RowLayout {
         anchors.fill: parent
         spacing: 0
 
-        // Translucent Big Sur Purple Sidebar (ZERO fake traffic lights)
+        // Translucent Big Sur Purple Sidebar (ZERO fake window chrome)
         Rectangle {
             Layout.fillHeight: true
-            Layout.preferredWidth: 232
+            Layout.preferredWidth: 242
             color: "#0E091A"
 
             Rectangle {
@@ -68,13 +72,13 @@ ApplicationWindow {
                 // Brand Identity Header
                 RowLayout {
                     Layout.fillWidth: true
-                    Layout.bottomMargin: 10
+                    Layout.bottomMargin: 8
                     spacing: 10
 
                     Rectangle {
-                        width: 34
-                        height: 34
-                        radius: 9
+                        width: 36
+                        height: 36
+                        radius: 10
                         gradient: Gradient {
                             GradientStop { position: 0.0; color: "#A855F7" }
                             GradientStop { position: 1.0; color: "#6D28D9" }
@@ -83,7 +87,7 @@ ApplicationWindow {
                             anchors.centerIn: parent
                             text: "L"
                             color: "#FFFFFF"
-                            font.pixelSize: 16
+                            font.pixelSize: 17
                             font.bold: true
                         }
                     }
@@ -118,7 +122,7 @@ ApplicationWindow {
                     delegate: Button {
                         id: navBtn
                         required property var modelData
-                        readonly property bool active: win.currentTab === modelData.idx
+                        readonly property bool active: !store.detailVisible && win.currentTab === modelData.idx
                         Layout.fillWidth: true
                         implicitHeight: 38
                         leftPadding: 12
@@ -126,7 +130,11 @@ ApplicationWindow {
                         topPadding: 0
                         bottomPadding: 0
                         onClicked: {
+                            store.closeAppDetail()
                             win.currentTab = modelData.idx
+                            if (modelData.idx === 1 && store.categoryApps.length === 0) {
+                                store.loadCategoryBrowse(win.selectedCategory, win.categorySourceFilter, 1, false)
+                            }
                             if (modelData.idx === 4) store.loadInstalled()
                             if (modelData.idx === 5) store.loadHistory()
                         }
@@ -167,9 +175,32 @@ ApplicationWindow {
                     }
                 }
 
+                // Refresh Catalog Action
+                Button {
+                    Layout.fillWidth: true
+                    Layout.topMargin: 8
+                    text: store.refreshingCatalog ? "Atualizando catálogo..." : "↻ Atualizar catálogo"
+                    enabled: !store.refreshingCatalog && !store.busy
+                    implicitHeight: 34
+                    onClicked: store.refreshCatalog()
+                    background: Rectangle {
+                        radius: 9
+                        color: parent.hovered ? "#251942" : "#160F28"
+                        border.color: "#34245C"
+                    }
+                    contentItem: Text {
+                        text: parent.text
+                        color: "#D8CCF2"
+                        font.pixelSize: 11
+                        font.bold: true
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                }
+
                 Item { Layout.fillHeight: true }
 
-                // Compact Repo & Mode Status Card
+                // Compact Multi-Repo & Mode Status Card
                 Rectangle {
                     Layout.fillWidth: true
                     radius: 10
@@ -184,18 +215,25 @@ ApplicationWindow {
                         spacing: 4
 
                         Text {
-                            text: "Fontes Ativas"
+                            text: "Fontes & Catálogo"
                             color: "#C4B5FD"
                             font.pixelSize: 10
                             font.bold: true
                         }
                         Text {
-                            text: "Flathub • Arch • CachyOS"
+                            text: store.flathubTotalApps > 0
+                                ? ("Flathub: " + store.flathubTotalApps + " apps • ODRS")
+                                : ("Curadoria local: " + store.curatedTotal + " apps")
                             color: "#A7F3D0"
                             font.pixelSize: 10
                         }
                         Text {
-                            text: "[lottus-repo]: Em breve"
+                            text: "Arch / CachyOS • AppStream: " + store.localAppstreamApps
+                            color: "#BAE6FD"
+                            font.pixelSize: 10
+                        }
+                        Text {
+                            text: "AUR (Opt-in) • [lottus-repo]: Em breve"
                             color: "#9B8AC4"
                             font.pixelSize: 10
                         }
@@ -209,18 +247,26 @@ ApplicationWindow {
             }
         }
 
-        // Main Content Pane + Bottom Progress/Status Strip
+        // Main Content Pane (Detail View OR Active Tab) + Bottom Live Progress Strip
         ColumnLayout {
             Layout.fillWidth: true
             Layout.fillHeight: true
             spacing: 0
 
+            AppDetailView {
+                visible: store.detailVisible
+                Layout.fillWidth: true
+                Layout.fillHeight: true
+                storeBridge: store
+            }
+
             StackLayout {
+                visible: !store.detailVisible
                 Layout.fillWidth: true
                 Layout.fillHeight: true
                 currentIndex: win.currentTab
 
-                // TAB 0: DESCOBRIR (Bazaar-style Hero + 4 Curated Shelves)
+                // TAB 0: DESCOBRIR (Hero + Live Paginated Flathub Popular + Bazaar Shelves)
                 ScrollView {
                     id: discoverScroll
                     clip: true
@@ -236,7 +282,7 @@ ApplicationWindow {
                         Rectangle {
                             Layout.fillWidth: true
                             radius: 16
-                            implicitHeight: 132
+                            implicitHeight: 136
                             gradient: Gradient {
                                 orientation: Gradient.Horizontal
                                 GradientStop { position: 0.0; color: "#28154F" }
@@ -255,13 +301,13 @@ ApplicationWindow {
                                     Layout.fillWidth: true
                                     spacing: 6
                                     Text {
-                                        text: "Lottus Store — Tudo em Um Só Lugar"
+                                        text: "Lottus Store — Catálogo Completo em Um Só Lugar"
                                         color: "#F5F0FF"
-                                        font.pixelSize: 21
+                                        font.pixelSize: 20
                                         font.bold: true
                                     }
                                     Text {
-                                        text: "Instale e atualize aplicativos Flatpak, pacotes Arch/CachyOS, codecs de mídia e runners GE-Proton / Proton-CachyOS em uma única central nativa do KDE Plasma 6."
+                                        text: "Explore milhares de aplicativos do Flathub, pacotes Arch/CachyOS com AppStream, avaliações reais ODRS, consulta opcional AUR e runners GE-Proton / Proton-CachyOS."
                                         color: "#D8CCF2"
                                         font.pixelSize: 12
                                         wrapMode: Text.WordWrap
@@ -270,7 +316,7 @@ ApplicationWindow {
                                 }
 
                                 Button {
-                                    text: "Abrir Gaming & Proton"
+                                    text: "Gaming & Proton"
                                     implicitHeight: 36
                                     leftPadding: 16
                                     rightPadding: 16
@@ -291,13 +337,79 @@ ApplicationWindow {
                             }
                         }
 
-                        // 4 Bazaar Shelves
+                        // Popular on Flathub (Live Paginated Multi-Thousand Catalog)
+                        ColumnLayout {
+                            Layout.fillWidth: true
+                            spacing: 10
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 10
+                                Text {
+                                    text: store.flathubTotalApps > 0
+                                        ? ("Populares no Flathub (" + store.flathubTotalApps + " apps)")
+                                        : "Destaques da Loja"
+                                    color: "#F5F0FF"
+                                    font.pixelSize: 16
+                                    font.bold: true
+                                    Layout.fillWidth: true
+                                }
+                                BusyIndicator {
+                                    visible: store.popularLoading
+                                    running: store.popularLoading
+                                    implicitWidth: 20
+                                    implicitHeight: 20
+                                }
+                            }
+
+                            GridLayout {
+                                Layout.fillWidth: true
+                                columns: discoverScroll.availableWidth >= 880 ? 2 : 1
+                                columnSpacing: 12
+                                rowSpacing: 12
+
+                                Repeater {
+                                    model: store.popularApps
+                                    delegate: AppCard {
+                                        required property var modelData
+                                        Layout.fillWidth: true
+                                        appData: modelData
+                                        storeBridge: store
+                                    }
+                                }
+                            }
+
+                            Button {
+                                visible: store.popularHasMore && !store.popularLoading
+                                text: "Carregar mais populares (página " + (store.popularPage + 1) + " de " + store.popularTotalPages + ")"
+                                Layout.alignment: Qt.AlignHCenter
+                                implicitHeight: 34
+                                leftPadding: 18
+                                rightPadding: 18
+                                onClicked: store.loadPopular(store.popularPage + 1, true)
+                                background: Rectangle {
+                                    radius: 9
+                                    color: parent.hovered ? "#2B1E4D" : "#1B1233"
+                                    border.color: "#8B5CF6"
+                                }
+                                contentItem: Text {
+                                    text: parent.text
+                                    color: "#E9D5FF"
+                                    font.pixelSize: 12
+                                    font.bold: true
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                }
+                            }
+                        }
+
+                        // 4 Curated Bazaar Shelves (instant PT-BR highlights & offline fallback)
                         Repeater {
                             model: [
-                                { key: "essentials", title: "Essenciais" },
-                                { key: "gaming", title: "Jogos & Launchers" },
-                                { key: "media", title: "Áudio, Vídeo & Codecs" },
-                                { key: "dev_ai", title: "Dev & IA" }
+                                { key: "essentials", title: "Essenciais LottusOS" },
+                                { key: "gaming", title: "Jogos, Emuladores & Launchers" },
+                                { key: "media", title: "Áudio, Vídeo, Arte & Codecs" },
+                                { key: "dev_ai", title: "Desenvolvimento & IA Local" }
                             ]
 
                             delegate: ColumnLayout {
@@ -336,74 +448,173 @@ ApplicationWindow {
                     }
                 }
 
-                // TAB 1: CATEGORIAS (9 Curated Categories)
-                ScrollView {
-                    id: catScroll
-                    clip: true
-                    contentWidth: availableWidth
+                // TAB 1: CATEGORIAS (Virtualized GridView + Real Flathub & Arch AppStream Pagination)
+                ColumnLayout {
+                    spacing: 10
 
-                    ColumnLayout {
-                        width: catScroll.availableWidth - 28
-                        x: 14
-                        y: 14
-                        spacing: 14
+                    Rectangle {
+                        Layout.fillWidth: true
+                        color: "#110B1E"
+                        implicitHeight: catHeaderCol.implicitHeight + 24
 
-                        Text {
-                            text: "Categorias"
-                            color: "#F5F0FF"
-                            font.pixelSize: 20
-                            font.bold: true
-                        }
+                        ColumnLayout {
+                            id: catHeaderCol
+                            anchors.fill: parent
+                            anchors.margins: 14
+                            spacing: 10
 
-                        Flow {
-                            Layout.fillWidth: true
-                            spacing: 8
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 10
 
-                            Repeater {
-                                model: store.categories
-                                delegate: Button {
-                                    required property var modelData
-                                    readonly property bool active: win.selectedCategory === modelData.key
-                                    text: modelData.label
-                                    implicitHeight: 32
-                                    leftPadding: 14
-                                    rightPadding: 14
-                                    onClicked: win.selectedCategory = modelData.key
-                                    background: Rectangle {
-                                        radius: 9
-                                        color: parent.active ? "#8B5CF6" : (parent.hovered ? "#22163D" : "#150E26")
-                                        border.color: parent.active ? "#C084FC" : "#2E2052"
-                                    }
-                                    contentItem: Text {
-                                        text: parent.text
-                                        color: parent.active ? "#FFFFFF" : "#D4C8EE"
-                                        font.pixelSize: 12
-                                        font.bold: parent.active
-                                        horizontalAlignment: Text.AlignHCenter
-                                        verticalAlignment: Text.AlignVCenter
-                                    }
+                                Text {
+                                    text: "Categorias"
+                                    color: "#F5F0FF"
+                                    font.pixelSize: 20
+                                    font.bold: true
                                 }
-                            }
-                        }
 
-                        GridLayout {
-                            Layout.fillWidth: true
-                            columns: catScroll.availableWidth >= 880 ? 2 : 1
-                            columnSpacing: 12
-                            rowSpacing: 12
+                                BusyIndicator {
+                                    visible: store.categoryLoading
+                                    running: store.categoryLoading
+                                    implicitWidth: 20
+                                    implicitHeight: 20
+                                }
 
-                            Repeater {
-                                model: win.appsByCategory(win.selectedCategory)
-                                delegate: AppCard {
-                                    required property var modelData
+                                Text {
+                                    text: store.categoryNotice
+                                    color: "#A998CF"
+                                    font.pixelSize: 11
+                                    elide: Text.ElideRight
                                     Layout.fillWidth: true
-                                    appData: modelData
-                                    storeBridge: store
+                                }
+
+                                // Source switch for Categories (All / Flatpak / Arch)
+                                Repeater {
+                                    model: [
+                                        { key: "all", label: "Todos" },
+                                        { key: "flatpak", label: "Flathub" },
+                                        { key: "arch", label: "Arch / CachyOS" }
+                                    ]
+                                    delegate: Button {
+                                        required property var modelData
+                                        readonly property bool active: win.categorySourceFilter === modelData.key
+                                        text: modelData.label
+                                        implicitHeight: 28
+                                        leftPadding: 10
+                                        rightPadding: 10
+                                        onClicked: {
+                                            win.categorySourceFilter = modelData.key
+                                            store.loadCategoryBrowse(win.selectedCategory, win.categorySourceFilter, 1, false)
+                                        }
+                                        background: Rectangle {
+                                            radius: 8
+                                            color: parent.active ? "#8B5CF6" : "#18102C"
+                                            border.color: parent.active ? "#C084FC" : "#302154"
+                                        }
+                                        contentItem: Text {
+                                            text: parent.text
+                                            color: parent.active ? "#FFFFFF" : "#D4C8EE"
+                                            font.pixelSize: 11
+                                            font.bold: parent.active
+                                            horizontalAlignment: Text.AlignHCenter
+                                            verticalAlignment: Text.AlignVCenter
+                                        }
+                                    }
+                                }
+                            }
+
+                            Flow {
+                                Layout.fillWidth: true
+                                spacing: 8
+
+                                Repeater {
+                                    model: store.categories
+                                    delegate: Button {
+                                        required property var modelData
+                                        readonly property bool active: win.selectedCategory === modelData.key
+                                        text: modelData.label
+                                        implicitHeight: 32
+                                        leftPadding: 14
+                                        rightPadding: 14
+                                        onClicked: {
+                                            win.selectedCategory = modelData.key
+                                            store.loadCategoryBrowse(win.selectedCategory, win.categorySourceFilter, 1, false)
+                                        }
+                                        background: Rectangle {
+                                            radius: 9
+                                            color: parent.active ? "#8B5CF6" : (parent.hovered ? "#22163D" : "#150E26")
+                                            border.color: parent.active ? "#C084FC" : "#2E2052"
+                                        }
+                                        contentItem: Text {
+                                            text: parent.text
+                                            color: parent.active ? "#FFFFFF" : "#D4C8EE"
+                                            font.pixelSize: 12
+                                            font.bold: parent.active
+                                            horizontalAlignment: Text.AlignHCenter
+                                            verticalAlignment: Text.AlignVCenter
+                                        }
+                                    }
                                 }
                             }
                         }
+                    }
 
-                        Item { implicitHeight: 14 }
+                    // Virtualized GridView handles hundreds/thousands of apps smoothly with low RAM
+                    GridView {
+                        id: catGrid
+                        Layout.fillWidth: true
+                        Layout.fillHeight: true
+                        Layout.leftMargin: 14
+                        Layout.rightMargin: 14
+                        clip: true
+                        readonly property int colCount: width >= 840 ? 2 : 1
+                        cellWidth: Math.floor(width / colCount)
+                        cellHeight: 166
+                        model: store.categoryApps
+
+                        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+                        delegate: Item {
+                            required property var modelData
+                            width: catGrid.cellWidth
+                            height: catGrid.cellHeight
+
+                            AppCard {
+                                anchors.fill: parent
+                                anchors.margins: 6
+                                appData: modelData
+                                storeBridge: store
+                            }
+                        }
+
+                        footer: Item {
+                            width: catGrid.width
+                            height: store.categoryHasMore ? 56 : 16
+
+                            Button {
+                                anchors.centerIn: parent
+                                visible: store.categoryHasMore && !store.categoryLoading
+                                text: "Carregar mais aplicativos (página " + (store.categoryPage + 1) + " de " + store.categoryTotalPages + ")"
+                                implicitHeight: 34
+                                leftPadding: 18
+                                rightPadding: 18
+                                onClicked: store.loadCategoryBrowse(win.selectedCategory, win.categorySourceFilter, store.categoryPage + 1, true)
+                                background: Rectangle {
+                                    radius: 9
+                                    color: parent.hovered ? "#2B1E4D" : "#1B1233"
+                                    border.color: "#8B5CF6"
+                                }
+                                contentItem: Text {
+                                    text: parent.text
+                                    color: "#E9D5FF"
+                                    font.pixelSize: 12
+                                    font.bold: true
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
+                                }
+                            }
+                        }
                     }
                 }
 
@@ -412,14 +623,14 @@ ApplicationWindow {
                     storeBridge: store
                 }
 
-                // TAB 3: BUSCAR (Unified Flathub + Arch/CachyOS + Lottus Search)
+                // TAB 3: BUSCAR (Debounced Unified Flathub + Arch/CachyOS + Opt-in AUR + Lottus)
                 ColumnLayout {
-                    spacing: 12
+                    spacing: 10
 
                     Rectangle {
                         Layout.fillWidth: true
                         color: "#110B1E"
-                        implicitHeight: 112
+                        implicitHeight: 120
 
                         ColumnLayout {
                             anchors.fill: parent
@@ -433,19 +644,30 @@ ApplicationWindow {
                                 TextField {
                                     id: searchField
                                     Layout.fillWidth: true
-                                    placeholderText: "Buscar apps Flatpak, pacotes Arch/CachyOS ou jogos (ex.: obs, heroic, blender)..."
+                                    placeholderText: "Buscar em milhares de apps Flathub, Arch/CachyOS ou AUR (ex.: blender, obs, lutris, zed)..."
                                     placeholderTextColor: "#7E6DA8"
                                     color: "#F5F0FF"
                                     font.pixelSize: 13
                                     implicitHeight: 38
                                     leftPadding: 14
                                     rightPadding: 14
-                                    onAccepted: store.runSearch(text, win.searchFilter)
+                                    onTextChanged: searchDebounce.restart()
+                                    onAccepted: {
+                                        searchDebounce.stop()
+                                        store.runSearch(text, win.searchFilter, win.includeAurInSearch, 1, false)
+                                    }
                                     background: Rectangle {
                                         radius: 10
                                         color: "#1A122E"
                                         border.color: searchField.activeFocus ? "#A855F7" : "#322259"
                                     }
+                                }
+
+                                BusyIndicator {
+                                    visible: store.searching
+                                    running: store.searching
+                                    implicitWidth: 22
+                                    implicitHeight: 22
                                 }
 
                                 Button {
@@ -454,7 +676,10 @@ ApplicationWindow {
                                     implicitHeight: 38
                                     leftPadding: 16
                                     rightPadding: 16
-                                    onClicked: store.runSearch(searchField.text, win.searchFilter)
+                                    onClicked: {
+                                        searchDebounce.stop()
+                                        store.runSearch(searchField.text, win.searchFilter, win.includeAurInSearch, 1, false)
+                                    }
                                     background: Rectangle {
                                         radius: 10
                                         color: parent.hovered ? "#A855F7" : "#8B5CF6"
@@ -476,35 +701,60 @@ ApplicationWindow {
 
                                 Repeater {
                                     model: [
-                                        { key: "all", label: "Todos" },
-                                        { key: "flatpak", label: "Flatpak" },
-                                        { key: "arch", label: "Arch / CachyOS" },
-                                        { key: "lottus", label: "Lottus" }
+                                        { key: "all", label: "Todos", amber: false },
+                                        { key: "flatpak", label: "Flathub", amber: false },
+                                        { key: "arch", label: "Arch / CachyOS", amber: false },
+                                        { key: "aur", label: "AUR (Comunidade)", amber: true },
+                                        { key: "lottus", label: "Lottus", amber: false }
                                     ]
                                     delegate: Button {
+                                        id: srcFilterBtn
                                         required property var modelData
                                         readonly property bool active: win.searchFilter === modelData.key
                                         text: modelData.label
                                         implicitHeight: 28
-                                        leftPadding: 12
-                                        rightPadding: 12
+                                        leftPadding: 11
+                                        rightPadding: 11
                                         onClicked: {
-                                            win.searchFilter = modelData.key
-                                            store.runSearch(searchField.text, win.searchFilter)
+                                            win.searchFilter = srcFilterBtn.modelData.key
+                                            store.runSearch(searchField.text, win.searchFilter, win.includeAurInSearch, 1, false)
                                         }
                                         background: Rectangle {
                                             radius: 8
-                                            color: parent.active ? "#8B5CF6" : "#18102C"
-                                            border.color: parent.active ? "#C084FC" : "#302154"
+                                            color: srcFilterBtn.active
+                                                ? (srcFilterBtn.modelData.amber ? "#92400E" : "#8B5CF6")
+                                                : (srcFilterBtn.modelData.amber ? "#2A1809" : "#18102C")
+                                            border.color: srcFilterBtn.active
+                                                ? (srcFilterBtn.modelData.amber ? "#F59E0B" : "#C084FC")
+                                                : (srcFilterBtn.modelData.amber ? "#78350F" : "#302154")
                                         }
                                         contentItem: Text {
-                                            text: parent.text
-                                            color: parent.active ? "#FFFFFF" : "#D4C8EE"
+                                            text: srcFilterBtn.text
+                                            color: srcFilterBtn.active ? "#FFFFFF" : (srcFilterBtn.modelData.amber ? "#FDE68A" : "#D4C8EE")
                                             font.pixelSize: 11
-                                            font.bold: parent.active
+                                            font.bold: srcFilterBtn.active
                                             horizontalAlignment: Text.AlignHCenter
                                             verticalAlignment: Text.AlignVCenter
                                         }
+                                    }
+                                }
+
+                                CheckBox {
+                                    id: aurOptIn
+                                    text: "Incluir AUR"
+                                    checked: win.includeAurInSearch
+                                    onToggled: {
+                                        win.includeAurInSearch = checked
+                                        if (searchField.text.trim().length >= 2) {
+                                            store.runSearch(searchField.text, win.searchFilter, win.includeAurInSearch, 1, false)
+                                        }
+                                    }
+                                    contentItem: Text {
+                                        text: aurOptIn.text
+                                        color: "#FDE68A"
+                                        font.pixelSize: 11
+                                        leftPadding: aurOptIn.indicator.width + 6
+                                        verticalAlignment: Text.AlignVCenter
                                     }
                                 }
 
@@ -519,28 +769,58 @@ ApplicationWindow {
                         }
                     }
 
-                    ScrollView {
-                        id: searchScroll
+                    // Virtualized Search Results GridView + Pagination
+                    GridView {
+                        id: searchGrid
                         Layout.fillWidth: true
                         Layout.fillHeight: true
+                        Layout.leftMargin: 14
+                        Layout.rightMargin: 14
                         clip: true
-                        contentWidth: availableWidth
+                        readonly property int colCount: width >= 840 ? 2 : 1
+                        cellWidth: Math.floor(width / colCount)
+                        cellHeight: 166
+                        model: store.searchResults
 
-                        GridLayout {
-                            width: searchScroll.availableWidth - 28
-                            x: 14
-                            y: 8
-                            columns: searchScroll.availableWidth >= 880 ? 2 : 1
-                            columnSpacing: 12
-                            rowSpacing: 12
+                        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
 
-                            Repeater {
-                                model: store.searchResults
-                                delegate: AppCard {
-                                    required property var modelData
-                                    Layout.fillWidth: true
-                                    appData: modelData
-                                    storeBridge: store
+                        delegate: Item {
+                            required property var modelData
+                            width: searchGrid.cellWidth
+                            height: searchGrid.cellHeight
+
+                            AppCard {
+                                anchors.fill: parent
+                                anchors.margins: 6
+                                appData: modelData
+                                storeBridge: store
+                            }
+                        }
+
+                        footer: Item {
+                            width: searchGrid.width
+                            height: store.searchHasMore ? 56 : 16
+
+                            Button {
+                                anchors.centerIn: parent
+                                visible: store.searchHasMore && !store.searching
+                                text: "Carregar mais resultados (página " + (store.searchPage + 1) + " de " + store.searchTotalPages + ")"
+                                implicitHeight: 34
+                                leftPadding: 18
+                                rightPadding: 18
+                                onClicked: store.runSearch(searchField.text, win.searchFilter, win.includeAurInSearch, store.searchPage + 1, true)
+                                background: Rectangle {
+                                    radius: 9
+                                    color: parent.hovered ? "#2B1E4D" : "#1B1233"
+                                    border.color: "#8B5CF6"
+                                }
+                                contentItem: Text {
+                                    text: parent.text
+                                    color: "#E9D5FF"
+                                    font.pixelSize: 12
+                                    font.bold: true
+                                    horizontalAlignment: Text.AlignHCenter
+                                    verticalAlignment: Text.AlignVCenter
                                 }
                             }
                         }

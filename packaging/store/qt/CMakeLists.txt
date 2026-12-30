@@ -18,6 +18,7 @@ qt_add_resources(lottus-store "lottus_store_qml"
     FILES
         qml/Main.qml
         qml/AppCard.qml
+        qml/AppDetailView.qml
         qml/GamingTab.qml
         qml/UpdatesTab.qml
 )

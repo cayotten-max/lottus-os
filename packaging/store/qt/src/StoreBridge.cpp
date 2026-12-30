@@ -36,6 +36,8 @@ QString StoreBridge::resolveBackendPath() const {
 
 void StoreBridge::initialize() {
     loadCatalog();
+    loadPopular(1, false);
+    loadCategoryBrowse(QStringLiteral("games"), QStringLiteral("all"), 1, false);
     loadInstalled();
     loadGamingStatus(true);
     loadUpdates(true);
@@ -77,35 +79,263 @@ void StoreBridge::loadCatalog() {
         m_isLiveIso = root.value(QStringLiteral("is_live_iso")).toBool();
         m_hasBtrfsSnapper = root.value(QStringLiteral("has_btrfs_snapper")).toBool();
         m_lottusRepoStatus = root.value(QStringLiteral("lottus_repo_status")).toString(QStringLiteral("coming_soon"));
+        m_curatedTotal = root.value(QStringLiteral("curated_total")).toInt(m_apps.size());
+        m_localAppstreamApps = root.value(QStringLiteral("local_appstream_apps")).toInt(0);
         emit catalogChanged();
     });
 }
 
-void StoreBridge::runSearch(const QString &query, const QString &sourceFilter) {
-    m_searching = true;
-    m_searchNotice = QStringLiteral("Buscando no catálogo, Flathub e repositórios Arch/CachyOS...");
-    emit searchChanged();
+void StoreBridge::refreshCatalog() {
+    if (m_refreshingCatalog) {
+        return;
+    }
+    m_refreshingCatalog = true;
+    m_statusBanner = QStringLiteral("Atualizando catálogo Flathub, AppStream local e avaliações ODRS...");
+    m_statusError = false;
+    emit catalogChanged();
+    emit taskChanged();
+
+    runJsonQuery({QStringLiteral("refresh")}, [this](const QByteArray &out, bool ok) {
+        m_refreshingCatalog = false;
+        if (ok) {
+            const QJsonObject root = QJsonDocument::fromJson(out).object();
+            const QString msg = root.value(QStringLiteral("message")).toString();
+            if (!msg.isEmpty()) {
+                m_statusBanner = msg;
+            }
+            m_flathubTotalApps = root.value(QStringLiteral("flathub_total_apps")).toInt(m_flathubTotalApps);
+            m_localAppstreamApps = root.value(QStringLiteral("local_appstream_apps")).toInt(m_localAppstreamApps);
+            m_statusError = false;
+        } else {
+            m_statusBanner = QStringLiteral("Sem conexão: mantendo catálogo local e cache de ícones.");
+            m_statusError = false;
+        }
+        emit catalogChanged();
+        emit popularChanged();
+        emit taskChanged();
+        loadCatalog();
+        loadPopular(1, false);
+    });
+}
+
+void StoreBridge::loadPopular(int page, bool append) {
+    m_popularLoading = true;
+    emit popularChanged();
 
     const QStringList args{
+        QStringLiteral("browse"),
+        QStringLiteral("--mode"),
+        QStringLiteral("popular"),
+        QStringLiteral("--page"),
+        QString::number(qMax(1, page)),
+        QStringLiteral("--per-page"),
+        QStringLiteral("18"),
+    };
+    runJsonQuery(args, [this, append](const QByteArray &out, bool ok) {
+        m_popularLoading = false;
+        if (!ok) {
+            m_popularNotice = QStringLiteral("Modo offline: exibindo vitrine curada local.");
+            m_popularHasMore = false;
+            emit popularChanged();
+            return;
+        }
+        const QJsonObject root = QJsonDocument::fromJson(out).object();
+        const QVariantList batch = root.value(QStringLiteral("apps")).toArray().toVariantList();
+        if (append) {
+            m_popularApps.append(batch);
+        } else {
+            m_popularApps = batch;
+        }
+        m_popularPage = root.value(QStringLiteral("page")).toInt(1);
+        m_popularTotalPages = root.value(QStringLiteral("total_pages")).toInt(1);
+        m_flathubTotalApps = root.value(QStringLiteral("flathub_total_apps")).toInt(m_flathubTotalApps);
+        m_localAppstreamApps = root.value(QStringLiteral("local_appstream_apps")).toInt(m_localAppstreamApps);
+        m_popularHasMore = root.value(QStringLiteral("has_more")).toBool(false);
+        m_popularNotice = root.value(QStringLiteral("notice")).toString();
+        emit catalogChanged();
+        emit popularChanged();
+    });
+}
+
+void StoreBridge::loadCategoryBrowse(
+    const QString &category,
+    const QString &sourceFilter,
+    int page,
+    bool append) {
+    m_categoryLoading = true;
+    if (!append) {
+        m_categoryNotice = QStringLiteral("Carregando aplicativos da categoria...");
+    }
+    emit categoryBrowseChanged();
+
+    const QString mode = (sourceFilter == QStringLiteral("arch") || sourceFilter == QStringLiteral("cachyos"))
+        ? QStringLiteral("arch")
+        : QStringLiteral("category");
+    const QStringList args{
+        QStringLiteral("browse"),
+        QStringLiteral("--mode"),
+        mode,
+        QStringLiteral("--category"),
+        category.isEmpty() ? QStringLiteral("games") : category,
+        QStringLiteral("--source"),
+        sourceFilter.isEmpty() ? QStringLiteral("all") : sourceFilter,
+        QStringLiteral("--page"),
+        QString::number(qMax(1, page)),
+        QStringLiteral("--per-page"),
+        QStringLiteral("24"),
+    };
+    runJsonQuery(args, [this, append](const QByteArray &out, bool ok) {
+        m_categoryLoading = false;
+        if (!ok) {
+            if (!append) {
+                m_categoryApps.clear();
+            }
+            m_categoryNotice = QStringLiteral("Sem conexão: exibindo apenas itens locais desta categoria.");
+            m_categoryHasMore = false;
+            emit categoryBrowseChanged();
+            return;
+        }
+        const QJsonObject root = QJsonDocument::fromJson(out).object();
+        const QVariantList batch = root.value(QStringLiteral("apps")).toArray().toVariantList();
+        if (append) {
+            m_categoryApps.append(batch);
+        } else {
+            m_categoryApps = batch;
+        }
+        m_categoryPage = root.value(QStringLiteral("page")).toInt(1);
+        m_categoryTotalPages = root.value(QStringLiteral("total_pages")).toInt(1);
+        m_categoryTotalHits = root.value(QStringLiteral("total_hits")).toInt(m_categoryApps.size());
+        m_categoryHasMore = root.value(QStringLiteral("has_more")).toBool(false);
+        m_categoryNotice = root.value(QStringLiteral("notice")).toString();
+        emit categoryBrowseChanged();
+    });
+}
+
+void StoreBridge::runSearch(
+    const QString &query,
+    const QString &sourceFilter,
+    bool includeAur,
+    int page,
+    bool append) {
+    m_searching = true;
+    if (!append) {
+        m_searchNotice = QStringLiteral("Buscando no Flathub, Arch/CachyOS e catálogo curado...");
+    }
+    emit searchChanged();
+
+    QStringList args{
         QStringLiteral("search"),
         QStringLiteral("--query"),
         query,
         QStringLiteral("--source"),
         sourceFilter.isEmpty() ? QStringLiteral("all") : sourceFilter,
+        QStringLiteral("--page"),
+        QString::number(qMax(1, page)),
+        QStringLiteral("--per-page"),
+        QStringLiteral("24"),
     };
-    runJsonQuery(args, [this](const QByteArray &out, bool ok) {
+    if (includeAur) {
+        args << QStringLiteral("--include-aur");
+    }
+    runJsonQuery(args, [this, append](const QByteArray &out, bool ok) {
         m_searching = false;
         if (!ok) {
-            m_searchResults.clear();
+            if (!append) {
+                m_searchResults.clear();
+            }
             m_searchNotice = QStringLiteral("Busca indisponível no momento (modo offline).");
+            m_searchHasMore = false;
             emit searchChanged();
             return;
         }
         const QJsonObject root = QJsonDocument::fromJson(out).object();
-        m_searchResults = root.value(QStringLiteral("results")).toArray().toVariantList();
+        const QVariantList batch = root.value(QStringLiteral("results")).toArray().toVariantList();
+        if (append) {
+            m_searchResults.append(batch);
+        } else {
+            m_searchResults = batch;
+        }
+        m_searchPage = root.value(QStringLiteral("page")).toInt(1);
+        m_searchTotalPages = root.value(QStringLiteral("total_pages")).toInt(1);
+        m_searchHasMore = root.value(QStringLiteral("has_more")).toBool(false);
         m_searchNotice = root.value(QStringLiteral("notice")).toString();
         emit searchChanged();
     });
+}
+
+void StoreBridge::openAppDetail(const QVariantMap &appCard) {
+    const QString fpId = appCard.value(QStringLiteral("flatpak_id")).toString();
+    const QString pacPkg = appCard.value(QStringLiteral("pacman_pkg")).toString();
+    const QString aurPkg = appCard.value(QStringLiteral("aur_pkg")).toString();
+    QString source = appCard.value(QStringLiteral("primary_source")).toString();
+    if (source.isEmpty()) {
+        source = !fpId.isEmpty() ? QStringLiteral("flatpak") : QStringLiteral("pacman");
+    }
+    QString id = appCard.value(QStringLiteral("id")).toString();
+    if (source == QStringLiteral("flatpak") && !fpId.isEmpty()) {
+        id = fpId;
+    } else if (source == QStringLiteral("pacman") && !pacPkg.isEmpty()) {
+        id = pacPkg;
+    } else if (source == QStringLiteral("aur") && !aurPkg.isEmpty()) {
+        id = aurPkg;
+    }
+
+    // Populate instant preview while full metadata, screenshots & ODRS reviews load asynchronously
+    QVariantMap preview;
+    preview.insert(QStringLiteral("id"), id);
+    preview.insert(QStringLiteral("name"), appCard.value(QStringLiteral("name")));
+    preview.insert(QStringLiteral("summary"), appCard.value(QStringLiteral("summary")));
+    preview.insert(QStringLiteral("description"), appCard.value(QStringLiteral("summary")));
+    preview.insert(QStringLiteral("developer"), appCard.value(QStringLiteral("developer")));
+    preview.insert(QStringLiteral("version"), appCard.value(QStringLiteral("version"), QStringLiteral("Carregando...")));
+    preview.insert(QStringLiteral("license"), QStringLiteral("Carregando..."));
+    preview.insert(QStringLiteral("download_size"), QStringLiteral("—"));
+    preview.insert(QStringLiteral("installed_size"), QStringLiteral("—"));
+    preview.insert(QStringLiteral("icon_path"), appCard.value(QStringLiteral("icon_path")));
+    preview.insert(QStringLiteral("rating_label"), appCard.value(QStringLiteral("rating_label"), QStringLiteral("Sem avaliações")));
+    preview.insert(QStringLiteral("screenshots"), QVariantList());
+    preview.insert(QStringLiteral("reviews"), QVariantList());
+    preview.insert(QStringLiteral("available_sources"), QVariantList());
+    preview.insert(QStringLiteral("active_source"), source);
+    preview.insert(QStringLiteral("active_id"), id);
+    preview.insert(QStringLiteral("installed"), appCard.value(QStringLiteral("installed"), false));
+    preview.insert(QStringLiteral("protected"), appCard.value(QStringLiteral("protected"), false));
+
+    m_detailData = preview;
+    m_detailVisible = true;
+    m_detailLoading = true;
+    emit detailChanged();
+
+    QStringList args{
+        QStringLiteral("detail"),
+        QStringLiteral("--source"),
+        source,
+        QStringLiteral("--id"),
+        id,
+    };
+    if (!fpId.isEmpty()) {
+        args << QStringLiteral("--flatpak-id") << fpId;
+    }
+    if (!pacPkg.isEmpty()) {
+        args << QStringLiteral("--pacman-pkg") << pacPkg;
+    }
+
+    runJsonQuery(args, [this](const QByteArray &out, bool ok) {
+        m_detailLoading = false;
+        if (ok) {
+            const QJsonObject root = QJsonDocument::fromJson(out).object();
+            if (!root.isEmpty()) {
+                m_detailData = root.toVariantMap();
+            }
+        }
+        emit detailChanged();
+    });
+}
+
+void StoreBridge::closeAppDetail() {
+    m_detailVisible = false;
+    m_detailLoading = false;
+    emit detailChanged();
 }
 
 void StoreBridge::loadInstalled() {

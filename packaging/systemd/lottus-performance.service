@@ -1,0 +1,12 @@
+[Unit]
+Description=LottusOS Maximum Performance Power & CPU Governor Profile
+After=multi-user.target power-profiles-daemon.service
+Wants=power-profiles-daemon.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/lottus-apply-performance
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

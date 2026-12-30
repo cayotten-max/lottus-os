@@ -81,7 +81,7 @@ jobs:
             bash -euo pipefail <<'CONTAINER_EOF'
               pacman -Syu --noconfirm --needed \
                 archiso git grep coreutils findutils fontconfig gtk-update-icon-cache noto-fonts noto-fonts-emoji \
-                cmake qt6-base qt6-declarative qt6-svg jq
+                cmake qt6-base qt6-declarative qt6-svg jq dconf curl sassc glib2 libxml2 which
 
               echo "=== [1/8] Syntax check on scripts ==="
               bash -n /work/iso/profile/profiledef.sh
@@ -90,6 +90,7 @@ jobs:
               bash -n /work/packaging/plasma/install-lottus-themes.sh
               bash -n /work/packaging/fonts/lottus-install-sf-rounded
               bash -n /work/packaging/system/lottus-enable-x86-64-v3
+              bash -n /work/packaging/system/lottus-apply-performance
               bash -n /work/packaging/system-templates/ufw-lottus-rules.sh
               bash -n /work/packaging/store/polkit/lottus-store-pkexec-helper
 
@@ -100,6 +101,7 @@ jobs:
               fi
               /usr/lib/qt6/bin/qmllint \
                 /work/packaging/store/qt/qml/AppCard.qml \
+                /work/packaging/store/qt/qml/AppDetailView.qml \
                 /work/packaging/store/qt/qml/GamingTab.qml \
                 /work/packaging/store/qt/qml/UpdatesTab.qml \
                 /work/packaging/store/qt/qml/Main.qml || true
@@ -107,6 +109,12 @@ jobs:
               cmake --build /tmp/lottus-store-qt-val -j"$(nproc)"
               QT_QPA_PLATFORM=offscreen /tmp/lottus-store-qt-val/lottus-store --smoke-test
               rm -rf /tmp/lottus-store-qt-val
+
+              echo "=== [1c/8] Live API Proof: Flathub v2 (icon + description + totalHits) & ODRS ratings ==="
+              curl -fsSL --max-time 15 -A "LottusStore/1.0" "https://flathub.org/api/v2/collection/popular?page=1&per_page=2" \
+                | jq '{totalHits, first_app: .hits[0].app_id, first_icon: .hits[0].icon, first_summary: .hits[0].summary}'
+              curl -fsSL --max-time 15 -A "LottusStore/1.0" "https://odrs.gnome.org/1.0/reviews/api/ratings" \
+                | jq '{"com.obsproject.Studio": ."com.obsproject.Studio"}'
 
               echo "=== [2/8] Phase 7 Atomic Safety Contract & CPU Mitigations ==="
               if grep -niE "gpu[-_ ]?unlock" /work/iso/profile/packages.x86_64; then
@@ -186,8 +194,8 @@ jobs:
               fi
               echo "[OK] Every pacman_pkg in catalog.json exists in official [cachyos] + Arch repos!"
 
-              echo "=== Inspecting Plasma 6 / Gaming-Meta / Store packages ==="
-              pacman --config /tmp/lottus-iso-stage/pacman.conf -Si cachyos-gaming-meta proton-cachyos-slr wine-cachyos-opt umu-launcher libva-nvidia-driver pacman-contrib linux-cachyos linux-lts nvidia-open-dkms scx-scheds cpupower snapper snap-pac grub-btrfs ufw \
+              echo "=== Inspecting Plasma 6 / Gaming-Meta / Power / AppStream packages ==="
+              pacman --config /tmp/lottus-iso-stage/pacman.conf -Si cachyos-gaming-meta proton-cachyos-slr wine-cachyos-opt umu-launcher libva-nvidia-driver pacman-contrib archlinux-appstream-data power-profiles-daemon xdg-desktop-portal-gtk dconf linux-cachyos linux-lts nvidia-open-dkms scx-scheds cpupower snapper snap-pac grub-btrfs ufw \
                 | grep -E '^(Repository|Name|Version|Depends On)' || true
 
               echo "=== [7/8] REAL Dual-Kernel NVIDIA DKMS Build & modinfo Proof (linux-cachyos + linux-lts) ==="
@@ -219,9 +227,10 @@ jobs:
                 modinfo -k "${kver}" nvidia-drm | grep -E '^(filename|version|vermagic|license):'
               done
 
-              echo "--- Verifying lottus-enable-x86-64-v3 --dry-run ---"
+              echo "--- Verifying lottus-enable-x86-64-v3 --dry-run & lottus-apply-performance --dry-run ---"
               bash /tmp/lottus-iso-stage/airootfs/usr/local/bin/lottus-enable-x86-64-v3 \
                 --dry-run --pacman-conf /tmp/lottus-iso-stage/airootfs/etc/pacman.conf
+              bash /tmp/lottus-iso-stage/airootfs/usr/local/bin/lottus-apply-performance --dry-run
 
               echo "--- Inspecting UFW defaults (confirming DHCP/mDNS/outgoing compatibility) ---"
               grep -E '^(DEFAULT_INPUT_POLICY|DEFAULT_OUTPUT_POLICY)=' /etc/default/ufw
@@ -241,6 +250,15 @@ jobs:
                 /tmp/lottus-iso-stage/airootfs/usr/share/fonts/sf-rounded/SF-Pro-Rounded-Regular.otf \
                 /tmp/lottus-iso-stage/airootfs/usr/local/bin/lottus-install-sf-rounded \
                 /tmp/lottus-iso-stage/airootfs/usr/local/bin/lottus-enable-x86-64-v3 \
+                /tmp/lottus-iso-stage/airootfs/usr/local/bin/lottus-apply-performance \
+                /tmp/lottus-iso-stage/airootfs/usr/lib/systemd/system/lottus-performance.service \
+                /tmp/lottus-iso-stage/airootfs/usr/share/themes/WhiteSur-Dark-purple/gtk-3.0/gtk.css \
+                /tmp/lottus-iso-stage/airootfs/etc/skel/.config/powerdevilrc \
+                /tmp/lottus-iso-stage/airootfs/etc/skel/.config/gtk-3.0/settings.ini \
+                /tmp/lottus-iso-stage/airootfs/etc/skel/.config/gtk-4.0/settings.ini \
+                /tmp/lottus-iso-stage/airootfs/etc/dconf/db/local \
+                /tmp/lottus-iso-stage/airootfs/usr/lib/firefox/browser/defaults/preferences/lottus-firefox.js \
+                /tmp/lottus-iso-stage/airootfs/etc/skel/.mozilla/firefox/lottus.default-release/chrome/userChrome.css \
                 /tmp/lottus-iso-stage/airootfs/usr/share/lottus/system-templates/snapper-root.conf \
                 /tmp/lottus-iso-stage/airootfs/usr/share/lottus/system-templates/grub-btrfs.conf \
                 /tmp/lottus-iso-stage/airootfs/usr/share/lottus/system-templates/ufw-lottus-rules.sh \
@@ -279,6 +297,16 @@ jobs:
               test -L /tmp/lottus-iso-stage/airootfs/etc/systemd/system/systemd-firstboot.service
               test "$(readlink /tmp/lottus-iso-stage/airootfs/etc/systemd/system/systemd-firstboot.service)" = "/dev/null"
               grep -Fq "Engine=none" /tmp/lottus-iso-stage/airootfs/etc/skel/.config/ksplashrc
+              grep -Fxq "ButtonsOnLeft=" /tmp/lottus-iso-stage/airootfs/etc/skel/.config/kwinrc
+              grep -Fxq "ButtonsOnRight=XIA" /tmp/lottus-iso-stage/airootfs/etc/skel/.config/kwinrc
+              grep -Fq "gtk-decoration-layout=:close,minimize,maximize" /tmp/lottus-iso-stage/airootfs/etc/skel/.config/gtk-3.0/settings.ini
+              grep -Fq "PowerProfile=performance" /tmp/lottus-iso-stage/airootfs/etc/skel/.config/powerdevilrc
+              test -f /tmp/lottus-iso-stage/airootfs/usr/share/themes/WhiteSur-Dark-purple/gtk-3.0/gtk.css
+              test -f /tmp/lottus-iso-stage/airootfs/usr/share/themes/WhiteSur-Dark-purple/gtk-4.0/gtk.css
+              test -f /tmp/lottus-iso-stage/airootfs/etc/dconf/db/local
+              test -f /tmp/lottus-iso-stage/airootfs/usr/lib/firefox/browser/defaults/preferences/lottus-firefox.js
+              test -f /tmp/lottus-iso-stage/airootfs/etc/skel/.mozilla/firefox/lottus.default-release/chrome/userChrome.css
+              bash /work/packaging/system/lottus-apply-performance --dry-run
 
               for dup in lottus-control lottus-fps lottus-music lottus-view lottus-files; do
                 test ! -e "/tmp/lottus-iso-stage/airootfs/usr/share/applications/${dup}.desktop"
@@ -318,7 +346,7 @@ jobs:
                 archiso mkinitcpio grub syslinux rustup git pkgconf base-devel cmake \
                 qt6-base qt6-declarative qt6-svg alsa-lib libxkbcommon wayland \
                 libx11 libxcursor libxrandr libxi vulkan-headers vulkan-icd-loader \
-                dbus fontconfig freetype2 gtk3 gtk-update-icon-cache
+                dbus fontconfig freetype2 gtk3 gtk-update-icon-cache dconf sassc glib2 libxml2 which
               pacman -Scc --noconfirm
 
               echo "=== Bootstrapping official CachyOS base [cachyos] GPG key & mirrorlist in build container ==="
@@ -339,8 +367,10 @@ jobs:
               echo "=== Compiling active LottusOS Rust release binaries (lottusd, lottus-cli, lottus-store-backend) ==="
               cd /work
               cargo build --release -p lottusd -p lottus-cli -p lottus-store
-              echo "=== Live online proof: lottus-store-backend gaming-status (GE-Proton + Proton-CachyOS) ==="
-              /work/target/release/lottus-store-backend gaming-status | head -c 1600 && echo ""
+              echo "=== Live online proof: lottus-store-backend browse (Flathub+ODRS+icons), detail & gaming-status ==="
+              /work/target/release/lottus-store-backend browse --mode popular --per-page 4 | head -c 1400 && echo ""
+              /work/target/release/lottus-store-backend detail --source flatpak --id com.obsproject.Studio | head -c 1400 && echo ""
+              /work/target/release/lottus-store-backend gaming-status | head -c 1400 && echo ""
 
               echo "=== Compiling & Smoke-Testing Native Qt 6 / QML Lottus Store (/usr/bin/lottus-store) ==="
               cmake -S /work/packaging/store/qt -B /tmp/lottus-store-qt-build -DCMAKE_BUILD_TYPE=Release
@@ -440,7 +470,13 @@ jobs:
               test -f "${AI}/usr/share/plasma/desktoptheme/WhiteSur-dark/metadata.json"
 
               echo "--- Installed core versions inside airootfs ---"
-              chroot "${AI}" /usr/bin/pacman -Q linux-cachyos linux-cachyos-headers linux-lts linux-lts-headers nvidia-open-dkms nvidia-utils cachyos-gaming-meta proton-cachyos-slr wine-cachyos-opt umu-launcher libva-nvidia-driver pacman-contrib plasma-desktop scx-scheds cpupower gwenview snapper snap-pac grub-btrfs ufw
+              chroot "${AI}" /usr/bin/pacman -Q linux-cachyos linux-cachyos-headers linux-lts linux-lts-headers nvidia-open-dkms nvidia-utils cachyos-gaming-meta proton-cachyos-slr wine-cachyos-opt umu-launcher libva-nvidia-driver pacman-contrib archlinux-appstream-data power-profiles-daemon xdg-desktop-portal-gtk dconf plasma-desktop scx-scheds cpupower gwenview snapper snap-pac grub-btrfs ufw
+              test -f "${AI}/etc/dconf/db/local"
+              test -f "${AI}/usr/share/themes/WhiteSur-Dark-purple/gtk-3.0/gtk.css"
+              grep -Fxq "ButtonsOnLeft=" "${AI}/etc/skel/.config/kwinrc"
+              grep -Fxq "ButtonsOnRight=XIA" "${AI}/etc/skel/.config/kwinrc"
+              grep -Fq "gtk-decoration-layout=:close,minimize,maximize" "${AI}/etc/skel/.config/gtk-3.0/settings.ini"
+              grep -Fq "PowerProfile=performance" "${AI}/etc/skel/.config/powerdevilrc"
 
               echo "--- Real DKMS status & modinfo inside airootfs ---"
               DKMS_AI="$(chroot "${AI}" /usr/bin/dkms status)"
@@ -468,7 +504,7 @@ jobs:
                 exit 1
               }
 
-              for exec_bin in /usr/bin/lottusd /usr/bin/lottus /usr/bin/lottus-store /usr/bin/lottus-store-backend /usr/bin/lottus-gpu-unlock-ctl /usr/lib/lottus/lottus-store-pkexec-helper /usr/local/bin/lottus-first-boot-check /usr/local/bin/lottus-install-sf-rounded /usr/local/bin/lottus-enable-x86-64-v3; do
+              for exec_bin in /usr/bin/lottusd /usr/bin/lottus /usr/bin/lottus-store /usr/bin/lottus-store-backend /usr/bin/lottus-gpu-unlock-ctl /usr/lib/lottus/lottus-store-pkexec-helper /usr/local/bin/lottus-first-boot-check /usr/local/bin/lottus-install-sf-rounded /usr/local/bin/lottus-enable-x86-64-v3 /usr/local/bin/lottus-apply-performance; do
                 if [[ ! -x "${AI}${exec_bin}" ]]; then
                   echo "FATAL: ${exec_bin} is missing or NOT executable (+x) in airootfs!" >&2
                   exit 1
@@ -496,7 +532,7 @@ jobs:
 
               echo "--- Running headless smoke-test & backend checks inside airootfs ---"
               QT_QPA_PLATFORM=offscreen chroot "${AI}" /usr/bin/lottus-store --smoke-test
-              chroot "${AI}" /usr/bin/lottus-store-backend catalog | head -c 260 && echo ""
+              chroot "${AI}" /usr/bin/lottus-store-backend catalog --offline | head -c 380 && echo ""
               chroot "${AI}" /usr/bin/lottus-store-backend gaming-status --offline | head -c 360 && echo ""
               chroot "${AI}" /usr/bin/lottus-store-backend updates-check --offline | head -c 260 && echo ""
               cat "${AI}/usr/share/lottus/STORE_SOURCES_MANIFEST.txt"

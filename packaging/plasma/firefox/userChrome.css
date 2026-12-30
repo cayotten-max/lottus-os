@@ -1,0 +1,67 @@
+/* LottusOS 1.0 Obsidian — Minimal, reversible macOS Big Sur window buttons on the RIGHT
+ * Matches KWin ButtonsOnRight=XIA and GTK gtk-decoration-layout=:close,minimize,maximize
+ * Sequence left-to-right on the right corner: Close (Red) -> Minimize (Yellow) -> Maximize (Green).
+ * Does NOT alter tabs, toolbar layout, extensions, or Firefox updates.
+ */
+
+.titlebar-buttonbox {
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  padding-inline: 10px 12px !important;
+}
+
+.titlebar-button {
+  appearance: none !important;
+  -moz-appearance: none !important;
+  width: 13px !important;
+  height: 13px !important;
+  min-width: 13px !important;
+  min-height: 13px !important;
+  max-width: 13px !important;
+  max-height: 13px !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border-radius: 50% !important;
+  border: none !important;
+  box-shadow: inset 0 0 0 0.5px rgba(0, 0, 0, 0.25) !important;
+  transition: filter 120ms ease, transform 120ms ease !important;
+}
+
+.titlebar-button > .toolbarbutton-icon {
+  opacity: 0 !important;
+  width: 7px !important;
+  height: 7px !important;
+  fill: rgba(20, 12, 28, 0.85) !important;
+  transition: opacity 120ms ease !important;
+}
+
+.titlebar-buttonbox:hover .titlebar-button > .toolbarbutton-icon {
+  opacity: 0.78 !important;
+}
+
+.titlebar-button:hover {
+  filter: brightness(1.1) !important;
+}
+
+/* Exact XIA sequence on the RIGHT corner: Close (Red) -> Minimize (Yellow) -> Maximize (Green) */
+.titlebar-close {
+  order: 1 !important;
+  background-color: #FF5F56 !important;
+}
+
+.titlebar-min {
+  order: 2 !important;
+  background-color: #FFBD2E !important;
+}
+
+.titlebar-max,
+.titlebar-restore {
+  order: 3 !important;
+  background-color: #27C93F !important;
+}
+
+/* Dimmed subtle state when Firefox window is unfocused */
+:root:-moz-window-inactive .titlebar-button {
+  background-color: rgba(168, 152, 196, 0.35) !important;
+}

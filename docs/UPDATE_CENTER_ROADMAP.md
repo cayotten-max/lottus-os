@@ -17,12 +17,15 @@ Após a validação em hardware real (Xeon + RTX 3060 via Ventoy), o **LottusOS 
 - Fundação anti-quebra instalada na ISO: `btrfs-progs`, `snapper`, `snap-pac`, `grub-btrfs`, `inotify-tools` e `ufw` (templates em `/usr/share/lottus/system-templates/`, sem forçar snapshots sobre o Live ISO overlayfs).
 - Boot limpo sem marca KDE (`ksplashrc` `Engine=none`) e sem popup interativo de timezone (`systemd-firstboot.service` mascarado + `/etc/localtime` neutro + `/etc/locale.conf`).
 
-## 3. Etapa 2 — `lottus-store` (Loja Unificada Estilo Bazaar / Big Sur Purple)
-- Evolução do `lottus-store` como vitrine unificada para pacotes Arch/`[cachyos]`, Flathub/Flatpak e AUR.
-- Proteção obrigatória de trava `/var/lib/pacman/db.lck` e execução via daemon `lottusd` / `pkexec`.
-- Interface limpa em estética Big Sur Purple com `SF Pro Rounded`, categorias curadas (Gaming, Criatividade, Multimídia, IA Local, Utilitários) e instalação em 1 clique.
+## 3. Etapa 2 & Etapa 2.5 — `lottus-store` Unificada, Energia Máximo Desempenho & Botões `XIA` à Direita (Concluídas)
+- **Loja unificada Qt 6/QML + Rust (`lottus-store` + `lottus-store-backend`):** catálogo completo do Flathub API v2 (3.400+ apps paginados), Arch/CachyOS com `archlinux-appstream-data` local, busca AUR RPC v5 opt-in (somente consulta segura com badge âmbar), curadoria expandida de 56 apps validados, ícones em cache persistente (`~/.cache/lottus-store/icons/`), descrições sanitizadas, screenshots, seletor de origem, avaliações reais **ODRS**, aba **Gaming & Proton** (GE-Proton + Proton-CachyOS com SHA-512) e atualizações em 4 camadas via Polkit (`lottus-store-pkexec-helper`, trava `/var/lib/pacman/db.lck`).
+- **Energia Máximo Desempenho:** `power-profiles-daemon` nativo no Plasma 6 + `lottus-apply-performance` / `lottus-performance.service` (`performance` + `cpupower`) + `powerdevilrc` compatível com Unlock Turbo Boost da BIOS.
+- **Consistência Visual macOS à Direita (`XIA`):** KWin `ButtonsOnRight=XIA` + `WhiteSur-gtk-theme` (`WhiteSur-Dark-purple`) + GTK3/GTK4/dconf `:close,minimize,maximize` + Firefox reversível.
 
-## 4. Etapa 3 — Instalador Calamares Btrfs + Lottus Welcome
+## Política Viva de Documentação (`README.md`)
+Toda etapa futura que alterar pacotes, configurações de sistema, interface ou gerar nova ISO **deve atualizar o `README.md`** (inventário da ISO, Changelog cronológico, Roadmap e bloco do Artifact/`SHA256SUMS` após a conclusão do `full-iso`).
+
+## 4. Etapa 3 — Instalador Calamares Btrfs + Lottus Welcome + Update Center
 - **Calamares com Btrfs + Snapper + `grub-btrfs`:** layout automático de subvolumes (`@`, `@home`, `@cache`, `@log`, `@.snapshots`), aplicando `/usr/share/lottus/system-templates/{snapper-root.conf,grub-btrfs.conf}` e configurando GRUB com rollback nativo de snapshots.
 - **Lottus Welcome (Primeiro Login Pós-Instalação):**
   - Seletor visual de fuso horário (timezone) e idioma;

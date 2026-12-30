@@ -29,5 +29,6 @@ file_permissions=(
   ["/usr/local/bin/lottus-first-boot-check"]="0:0:755"
   ["/usr/local/bin/lottus-install-sf-rounded"]="0:0:755"
   ["/usr/local/bin/lottus-enable-x86-64-v3"]="0:0:755"
+  ["/usr/local/bin/lottus-apply-performance"]="0:0:755"
   ["/usr/share/lottus/system-templates/ufw-lottus-rules.sh"]="0:0:755"
 )
