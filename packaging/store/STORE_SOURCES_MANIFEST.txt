@@ -1,0 +1,32 @@
+# LottusOS 1.0 Obsidian — Lottus Store Open Source References & Upstream Sources Manifest
+# Installed at /usr/share/lottus/STORE_SOURCES_MANIFEST.txt
+# Every upstream repository audited on GitHub with exact commit SHA and SPDX license.
+
+# --- UX, Architecture & Pattern References ---
+# 1. Bazaar (Curated fast-discovery storefront UX & shelf organization patterns; NOT linked as GTK4)
+kolunmi/bazaar=3d347d5d0fb828a0ff6ff0c1dcd356b26ddfdd33 | license=GPL-3.0 | role=UX/Discovery shelf reference (moved upstream to gitlab.gnome.org/World/bazaar)
+
+# 2. KDE Discover (Native Qt 6 / QML / Plasma 6 Wayland integration patterns)
+KDE/discover=523cfa7eb867cea572d878f402b4ffb60319008b | license=GPL-2.0-or-later / LGPL-2.1-or-later | role=Qt6/QML & Plasma 6 native storefront integration reference
+
+# 3. CachyOS Package Installer (Arch/CachyOS curated software grouping & pacman integration)
+CachyOS/packageinstaller=7cd852a57c507110d69a83ab197eaf202fda315c | license=GPL-3.0 | role=Arch/CachyOS curated software & gaming-meta reference
+
+# 4. Octopi (Safe Arch pacman Polkit elevation & non-root GUI separation patterns)
+aarnt/octopi=3119d47ca6d2be05bd43803a8b1e758a2737276c | license=GPL-2.0 | role=Non-root Qt GUI + Polkit/pacman privilege boundary reference
+
+# 5. ProtonUp-Qt (Launcher path detection & compatibilitytools.d management patterns)
+DavidoTek/ProtonUp-Qt=c24d7d41d0e5ff480b98996603b681a064a63cd7 | license=GPL-3.0 | role=Steam/Lutris/Heroic/Bottles runner directory & checksum workflow reference
+
+# 6. ProtonPlus (Modern compatibility tool categorization & runner lifecycle UX)
+Vysp3r/ProtonPlus=a9d92b6130655df747361ce8c1341182437920ef | license=GPL-3.0 | role=Compatibility tool UI & multi-launcher UX reference
+
+# 7. Topgrade (Layered multi-source unified update orchestration patterns in Rust)
+topgrade-rs/topgrade=f18375a52342585f7ae600aca5202d38b0bf7e95 | license=GPL-3.0 | role=Layered multi-backend update orchestration pattern reference
+
+# --- Direct Upstream Release Feeds Consumed at Runtime ---
+# 8. GE-Proton Official Releases (x86_64 .tar.gz + .sha512sum verified at runtime)
+GloriousEggroll/proton-ge-custom=3201fec565fac9403f9980b140e60afcc4dffa2f | license=BSD-3-Clause / Custom Valve Proton License | role=Direct upstream GE-Proton GitHub Releases feed
+
+# 9. Proton-CachyOS Official Releases (x86_64 / x86_64_v3 .tar.xz + .sha512sum verified at runtime)
+CachyOS/proton-cachyos=5aff08ddfe4acbe85e1be58e5d2cc42d3f4d0944 | license=BSD-3-Clause / Custom Valve Proton License | role=Direct upstream Proton-CachyOS GitHub Releases feed

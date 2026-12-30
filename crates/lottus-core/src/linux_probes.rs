@@ -1420,10 +1420,13 @@ mod tests {
         "wireplumber",
         "easyeffects",
         "steam",
+        "cachyos-gaming-meta",
         "gamemode",
         "mangohud",
         "goverlay",
         "gamescope",
+        "libva-nvidia-driver",
+        "pacman-contrib",
         "wayland",
         "plymouth",
         "grub",
@@ -1763,7 +1766,9 @@ mod tests {
             "/usr/bin/lottusd",
             "/usr/bin/lottus",
             "/usr/bin/lottus-store",
+            "/usr/bin/lottus-store-backend",
             "/usr/bin/lottus-gpu-unlock-ctl",
+            "/usr/lib/lottus/lottus-store-pkexec-helper",
             "/usr/local/bin/lottus-first-boot-check",
             "/usr/local/bin/lottus-install-sf-rounded",
             "/usr/local/bin/lottus-enable-x86-64-v3",
@@ -1944,6 +1949,55 @@ mod tests {
             ("kscreenlockerrc", &lockrc),
             ("sddm-live", &sddm_live),
             ("install-lottus-themes.sh", &themes_sh),
+        ] {
+            assert!(!txt.contains('\r'), "CRLF found in {name}");
+        }
+    }
+
+    #[test]
+    fn shipped_stage2_unified_lottus_store_and_polkit_are_valid() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let read = |rel: &str| fs::read_to_string(root.join(rel)).expect(rel);
+
+        let store_desktop = read("packaging/desktop/lottus-store.desktop");
+        let store_manifest = read("packaging/store/STORE_SOURCES_MANIFEST.txt");
+        let store_policy = read("packaging/store/polkit/org.lottus.store.policy");
+        let store_helper = read("packaging/store/polkit/lottus-store-pkexec-helper");
+        let store_svg = read("packaging/store/icons/lottus-store.svg");
+        let store_qml = read("packaging/store/qt/qml/Main.qml");
+        let store_cpp = read("packaging/store/qt/src/main.cpp");
+
+        assert!(
+            store_desktop.contains("Exec=/usr/bin/lottus-store")
+                && store_desktop.contains("Icon=lottus-store")
+                && store_desktop.contains("StartupWMClass=lottus-store")
+        );
+        assert!(
+            store_manifest.contains("GloriousEggroll/proton-ge-custom=")
+                && store_manifest.contains("CachyOS/proton-cachyos=")
+                && store_manifest.contains("DavidoTek/ProtonUp-Qt=")
+                && store_manifest.contains("topgrade-rs/topgrade=")
+        );
+        assert!(store_policy.contains("/usr/lib/lottus/lottus-store-pkexec-helper"));
+        assert!(
+            store_helper.contains("linux-cachyos")
+                && store_helper.contains("nvidia-open-dkms")
+                && store_helper.contains("/var/lib/pacman/db.lck")
+        );
+        assert!(store_svg.contains("<svg") && store_svg.contains("#8B5CF6"));
+        assert!(store_cpp.contains("setDesktopFileName(QStringLiteral(\"lottus-store\"))"));
+        assert!(
+            !store_qml.contains("FramelessWindowHint")
+                && !store_qml.contains("window_traffic_lights")
+                && !root.join("apps/lottus-store/src/views.rs").exists(),
+            "Lottus Store must use native KWin/Aurorae chrome without duplicated traffic lights"
+        );
+        for (name, txt) in [
+            ("lottus-store.desktop", &store_desktop),
+            ("STORE_SOURCES_MANIFEST.txt", &store_manifest),
+            ("org.lottus.store.policy", &store_policy),
+            ("lottus-store-pkexec-helper", &store_helper),
+            ("Main.qml", &store_qml),
         ] {
             assert!(!txt.contains('\r'), "CRLF found in {name}");
         }

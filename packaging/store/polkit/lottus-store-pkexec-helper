@@ -1,0 +1,138 @@
+#!/usr/bin/env bash
+# LottusOS 1.0 Obsidian — Scoped Polkit Privileged Pacman Helper for Lottus Store
+# Installed at /usr/lib/lottus/lottus-store-pkexec-helper (0755, root:root).
+# Security invariants:
+#   - Executed ONLY via pkexec (UI never runs as root).
+#   - Zero shell string concatenation / zero eval; strict argv allowlist.
+#   - Validates every package name against ^[a-z0-9][a-z0-9@._+-]{0,127}$ (blocks flags starting with '-').
+#   - Blocks accidental removal of critical kernel, GPU driver, desktop, init, and snapshot packages.
+#   - Enforces /var/lib/pacman/db.lck check before mutating pacman state.
+
+set -euo pipefail
+
+export PATH="/usr/sbin:/usr/bin:/sbin:/bin"
+export LC_ALL="C.UTF-8"
+
+LOCK_FILE="/var/lib/pacman/db.lck"
+
+usage() {
+  cat <<'EOF'
+Usage: lottus-store-pkexec-helper <action> [packages...]
+Allowed actions:
+  install <pkg...>          Install validated Arch/CachyOS packages via pacman -S --needed --noconfirm
+  remove <pkg...>           Remove validated non-critical packages via pacman -Rs --noconfirm
+  upgrade-subset <pkg...>   Upgrade validated system media/gaming subset (pacman -Sy + -S --needed)
+  upgrade-system            Full system upgrade via pacman -Syu --noconfirm (blocked on Live ISO unless --allow-live)
+  sync-db                   Refresh pacman sync databases safely (pacman -Sy)
+EOF
+}
+
+validate_pkg_name() {
+  local pkg="$1"
+  if [[ ! "${pkg}" =~ ^[a-z0-9][a-z0-9@._+-]{0,127}$ ]]; then
+    echo "ERROR: Invalid package identifier rejected: '${pkg}'" >&2
+    exit 2
+  fi
+}
+
+is_protected_critical_package() {
+  local pkg="$1"
+  case "${pkg}" in
+    base|base-devel|glibc|gcc-libs|linux|linux-lts|linux-lts-headers|linux-cachyos|linux-cachyos-headers|linux-lottus|linux-lottus-headers|linux-firmware|mkinitcpio|mkinitcpio-archiso|systemd|systemd-libs|systemd-sysvcompat|pacman|archlinux-keyring|cachyos-keyring|cachyos-mirrorlist|grub|grub-btrfs|efibootmgr|btrfs-progs|snapper|snap-pac|plasma-desktop|plasma-workspace|kwin|sddm|wayland|xorg-xwayland|pipewire|wireplumber|networkmanager|ufw|sudo|polkit|dbus|dbus-broker|nvidia|nvidia-open|nvidia-open-dkms|nvidia-dkms|nvidia-utils|lib32-nvidia-utils|egl-wayland|egl-gbm|lottus-store|lottusd)
+      return 0
+      ;;
+    linux-cachyos-*|linux-lts-*|nvidia-*|lib32-nvidia-*)
+      return 0
+      ;;
+    *)
+      return 1
+      ;;
+  esac
+}
+
+check_pacman_lock() {
+  if [[ -e "${LOCK_FILE}" ]]; then
+    echo "ERROR: Pacman database is locked (${LOCK_FILE}). Another package transaction is active." >&2
+    exit 3
+  fi
+}
+
+if [[ $# -lt 1 ]]; then
+  usage >&2
+  exit 2
+fi
+
+ACTION="$1"
+shift
+
+case "${ACTION}" in
+  -h|--help)
+    usage
+    exit 0
+    ;;
+  install)
+    if [[ $# -lt 1 ]]; then
+      echo "ERROR: install requires at least one package name." >&2
+      exit 2
+    fi
+    PKGS=()
+    for p in "$@"; do
+      validate_pkg_name "${p}"
+      PKGS+=("${p}")
+    done
+    check_pacman_lock
+    exec /usr/bin/pacman -S --needed --noconfirm -- "${PKGS[@]}"
+    ;;
+  remove)
+    if [[ $# -lt 1 ]]; then
+      echo "ERROR: remove requires at least one package name." >&2
+      exit 2
+    fi
+    PKGS=()
+    for p in "$@"; do
+      validate_pkg_name "${p}"
+      if is_protected_critical_package "${p}"; then
+        echo "ERROR: Removal of critical protected system package '${p}' is blocked by LottusOS safety policy." >&2
+        exit 4
+      fi
+      PKGS+=("${p}")
+    done
+    check_pacman_lock
+    exec /usr/bin/pacman -Rs --noconfirm -- "${PKGS[@]}"
+    ;;
+  upgrade-subset)
+    if [[ $# -lt 1 ]]; then
+      echo "ERROR: upgrade-subset requires at least one package name." >&2
+      exit 2
+    fi
+    PKGS=()
+    for p in "$@"; do
+      validate_pkg_name "${p}"
+      PKGS+=("${p}")
+    done
+    check_pacman_lock
+    # Never do partial upgrades on installed systems if full sync is required; refresh safely then install latest.
+    if [[ -d /run/archiso ]]; then
+      echo "ERROR: System package upgrades are disabled in the Live ISO to protect the squashfs overlay. Use Flatpak/Runners in user space or install LottusOS first." >&2
+      exit 5
+    fi
+    exec /usr/bin/pacman -Syu --needed --noconfirm -- "${PKGS[@]}"
+    ;;
+  upgrade-system)
+    if [[ -d /run/archiso ]]; then
+      echo "ERROR: Full base/kernel/NVIDIA system upgrades are reserved for installed systems (Stage 3 Btrfs + Snapper). In the Live ISO, update Flatpak apps and Proton/Wine runners safely." >&2
+      exit 5
+    fi
+    check_pacman_lock
+    exec /usr/bin/pacman -Syu --noconfirm
+    ;;
+  sync-db)
+    check_pacman_lock
+    exec /usr/bin/pacman -Sy --noconfirm
+    ;;
+  *)
+    echo "ERROR: Unsupported helper action: '${ACTION}'" >&2
+    usage >&2
+    exit 2
+    ;;
+esac

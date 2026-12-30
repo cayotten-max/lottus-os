@@ -112,7 +112,8 @@ gst-plugins-bad
 gst-plugins-ugly
 gst-libav
 
-# --- Gaming, HDR & FPS Stack (MangoHud / GOverlay) ---
+# --- Gaming, HDR, Proton-CachyOS, Wine & FPS Stack (Gaming-Ready Out-of-the-Box) ---
+cachyos-gaming-meta
 steam
 gamemode
 lib32-gamemode
@@ -120,6 +121,8 @@ mangohud
 lib32-mangohud
 goverlay
 gamescope
+libva-nvidia-driver
+pacman-contrib
 flatpak
 
 # --- Boot, Splash, Networking, Bluetooth, Firewall & ZRAM ---

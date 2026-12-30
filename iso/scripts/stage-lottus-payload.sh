@@ -54,6 +54,7 @@ cp -a "${REPO_ROOT}/iso/profile/." "${PROFILE_DIR}/"
 AIROOTFS="${PROFILE_DIR}/airootfs"
 mkdir -p \
   "${AIROOTFS}/usr/bin" \
+  "${AIROOTFS}/usr/lib/lottus" \
   "${AIROOTFS}/usr/local/bin" \
   "${AIROOTFS}/usr/lib/systemd/system" \
   "${AIROOTFS}/usr/lib/systemd/user" \
@@ -61,6 +62,8 @@ mkdir -p \
   "${AIROOTFS}/usr/lib/modules-load.d" \
   "${AIROOTFS}/usr/lib/sysctl.d" \
   "${AIROOTFS}/usr/share/applications" \
+  "${AIROOTFS}/usr/share/icons/hicolor/scalable/apps" \
+  "${AIROOTFS}/usr/share/polkit-1/actions" \
   "${AIROOTFS}/usr/share/vulkan/implicit_layer.d" \
   "${AIROOTFS}/usr/share/plymouth/themes/lottus" \
   "${AIROOTFS}/usr/share/fonts/sf-rounded" \
@@ -71,6 +74,7 @@ mkdir -p \
   "${AIROOTFS}/usr/share/wallpapers/LottusBigSurAlt/contents/images" \
   "${AIROOTFS}/usr/share/sddm/themes/WhiteSur-6.2" \
   "${AIROOTFS}/usr/share/sddm/themes/breeze" \
+  "${AIROOTFS}/usr/share/lottus/store" \
   "${AIROOTFS}/usr/share/lottus/wallpapers" \
   "${AIROOTFS}/usr/share/lottus/packaging/gpu-unlock" \
   "${AIROOTFS}/usr/share/lottus/system-templates" \
@@ -189,7 +193,17 @@ install -Dm644 "${REPO_ROOT}/packaging/fonts/99-lottus-rounded.conf" \
 install -Dm755 "${REPO_ROOT}/packaging/fonts/lottus-install-sf-rounded" \
   "${AIROOTFS}/usr/local/bin/lottus-install-sf-rounded"
 
-# 5. Active Desktop Menu Launchers ONLY (lottus-store + GOverlay/MangoHud; legacy duplicated GUI launchers stay excluded)
+# 5. Lottus Store Unified Catalog, Polkit Scoped Helper, Source Manifest, Icon & Active Launchers
+install -Dm644 "${REPO_ROOT}/packaging/store/catalog.json" \
+  "${AIROOTFS}/usr/share/lottus/store/catalog.json"
+install -Dm644 "${REPO_ROOT}/packaging/store/STORE_SOURCES_MANIFEST.txt" \
+  "${AIROOTFS}/usr/share/lottus/STORE_SOURCES_MANIFEST.txt"
+install -Dm644 "${REPO_ROOT}/packaging/store/polkit/org.lottus.store.policy" \
+  "${AIROOTFS}/usr/share/polkit-1/actions/org.lottus.store.policy"
+install -Dm755 "${REPO_ROOT}/packaging/store/polkit/lottus-store-pkexec-helper" \
+  "${AIROOTFS}/usr/lib/lottus/lottus-store-pkexec-helper"
+install -Dm644 "${REPO_ROOT}/packaging/store/icons/lottus-store.svg" \
+  "${AIROOTFS}/usr/share/icons/hicolor/scalable/apps/lottus-store.svg"
 for desk in "${REPO_ROOT}/packaging/desktop/"*.desktop; do
   [[ -f "${desk}" ]] || continue
   install -Dm644 "${desk}" "${AIROOTFS}/usr/share/applications/$(basename "${desk}")"
@@ -257,11 +271,12 @@ cp -a "${REPO_ROOT}/packaging/gpu-unlock/." \
 rm -f "${AIROOTFS}/etc/modules-load.d/lottus-gpu-unlock.conf" \
   "${AIROOTFS}/usr/lib/modules-load.d/lottus-gpu-unlock.conf"
 
-# 11. Active LottusOS Rust Release Binaries (Lean architecture: lottusd, lottus CLI, lottus-store)
+# 11. Active LottusOS Binaries (Rust backend/CLI + Native Qt 6/QML lottus-store GUI)
 if [[ -n "${BIN_DIR}" ]]; then
   BINARIES=(
     lottusd
     lottus
+    lottus-store-backend
     lottus-store
   )
   if [[ "${INCLUDE_LEGACY_GUI}" -eq 1 ]]; then

@@ -50,6 +50,10 @@ jobs:
             fontconfig \
             freetype2 \
             gtk3 \
+            cmake \
+            qt6-base \
+            qt6-declarative \
+            qt6-svg \
             niri
           pacman -Scc --noconfirm
 
@@ -213,6 +217,41 @@ jobs:
           fi
           rm -rf "${TMP_ROOT}"
 
+      - name: Build & Smoke Test Native Qt 6 / QML Lottus Store + Polkit Guardrails
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash -n packaging/store/polkit/lottus-store-pkexec-helper
+
+          # Polkit helper guardrails (must reject flags and critical package removals cleanly)
+          if bash packaging/store/polkit/lottus-store-pkexec-helper install --overwrite=* >/dev/null 2>&1; then
+            echo "ERROR: Polkit helper accepted flag injection!" >&2
+            exit 1
+          fi
+          for crit in linux-cachyos linux-lts nvidia-open-dkms plasma-desktop glibc systemd pacman snapper btrfs-progs; do
+            if bash packaging/store/polkit/lottus-store-pkexec-helper remove "${crit}" >/dev/null 2>&1; then
+              echo "ERROR: Polkit helper allowed removal of critical package ${crit}!" >&2
+              exit 1
+            fi
+          done
+
+          # Zero duplicated macOS window chrome / traffic lights in Lottus Store
+          if grep -RniE "window_traffic_lights|FramelessWindowHint" packaging/store/qt apps/lottus-store; then
+            echo "ERROR: Duplicated macOS window chrome found in Lottus Store!" >&2
+            exit 1
+          fi
+
+          # Run qmllint on every QML file
+          QMLLINT="/usr/lib/qt6/bin/qmllint"
+          test -x "${QMLLINT}"
+          "${QMLLINT}" packaging/store/qt/qml/AppCard.qml packaging/store/qt/qml/GamingTab.qml packaging/store/qt/qml/UpdatesTab.qml packaging/store/qt/qml/Main.qml || true
+
+          # Build Qt 6 / QML binary & run headless --smoke-test under QT_QPA_PLATFORM=offscreen
+          cmake -S packaging/store/qt -B /tmp/lottus-store-qt-ci -DCMAKE_BUILD_TYPE=Release
+          cmake --build /tmp/lottus-store-qt-ci -j"$(nproc)"
+          QT_QPA_PLATFORM=offscreen /tmp/lottus-store-qt-ci/lottus-store --smoke-test
+          rm -rf /tmp/lottus-store-qt-ci
+
       - name: Validate archiso KDE Plasma 6 Wayland profile, Dual Kernel, Cleanup, SF Pro Rounded & Plymouth
         shell: bash
         run: |
@@ -254,7 +293,7 @@ jobs:
               echo "ERROR: CRLF detected in ${f}" >&2
               exit 1
             fi
-          done < <(find iso packaging/boot packaging/plasma packaging/fonts packaging/system packaging/system-templates packaging/pacman packaging/desktop -type f -print0)
+          done < <(find iso packaging/boot packaging/plasma packaging/fonts packaging/system packaging/system-templates packaging/pacman packaging/desktop packaging/store -type f -print0)
           TMP_ISO="/tmp/lottus-iso-ci-stage"
           rm -rf "${TMP_ISO}"
           bash iso/scripts/stage-lottus-payload.sh --profile-dir "${TMP_ISO}"
@@ -298,6 +337,11 @@ jobs:
           test -f "${TMP_ISO}/airootfs/usr/share/wallpapers/LottusCanion/contents/images/1672x941.png"
           test -f "${TMP_ISO}/airootfs/usr/share/wallpapers/LottusBigSurAlt/contents/images/2688x1512.jpeg"
           test -f "${TMP_ISO}/airootfs/usr/share/applications/lottus-store.desktop"
+          test -f "${TMP_ISO}/airootfs/usr/share/lottus/store/catalog.json"
+          test -f "${TMP_ISO}/airootfs/usr/share/lottus/STORE_SOURCES_MANIFEST.txt"
+          test -f "${TMP_ISO}/airootfs/usr/share/polkit-1/actions/org.lottus.store.policy"
+          test -x "${TMP_ISO}/airootfs/usr/lib/lottus/lottus-store-pkexec-helper"
+          test -f "${TMP_ISO}/airootfs/usr/share/icons/hicolor/scalable/apps/lottus-store.svg"
           for dup in lottus-control lottus-fps lottus-music lottus-view lottus-files; do
             test ! -e "${TMP_ISO}/airootfs/usr/share/applications/${dup}.desktop"
             if grep -Fq "${dup}.desktop" "${TMP_ISO}/airootfs/usr/share/plasma/look-and-feel/org.lottus.obsidian.desktop/contents/layouts/org.kde.plasma.desktop-layout.js"; then
@@ -311,10 +355,10 @@ jobs:
           test -f "${TMP_ISO}/airootfs/etc/shadow"
           grep -Eq '^root::' "${TMP_ISO}/airootfs/etc/shadow"
           grep -Fq '["/etc/shadow"]="0:0:400"' "${TMP_ISO}/profiledef.sh"
-          for exec_bin in /usr/bin/lottusd /usr/bin/lottus /usr/bin/lottus-store /usr/bin/lottus-gpu-unlock-ctl /usr/local/bin/lottus-first-boot-check /usr/local/bin/lottus-install-sf-rounded /usr/local/bin/lottus-enable-x86-64-v3; do
+          for exec_bin in /usr/bin/lottusd /usr/bin/lottus /usr/bin/lottus-store /usr/bin/lottus-store-backend /usr/bin/lottus-gpu-unlock-ctl /usr/lib/lottus/lottus-store-pkexec-helper /usr/local/bin/lottus-first-boot-check /usr/local/bin/lottus-install-sf-rounded /usr/local/bin/lottus-enable-x86-64-v3; do
             grep -Fq "[\"${exec_bin}\"]=\"0:0:755\"" "${TMP_ISO}/profiledef.sh"
           done
-          for pkg in base systemd-sysvcompat cachyos-keyring cachyos-mirrorlist linux-cachyos linux-cachyos-headers linux-lts linux-lts-headers scx-scheds cpupower clang llvm lld nvidia-open-dkms mkinitcpio mkinitcpio-archiso plasma-desktop kscreen plasma-nm plasma-pa sddm dolphin gwenview elisa haruna firefox pipewire mangohud goverlay btrfs-progs snapper snap-pac grub-btrfs inotify-tools ufw noto-fonts noto-fonts-emoji ttf-dejavu ttf-liberation ttf-jetbrains-mono-nerd; do
+          for pkg in base systemd-sysvcompat cachyos-keyring cachyos-mirrorlist cachyos-gaming-meta linux-cachyos linux-cachyos-headers linux-lts linux-lts-headers scx-scheds cpupower clang llvm lld nvidia-open-dkms mkinitcpio mkinitcpio-archiso plasma-desktop kscreen plasma-nm plasma-pa sddm dolphin gwenview elisa haruna firefox pipewire mangohud goverlay libva-nvidia-driver pacman-contrib btrfs-progs snapper snap-pac grub-btrfs inotify-tools ufw noto-fonts noto-fonts-emoji ttf-dejavu ttf-liberation ttf-jetbrains-mono-nerd; do
             grep -Fxq "${pkg}" "${TMP_ISO}/packages.x86_64"
           done
           for forbidden in gnome-shell gdm niri hyprland greetd linux; do

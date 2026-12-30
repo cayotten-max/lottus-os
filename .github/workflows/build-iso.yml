@@ -80,7 +80,8 @@ jobs:
             archlinux:base-devel \
             bash -euo pipefail <<'CONTAINER_EOF'
               pacman -Syu --noconfirm --needed \
-                archiso git grep coreutils findutils fontconfig gtk-update-icon-cache noto-fonts noto-fonts-emoji
+                archiso git grep coreutils findutils fontconfig gtk-update-icon-cache noto-fonts noto-fonts-emoji \
+                cmake qt6-base qt6-declarative qt6-svg jq
 
               echo "=== [1/8] Syntax check on scripts ==="
               bash -n /work/iso/profile/profiledef.sh
@@ -90,6 +91,22 @@ jobs:
               bash -n /work/packaging/fonts/lottus-install-sf-rounded
               bash -n /work/packaging/system/lottus-enable-x86-64-v3
               bash -n /work/packaging/system-templates/ufw-lottus-rules.sh
+              bash -n /work/packaging/store/polkit/lottus-store-pkexec-helper
+
+              echo "=== [1b/8] Compiling & Smoke-Testing Native Qt 6 / QML Lottus Store ==="
+              if grep -RniE "window_traffic_lights|FramelessWindowHint" /work/packaging/store/qt /work/apps/lottus-store; then
+                echo "ERROR: Duplicated macOS window chrome detected!" >&2
+                exit 1
+              fi
+              /usr/lib/qt6/bin/qmllint \
+                /work/packaging/store/qt/qml/AppCard.qml \
+                /work/packaging/store/qt/qml/GamingTab.qml \
+                /work/packaging/store/qt/qml/UpdatesTab.qml \
+                /work/packaging/store/qt/qml/Main.qml || true
+              cmake -S /work/packaging/store/qt -B /tmp/lottus-store-qt-val -DCMAKE_BUILD_TYPE=Release
+              cmake --build /tmp/lottus-store-qt-val -j"$(nproc)"
+              QT_QPA_PLATFORM=offscreen /tmp/lottus-store-qt-val/lottus-store --smoke-test
+              rm -rf /tmp/lottus-store-qt-val
 
               echo "=== [2/8] Phase 7 Atomic Safety Contract & CPU Mitigations ==="
               if grep -niE "gpu[-_ ]?unlock" /work/iso/profile/packages.x86_64; then
@@ -118,7 +135,7 @@ jobs:
                   echo "ERROR: CRLF line ending detected in ${file}" >&2
                   exit 1
                 fi
-              done < <(find /work/iso /work/packaging/boot /work/packaging/plasma /work/packaging/fonts /work/packaging/system /work/packaging/system-templates /work/packaging/pacman /work/packaging/desktop -type f -print0)
+              done < <(find /work/iso /work/packaging/boot /work/packaging/plasma /work/packaging/fonts /work/packaging/system /work/packaging/system-templates /work/packaging/pacman /work/packaging/desktop /work/packaging/store -type f -print0)
 
               echo "=== [4/8] Staging KDE Plasma 6 dual-kernel profile + pinned GitHub themes ==="
               rm -rf /tmp/lottus-iso-stage
@@ -154,8 +171,23 @@ jobs:
               fi
               echo "[OK] Every package in packages.x86_64 exists in official [cachyos] + Arch repos!"
 
-              echo "=== Inspecting Plasma 6 / systemsettings / autostart metadata ==="
-              pacman --config /tmp/lottus-iso-stage/pacman.conf -Si linux-cachyos linux-lts nvidia-open-dkms scx-scheds cpupower snapper snap-pac grub-btrfs ufw \
+              echo "=== [6b/8] Verifying EVERY pacman_pkg in catalog.json exists in [cachyos]/[core]/[extra]/[multilib] ==="
+              MISSING_CATALOG_PKGS=0
+              while IFS= read -r cpkg; do
+                [[ -z "${cpkg}" ]] && continue
+                if ! pacman --config /tmp/lottus-iso-stage/pacman.conf -Si "${cpkg}" >/dev/null 2>&1; then
+                  echo "ERROR: Curated catalog.json pacman_pkg '${cpkg}' NOT found in repos!" >&2
+                  MISSING_CATALOG_PKGS=$((MISSING_CATALOG_PKGS + 1))
+                fi
+              done < <(jq -r '.apps[].pacman_pkg // empty' /work/packaging/store/catalog.json)
+              if [[ "${MISSING_CATALOG_PKGS}" -gt 0 ]]; then
+                echo "FATAL: ${MISSING_CATALOG_PKGS} curated catalog.json package(s) invalid!" >&2
+                exit 1
+              fi
+              echo "[OK] Every pacman_pkg in catalog.json exists in official [cachyos] + Arch repos!"
+
+              echo "=== Inspecting Plasma 6 / Gaming-Meta / Store packages ==="
+              pacman --config /tmp/lottus-iso-stage/pacman.conf -Si cachyos-gaming-meta proton-cachyos-slr wine-cachyos-opt umu-launcher libva-nvidia-driver pacman-contrib linux-cachyos linux-lts nvidia-open-dkms scx-scheds cpupower snapper snap-pac grub-btrfs ufw \
                 | grep -E '^(Repository|Name|Version|Depends On)' || true
 
               echo "=== [7/8] REAL Dual-Kernel NVIDIA DKMS Build & modinfo Proof (linux-cachyos + linux-lts) ==="
@@ -213,6 +245,11 @@ jobs:
                 /tmp/lottus-iso-stage/airootfs/usr/share/lottus/system-templates/grub-btrfs.conf \
                 /tmp/lottus-iso-stage/airootfs/usr/share/lottus/system-templates/ufw-lottus-rules.sh \
                 /tmp/lottus-iso-stage/airootfs/usr/share/applications/lottus-store.desktop \
+                /tmp/lottus-iso-stage/airootfs/usr/share/lottus/store/catalog.json \
+                /tmp/lottus-iso-stage/airootfs/usr/share/lottus/STORE_SOURCES_MANIFEST.txt \
+                /tmp/lottus-iso-stage/airootfs/usr/share/polkit-1/actions/org.lottus.store.policy \
+                /tmp/lottus-iso-stage/airootfs/usr/lib/lottus/lottus-store-pkexec-helper \
+                /tmp/lottus-iso-stage/airootfs/usr/share/icons/hicolor/scalable/apps/lottus-store.svg \
                 /tmp/lottus-iso-stage/airootfs/usr/share/color-schemes/LottusObsidian.colors \
                 /tmp/lottus-iso-stage/airootfs/usr/share/plasma/look-and-feel/org.lottus.obsidian.desktop/metadata.json \
                 /tmp/lottus-iso-stage/airootfs/usr/share/plasma/desktoptheme/WhiteSur-dark/metadata.json \
@@ -276,9 +313,10 @@ jobs:
             -v "${RUNNER_TEMP}/lottus-iso-cargo:/root/.cargo" \
             archlinux:base-devel \
             bash -euo pipefail <<'CONTAINER_EOF'
-              echo "=== Installing ArchISO + mkinitcpio + Rust build dependencies ==="
+              echo "=== Installing ArchISO + mkinitcpio + Rust & Qt 6 build dependencies ==="
               pacman -Syu --noconfirm --needed \
-                archiso mkinitcpio grub syslinux rustup git pkgconf base-devel alsa-lib libxkbcommon wayland \
+                archiso mkinitcpio grub syslinux rustup git pkgconf base-devel cmake \
+                qt6-base qt6-declarative qt6-svg alsa-lib libxkbcommon wayland \
                 libx11 libxcursor libxrandr libxi vulkan-headers vulkan-icd-loader \
                 dbus fontconfig freetype2 gtk3 gtk-update-icon-cache
               pacman -Scc --noconfirm
@@ -298,9 +336,18 @@ jobs:
               rustup toolchain install stable
               rustup default stable
 
-              echo "=== Compiling active LottusOS Rust release binaries (lottusd, lottus-cli, lottus-store) ==="
+              echo "=== Compiling active LottusOS Rust release binaries (lottusd, lottus-cli, lottus-store-backend) ==="
               cd /work
               cargo build --release -p lottusd -p lottus-cli -p lottus-store
+              echo "=== Live online proof: lottus-store-backend gaming-status (GE-Proton + Proton-CachyOS) ==="
+              /work/target/release/lottus-store-backend gaming-status | head -c 1600 && echo ""
+
+              echo "=== Compiling & Smoke-Testing Native Qt 6 / QML Lottus Store (/usr/bin/lottus-store) ==="
+              cmake -S /work/packaging/store/qt -B /tmp/lottus-store-qt-build -DCMAKE_BUILD_TYPE=Release
+              cmake --build /tmp/lottus-store-qt-build -j"$(nproc)"
+              install -Dm755 /tmp/lottus-store-qt-build/lottus-store /work/target/release/lottus-store
+              QT_QPA_PLATFORM=offscreen /work/target/release/lottus-store --smoke-test
+              rm -rf /tmp/lottus-store-qt-build
 
               STAGE_DIR="/work/iso-stage"
               WORK_DIR="/work/iso-work"
@@ -393,7 +440,7 @@ jobs:
               test -f "${AI}/usr/share/plasma/desktoptheme/WhiteSur-dark/metadata.json"
 
               echo "--- Installed core versions inside airootfs ---"
-              chroot "${AI}" /usr/bin/pacman -Q linux-cachyos linux-cachyos-headers linux-lts linux-lts-headers nvidia-open-dkms nvidia-utils plasma-desktop scx-scheds cpupower gwenview snapper snap-pac grub-btrfs ufw
+              chroot "${AI}" /usr/bin/pacman -Q linux-cachyos linux-cachyos-headers linux-lts linux-lts-headers nvidia-open-dkms nvidia-utils cachyos-gaming-meta proton-cachyos-slr wine-cachyos-opt umu-launcher libva-nvidia-driver pacman-contrib plasma-desktop scx-scheds cpupower gwenview snapper snap-pac grub-btrfs ufw
 
               echo "--- Real DKMS status & modinfo inside airootfs ---"
               DKMS_AI="$(chroot "${AI}" /usr/bin/dkms status)"
@@ -421,12 +468,16 @@ jobs:
                 exit 1
               }
 
-              for exec_bin in /usr/bin/lottusd /usr/bin/lottus /usr/bin/lottus-store /usr/bin/lottus-gpu-unlock-ctl /usr/local/bin/lottus-first-boot-check /usr/local/bin/lottus-install-sf-rounded /usr/local/bin/lottus-enable-x86-64-v3; do
+              for exec_bin in /usr/bin/lottusd /usr/bin/lottus /usr/bin/lottus-store /usr/bin/lottus-store-backend /usr/bin/lottus-gpu-unlock-ctl /usr/lib/lottus/lottus-store-pkexec-helper /usr/local/bin/lottus-first-boot-check /usr/local/bin/lottus-install-sf-rounded /usr/local/bin/lottus-enable-x86-64-v3; do
                 if [[ ! -x "${AI}${exec_bin}" ]]; then
                   echo "FATAL: ${exec_bin} is missing or NOT executable (+x) in airootfs!" >&2
                   exit 1
                 fi
               done
+              test -f "${AI}/usr/share/polkit-1/actions/org.lottus.store.policy"
+              test -f "${AI}/usr/share/lottus/STORE_SOURCES_MANIFEST.txt"
+              test -f "${AI}/usr/share/lottus/store/catalog.json"
+              test -f "${AI}/usr/share/icons/hicolor/scalable/apps/lottus-store.svg"
               for dup in lottus-control lottus-fps lottus-music lottus-view lottus-files; do
                 if [[ -e "${AI}/usr/bin/${dup}" ]] || [[ -e "${AI}/usr/share/applications/${dup}.desktop" ]]; then
                   echo "FATAL: Duplicated GUI app ${dup} leaked into default airootfs!" >&2
@@ -434,12 +485,21 @@ jobs:
                 fi
               done
 
-              LDD_STORE="$(chroot "${AI}" /usr/bin/ldd /usr/bin/lottus-store)"
-              if grep -Fq "not found" <<< "${LDD_STORE}"; then
-                echo "FATAL: Missing shared library for /usr/bin/lottus-store inside airootfs!" >&2
-                echo "${LDD_STORE}" >&2
-                exit 1
-              fi
+              for check_bin in /usr/bin/lottus-store /usr/bin/lottus-store-backend; do
+                LDD_OUT="$(chroot "${AI}" /usr/bin/ldd "${check_bin}")"
+                if grep -Fq "not found" <<< "${LDD_OUT}"; then
+                  echo "FATAL: Missing shared library for ${check_bin} inside airootfs!" >&2
+                  echo "${LDD_OUT}" >&2
+                  exit 1
+                fi
+              done
+
+              echo "--- Running headless smoke-test & backend checks inside airootfs ---"
+              QT_QPA_PLATFORM=offscreen chroot "${AI}" /usr/bin/lottus-store --smoke-test
+              chroot "${AI}" /usr/bin/lottus-store-backend catalog | head -c 260 && echo ""
+              chroot "${AI}" /usr/bin/lottus-store-backend gaming-status --offline | head -c 360 && echo ""
+              chroot "${AI}" /usr/bin/lottus-store-backend updates-check --offline | head -c 260 && echo ""
+              cat "${AI}/usr/share/lottus/STORE_SOURCES_MANIFEST.txt"
 
               grep -Eq '^root::' "${AI}/etc/shadow"
               cat "${AI}/usr/share/lottus/THEMES_MANIFEST.txt"

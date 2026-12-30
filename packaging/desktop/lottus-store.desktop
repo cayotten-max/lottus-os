@@ -1,8 +1,14 @@
 [Desktop Entry]
 Type=Application
-Name=LottusStore
-Comment=Vitrine unificada Arch/Flathub/AUR do LottusOS
+Name=Lottus Store
+GenericName=Central de Aplicativos e Gaming
+GenericName[en]=Unified Application & Gaming Store
+Comment=Central unificada de aplicativos Flatpak, Arch/CachyOS, Proton-GE, Proton-CachyOS e atualizações do LottusOS
+Comment[en]=Unified store for Flatpak, Arch/CachyOS packages, Proton-GE, Proton-CachyOS, and system updates
 Exec=/usr/bin/lottus-store
-Icon=system-software-install
+Icon=lottus-store
 Terminal=false
-Categories=System;PackageManager;
+Categories=System;PackageManager;KDE;Qt;
+Keywords=store;loja;apps;flatpak;pacman;cachyos;proton;wine;gaming;updates;atualizacoes;
+StartupNotify=true
+StartupWMClass=lottus-store
