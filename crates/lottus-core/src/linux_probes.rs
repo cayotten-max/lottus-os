@@ -1359,6 +1359,9 @@ mod tests {
 
         assert!(grub_default.contains("quiet splash"));
         assert!(grub_default.contains("nvidia_drm.modeset=1 nvidia_drm.fbdev=1"));
+        assert!(grub_default.contains("lottus.gpu_unlock=0"));
+        assert!(!grub_default.contains("lottus.gpu_unlock=1"));
+        assert!(!grub_default.contains("mitigations=off"));
         assert!(grub_default.contains("/boot/grub/themes/lottus/theme.txt"));
         assert!(grub_theme.contains("#0B0714"));
         assert!(grub_theme.contains("#8B5CF6"));
@@ -1373,11 +1376,13 @@ mod tests {
             ("greetd-live.toml", &greetd_live),
         ] {
             assert!(!content.contains('\r'), "CRLF found in {name}");
-            let lower = content.to_ascii_lowercase();
-            assert!(
-                !lower.contains("gpu-unlock") && !lower.contains("gpu_unlock"),
-                "Rule 4 violation in {name}"
-            );
+            if name != "grub.default" {
+                let lower = content.to_ascii_lowercase();
+                assert!(
+                    !lower.contains("gpu-unlock") && !lower.contains("gpu_unlock"),
+                    "Rule 4 violation in {name}"
+                );
+            }
         }
     }
 
@@ -2019,6 +2024,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::too_many_lines)]
     fn shipped_stage25_performance_right_buttons_gtk_firefox_and_store_detail_are_valid() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
         let read = |rel: &str| fs::read_to_string(root.join(rel)).expect(rel);
@@ -2032,7 +2038,9 @@ mod tests {
         let gtk3 = read("packaging/plasma/skel/.config/gtk-3.0/settings.ini");
         let gtk4 = read("packaging/plasma/skel/.config/gtk-4.0/settings.ini");
         let dconf_gtk = read("packaging/plasma/dconf/00-lottus-gtk");
-        let ff_js = read("packaging/plasma/firefox/lottus-firefox.js");
+        let ff_autoconfig = read("packaging/plasma/firefox/lottus-autoconfig.js");
+        let ff_cfg = read("packaging/plasma/firefox/lottus.cfg");
+        let ff_vaapi = read("packaging/plasma/firefox/lottus-firefox-vaapi.sh");
         let ff_css = read("packaging/plasma/firefox/userChrome.css");
         let themes_sh = read("packaging/plasma/install-lottus-themes.sh");
         let detail_qml = read("packaging/store/qt/qml/AppDetailView.qml");
@@ -2072,7 +2080,29 @@ mod tests {
             themes_sh.contains("vinceliuice/WhiteSur-gtk-theme")
                 && themes_sh.contains("d5782652d412137e26fb8ff55b55a5572e4c6995")
         );
-        assert!(ff_js.contains("toolkit.legacyUserProfileCustomizations.stylesheets"));
+        assert!(
+            ff_autoconfig.contains("general.config.filename")
+                && ff_autoconfig.contains("lottus.cfg")
+                && ff_cfg.contains(
+                    "defaultPref(\"toolkit.legacyUserProfileCustomizations.stylesheets\", true)"
+                )
+        );
+        assert!(
+            !ff_cfg.contains("lockPref(")
+                && !ff_cfg.contains("network.http.pipelining")
+                && !ff_cfg.contains("network.trr.mode")
+                && ff_cfg
+                    .contains("defaultPref(\"media.hardware-video-decoding.force-enabled\", true)")
+                && ff_cfg.contains("defaultPref(\"network.http.http3.enabled\", true)")
+                && ff_cfg.contains("defaultPref(\"widget.use-xdg-desktop-portal.file-picker\", 1)")
+        );
+        assert!(
+            ff_vaapi.contains("/sys/module/nvidia")
+                && ff_vaapi.contains("LIBVA_DRIVER_NAME=nvidia")
+                && ff_vaapi.contains("NVD_BACKEND=direct")
+                && ff_vaapi.contains("MOZ_DISABLE_RDD_SANDBOX=1")
+                && ff_vaapi.contains("nomodeset")
+        );
         assert!(
             ff_css.contains("#FF5F56")
                 && ff_css.contains("#FFBD2E")
@@ -2097,9 +2127,118 @@ mod tests {
             ("gtk-3.0/settings.ini", &gtk3),
             ("gtk-4.0/settings.ini", &gtk4),
             ("00-lottus-gtk", &dconf_gtk),
-            ("lottus-firefox.js", &ff_js),
+            ("lottus-autoconfig.js", &ff_autoconfig),
+            ("lottus.cfg", &ff_cfg),
+            ("lottus-firefox-vaapi.sh", &ff_vaapi),
             ("userChrome.css", &ff_css),
             ("AppDetailView.qml", &detail_qml),
+        ] {
+            assert!(!txt.contains('\r'), "CRLF found in {name}");
+        }
+    }
+
+    #[test]
+    fn shipped_stage3_calamares_welcome_and_update_center_are_valid() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let read = |rel: &str| fs::read_to_string(root.join(rel)).expect(rel);
+
+        let cal_settings = read("packaging/calamares/settings.conf");
+        let cal_mount = read("packaging/calamares/modules/mount.conf");
+        let cal_part = read("packaging/calamares/modules/partition.conf");
+        let cal_post = read("packaging/calamares/lottus-calamares-postinstall");
+        let cal_brand = read("packaging/calamares/branding/lottusos/branding.desc");
+        let cal_show = read("packaging/calamares/branding/lottusos/show.qml");
+        let cal_policy = read("packaging/calamares/org.lottus.calamares.policy");
+
+        let welcome_qml = read("packaging/welcome/qt/qml/Main.qml");
+        let welcome_auto = read("packaging/welcome/lottus-welcome-autostart");
+        let update_qml = read("packaging/update-center/qt/qml/Main.qml");
+        let update_helper = read("packaging/update-center/polkit/lottus-update-pkexec-helper");
+        let update_policy = read("packaging/update-center/polkit/org.lottus.update.policy");
+        let packages = read("iso/profile/packages.x86_64");
+
+        // 1. Calamares Btrfs subvolumes & post-install guardrails
+        assert!(cal_settings.contains("branding: lottusos"));
+        assert!(cal_settings.contains("shellprocess@lottus-postinstall"));
+        assert!(cal_part.contains("defaultFileSystemType: \"btrfs\""));
+        assert!(cal_part.contains("efiSystemPartition: \"/boot/efi\""));
+        for sub in ["/@", "/@home", "/@snapshots", "/@log", "/@pkg"] {
+            assert!(cal_mount.contains(sub), "Missing Btrfs subvolume {sub}");
+        }
+        assert!(cal_mount.contains("compress=zstd") && cal_mount.contains("noatime"));
+        assert!(
+            cal_post.contains("mkinitcpio -P")
+                && cal_post.contains("lottus.gpu_unlock=0")
+                && !cal_post.contains("mitigations=off")
+                && cal_post.contains("first-boot-pending")
+                && cal_post.contains("Base LottusOS recém-instalada")
+                && cal_post.contains("grub-btrfsd.service")
+        );
+        assert!(cal_brand.contains("componentName: lottusos") && cal_show.contains("Presentation"));
+        assert!(cal_policy.contains("allow_gui\">true<"));
+
+        // 2. Lean ISO: heavy optional Dev/AI & extra gaming apps stay OUT of packages.x86_64
+        assert!(
+            packages
+                .lines()
+                .any(|l| l.trim() == "cachyos-calamares-next")
+        );
+        for optional_heavy in [
+            "antigravity",
+            "claude-code",
+            "openai-codex",
+            "ollama-cuda",
+            "vlc",
+            "strawberry",
+            "obs-studio",
+            "lutris",
+            "heroic-games-launcher",
+        ] {
+            assert!(
+                !packages.lines().any(|l| l.trim() == optional_heavy),
+                "Optional heavy package {optional_heavy} must NOT be pre-baked into Live airootfs!"
+            );
+        }
+
+        // 3. Lottus Welcome & Update Center Qt 6/QML zero duplicated chrome & Polkit guardrails
+        assert!(
+            welcome_qml.contains("Lottus Welcome")
+                && welcome_qml.contains("Será instalado")
+                && welcome_qml.contains("Será removido")
+                && !welcome_qml.contains("FramelessWindowHint")
+                && !welcome_qml.contains("window_traffic_lights")
+        );
+        assert!(
+            welcome_auto.contains("/run/archiso") && welcome_auto.contains("first-boot-pending")
+        );
+        assert!(
+            update_qml.contains("Lottus Update Center")
+                && update_qml.contains("Pontos de Restauração")
+                && update_qml.contains("Saúde & Avançado")
+                && !update_qml.contains("FramelessWindowHint")
+                && !update_qml.contains("window_traffic_lights")
+        );
+        assert!(
+            update_helper.contains("/var/lib/pacman/db.lck")
+                && update_helper.contains("LOTTUS_PRE_SNAPSHOT=")
+                && update_helper.contains("LOTTUS_MKINITCPIO_OK=")
+                && update_helper.contains("dkms status")
+                && update_helper.contains("lottus-enable-x86-64-v3 --dry-run")
+        );
+        assert!(update_policy.contains("/usr/bin/lottus-update-pkexec-helper"));
+
+        for (name, txt) in [
+            ("settings.conf", &cal_settings),
+            ("mount.conf", &cal_mount),
+            ("partition.conf", &cal_part),
+            ("lottus-calamares-postinstall", &cal_post),
+            ("branding.desc", &cal_brand),
+            ("show.qml", &cal_show),
+            ("welcome/Main.qml", &welcome_qml),
+            ("lottus-welcome-autostart", &welcome_auto),
+            ("update-center/Main.qml", &update_qml),
+            ("lottus-update-pkexec-helper", &update_helper),
+            ("org.lottus.update.policy", &update_policy),
         ] {
             assert!(!txt.contains('\r'), "CRLF found in {name}");
         }

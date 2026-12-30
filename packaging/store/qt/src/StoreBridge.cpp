@@ -555,6 +555,10 @@ void StoreBridge::applyUpdates(const QString &layer) {
         QStringLiteral("Aplicando atualizações (%1)...").arg(layer));
 }
 
+void StoreBridge::openUpdateCenter() {
+    QProcess::startDetached(QStringLiteral("/usr/bin/lottus-update-center"), {});
+}
+
 void StoreBridge::cancelActiveTask() {
     if (m_activeTask == nullptr || m_activeTask->state() == QProcess::NotRunning) {
         return;

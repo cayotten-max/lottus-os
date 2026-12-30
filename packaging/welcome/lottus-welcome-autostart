@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# LottusOS 1.0 Obsidian — Conditional First-Boot Autostart Wrapper for Lottus Welcome
+# Launches /usr/bin/lottus-welcome ONLY on an installed system when ~/.config/lottus/first-boot-pending exists.
+set -euo pipefail
+
+# Never auto-launch blocking the Live ISO desktop
+if [[ -d /run/archiso ]]; then
+  exit 0
+fi
+
+FLAG="${XDG_CONFIG_HOME:-${HOME}/.config}/lottus/first-boot-pending"
+if [[ -f "${FLAG}" ]] && [[ -x /usr/bin/lottus-welcome ]]; then
+  exec /usr/bin/lottus-welcome
+fi

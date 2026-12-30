@@ -4,13 +4,13 @@
 
 # LottusOS 1.0 Obsidian
 
-**Distribuição Linux baseada em Arch com KDE Plasma 6 Wayland, visual macOS Big Sur Roxo (*Purple Obsidian*), botões macOS à direita (`XIA`), plano de energia Máximo Desempenho, dual kernel CachyOS/LTS, gaming pronto de fábrica e `lottus-store` unificada em Qt 6/QML + Rust.**
+**Distribuição Linux baseada em Arch com KDE Plasma 6 Wayland, visual macOS Big Sur Roxo (*Purple Obsidian*), instalador Calamares Btrfs com rollback, Lottus Welcome (instalação enxuta sob escolha), Lottus Update Center, Firefox NVDEC/HTTP3, botões macOS à direita (`XIA`), plano de energia Máximo Desempenho, dual kernel CachyOS/LTS, gaming pronto de fábrica e `lottus-store` unificada em Qt 6/QML + Rust.**
 
 [![CI Multiplataforma](https://github.com/cayotten-max/lottus-os/actions/workflows/ci.yml/badge.svg)](https://github.com/cayotten-max/lottus-os/actions/workflows/ci.yml)
 ![Base Arch Linux](https://img.shields.io/badge/Base-Arch%20Linux%20%2B%20%5Bcachyos%5D-8B5CF6?style=flat-square&logo=archlinux&logoColor=white)
 ![KDE Plasma 6.8.4](https://img.shields.io/badge/Desktop-KDE%20Plasma%206.8.4%20(Wayland)-A855F7?style=flat-square&logo=kde&logoColor=white)
 ![Dual Kernel](https://img.shields.io/badge/Dual%20Kernel-CachyOS%207.3.9%20%2B%20LTS%206.18.71-6D28D9?style=flat-square&logo=linux&logoColor=white)
-![Status](https://img.shields.io/badge/Status-Live%20ISO%20%E2%80%A2%20Etapa%202.5%20(Pr%C3%A9--Etapa%203)-130D21?style=flat-square&labelColor=8B5CF6)
+![Status](https://img.shields.io/badge/Status-Instal%C3%A1vel%20(Calamares%20Btrfs)%20%E2%80%A2%20Etapa%203-130D21?style=flat-square&labelColor=8B5CF6)
 ![Licença](https://img.shields.io/badge/Licen%C3%A7a-MIT%20OR%20Apache--2.0-5B21B6?style=flat-square)
 
 </div>
@@ -23,15 +23,17 @@ O **LottusOS 1.0 Obsidian** (*Lottus Corp — Purple Obsidian*) é uma distribui
 
 A arquitetura combina **KDE Plasma 6.8.4 (Wayland)** + aplicativos nativos KDE/Linux com uma camada enxuta de **Safe Rust (`#![forbid(unsafe_code)]`)** apenas onde faz sentido (`lottusd`, `lottus-cli`, `lottus-store-backend` e `lottus-gpu-unlock` opt-in), evitando duplicação de interfaces.
 
-| Aspecto | Arquitetura Inicial (Legado) | Estado Atual (Etapa 2.5 — Pré-Etapa 3) |
+| Aspecto | Arquitetura Inicial (Legado) | Estado Atual (Etapa 3 — Instalável Btrfs) |
 | :--- | :--- | :--- |
 | **Desktop & Janelas** | `niri` + `lottus-shell` (`iced`) | **KDE Plasma 6.8.4 (Wayland)** + `sddm` + visual **Big Sur Purple**, botões macOS **à direita** (`ButtonsOnRight=XIA`: vermelha → amarela → verde) no KWin, GTK3/GTK4 (`WhiteSur-Dark-purple`) e Firefox |
-| **Apps Diários & Configs** | 5 GUIs Rust duplicadas (`lottus-control`, `lottus-fps`, `lottus-music`, `lottus-view`, `lottus-files`) | **100% nativos do KDE/Linux** (`Dolphin`, `Gwenview`, `Elisa`, `Haruna`, Configurações do Sistema/`KScreen`, `MangoHud`/`GOverlay`) |
-| **Energia & CPU** | Sem perfil de energia integrado ao Plasma | **`power-profiles-daemon`** nativo + **`lottus-performance.service`** fixando **Máximo Desempenho** (`performance` + `cpupower`) respeitando Unlock Turbo Boost da BIOS |
-| **Loja de Aplicativos** | Protótipo `iced` curto sem ícones/avaliações | **`lottus-store` unificada (Qt 6/QML + Rust)**: Flathub completo (**3.400+ apps** paginados), Arch/CachyOS com **`archlinux-appstream-data`**, AUR RPC v5 opt-in, ícones em cache, screenshots, descrições limpas, avaliações reais **ODRS**, **GE-Proton/Proton-CachyOS** (SHA-512) e atualizações em 4 camadas |
+| **Instalador & 1º Boot** | Apenas Live ISO sem instalador gráfico | **Calamares Btrfs** (`cachyos-calamares-next 3.4.2-16` com subvolumes `@`, `@home`, `@snapshots`, `@log`, `@pkg` + Snapper/`grub-btrfs` + UFW) + **Lottus Welcome** (1º boot com instalação enxuta e reconciliação de escolhas) |
+| **Atualizações & Rollback** | Manual via terminal | **Lottus Update Center** (Qt 6/QML + Polkit): 4 camadas, snapshot Btrfs pré-update, gate dual-kernel `mkinitcpio`/`dkms`, Pontos de Restauração e Saúde & Avançado |
+| **Apps Diários & Configs** | 5 GUIs Rust duplicadas (`lottus-control`, `lottus-fps`, `lottus-music`, `lottus-view`, `lottus-files`) | **100% nativos do KDE/Linux** (`Dolphin`, `Gwenview`, `Elisa`/`Strawberry`, `Haruna`/`VLC`, Configurações do Sistema/`KScreen`, `MangoHud`/`GOverlay`) |
+| **Energia & CPU** | Sem perfil de energia integrado ao Plasma | **`power-profiles-daemon 0.30-4`** nativo + **`lottus-performance.service`** fixando **Máximo Desempenho** (`performance` + `cpupower`) respeitando Unlock Turbo Boost da BIOS |
+| **Loja de Aplicativos** | Protótipo `iced` curto sem ícones/avaliações | **`lottus-store` unificada (Qt 6/QML + Rust)**: Flathub completo (**3.443+ apps** paginados), Arch/CachyOS com **`archlinux-appstream-data`** (**1.427 apps locais**), AUR RPC v5 opt-in, ícones em cache, screenshots, descrições limpas, avaliações reais **ODRS**, **GE-Proton/Proton-CachyOS** (SHA-512) e atualizações em 4 camadas |
 | **Kernels na Live ISO** | Kernel único | **Dual Kernel oficial**: **`linux-cachyos 7.3.9-1`** (gaming) + **`linux-lts 6.18.71-2`** (recuperação) com `nvidia-open-dkms 620.85.02-1` compilado nos dois |
 
-> **Transparência sobre o momento atual:** o LottusOS está em estágio de **Live ISO completa e testável (Etapa 2.5)**. O instalador gráfico **Calamares com Btrfs/Snapper**, o assistente **Lottus Welcome** (fuso horário Cuiabá/Brasília, vídeo/música, extras gamer, stack Dev & IA) e o **Lottus Update Center** conectado à 4ª camada da loja entram na **Etapa 3** (veja [Roadmap Atual](#8-roadmap-atual) e [docs/UPDATE_CENTER_ROADMAP.md](docs/UPDATE_CENTER_ROADMAP.md)).
+> **Marco atual (Etapa 3):** o LottusOS 1.0 Obsidian agora é **instalável em disco com Btrfs + Snapper + `grub-btrfs`** via **Calamares**, trazendo o **Lottus Welcome** no 1º boot instalado, o **Lottus Update Center** integrado à `lottus-store` e o ajuste completo e reversível do **Firefox (NVDEC 4K + HTTP/3 + KDE Portals)**. Próximo marco: **Etapa 4** (`[lottus-repo]` assinado com GPG + `publish-repo.yml` — veja [Roadmap Atual](#8-roadmap-atual) e [docs/UPDATE_CENTER_ROADMAP.md](docs/UPDATE_CENTER_ROADMAP.md)).
 
 ---
 
@@ -42,7 +44,8 @@ A arquitetura combina **KDE Plasma 6.8.4 (Wayland)** + aplicativos nativos KDE/L
 - **Botões estilo macOS no lado DIREITO em todas as janelas (sequência `XIA`: vermelha → amarela → verde):**
   - **KWin / Qt / Plasma 6:** [`kwinrc`](packaging/plasma/skel/.config/kwinrc) e Look-and-Feel [`org.lottus.obsidian.desktop`](packaging/plasma/look-and-feel/org.lottus.obsidian.desktop/contents/defaults) configurados com `ButtonsOnLeft=` (vazio) e `ButtonsOnRight=XIA` sobre Aurorae `WhiteSur-dark`.
   - **GTK3 / GTK4 & `dconf`:** tema **`WhiteSur-Dark-purple`** (`vinceliuice/WhiteSur-gtk-theme`), [`gtk-3.0/settings.ini`](packaging/plasma/skel/.config/gtk-3.0/settings.ini), [`gtk-4.0/settings.ini`](packaging/plasma/skel/.config/gtk-4.0/settings.ini) e banco [`dconf`](packaging/plasma/dconf/00-lottus-gtk) configurados com `gtk-decoration-layout=:close,minimize,maximize` + `xdg-desktop-portal-gtk` (sem puxar GNOME).
-  - **Firefox:** preferências reversíveis em [`lottus-firefox.js`](packaging/plasma/firefox/lottus-firefox.js) + CSS mínimo em [`userChrome.css`](packaging/plasma/firefox/userChrome.css) estilizando apenas as bolinhas macOS (`#FF5F56` → `#FFBD2E` → `#27C93F`) à direita sem interferir em abas, extensões ou atualizações.
+  - **Firefox (AutoConfig reversível + NVDEC 4K + HTTP/3 + KDE Portals):** [`lottus-autoconfig.js`](packaging/plasma/firefox/lottus-autoconfig.js) + [`lottus.cfg`](packaging/plasma/firefox/lottus.cfg) usam **exclusivamente `defaultPref(...)`** (zero `lockPref`, zero `network.http.pipelining`, zero `network.trr.mode` forçado para respeitar DNS local/Tailscale), ativando WebRender, `media.hardware-video-decoding.force-enabled=true` (Firefox 137+ / 162.0.2), AV1, HTTP/3, buffers 4K, portais XDG do KDE e o CSS reversível [`userChrome.css`](packaging/plasma/firefox/userChrome.css) para botões macOS à direita (`#FF5F56` → `#FFBD2E` → `#27C93F`). Variáveis NVIDIA (`LIBVA_DRIVER_NAME=nvidia`, `NVD_BACKEND=direct` e `MOZ_DISABLE_RDD_SANDBOX=1`) são exportadas **condicionalmente** via [`lottus-firefox-vaapi.sh`](packaging/plasma/firefox/lottus-firefox-vaapi.sh) apenas quando `/sys/module/nvidia` está ativo e sem `nomodeset`.
+    - **Tradeoff de segurança (`MOZ_DISABLE_RDD_SANDBOX=1`) e verificação:** o `libva-nvidia-driver` (`elFarto/nvidia-vaapi-driver 0.0.19`) exige desativar a sandbox do processo RDD do Firefox para falar com o decodificador CUDA/NVDEC. Quem priorizar isolamento estrito do RDD pode remover `/etc/profile.d/lottus-firefox-vaapi.sh` e `/etc/xdg/plasma-workspace/env/lottus-firefox-vaapi.sh` ou reverter qualquer pref no `about:config`. Para validar em hardware real, abra **`about:support`** (seção *Mídia* / *HARDWARE_VIDEO_DECODING*), **`about:media`** durante vídeo 4K e rode **`nvidia-smi`** no Konsole.
 - **Temas fixados por SHA ([`install-lottus-themes.sh`](packaging/plasma/install-lottus-themes.sh)):** `WhiteSur-kde`, `WhiteSur-gtk-theme` (`WhiteSur-Dark-purple`), `WhiteSur-icon-theme` (`WhiteSur-purple-dark`), `WhiteSur-cursors` e `plasma-panel-colorizer`.
 - **Tipografia & Wallpapers:** fonte **`SF Pro Rounded`** embarcada ([`99-lottus-rounded.conf`](packaging/fonts/99-lottus-rounded.conf) + `lottus-font-cache.service` + [`lottus-install-sf-rounded`](packaging/fonts/lottus-install-sf-rounded), `fc-match sans-serif => SF Pro Rounded`), **GRUB Purple Obsidian**, **Plymouth** em PNG RGBA8 (sem `Image.Text`), `ksplashrc` (`Engine=none`), e **3 wallpapers reais** (`LottusGlassyCanyon` padrão `3344×1882`, `LottusCanion` `1672×941`, `LottusBigSurAlt` `2688×1512`).
 
@@ -58,7 +61,11 @@ A arquitetura combina **KDE Plasma 6.8.4 (Wayland)** + aplicativos nativos KDE/L
 ### Gaming, Mídia & Fundação Anti-Quebra ([`iso/profile/packages.x86_64`](iso/profile/packages.x86_64))
 - **Gaming Stack pré-instalado:** `cachyos-gaming-meta 1:1.0.0-9` (`proton-cachyos-slr`, `wine-cachyos-opt`, `umu-launcher`, `protontricks`, `winetricks`, `vulkan-tools`, libs 32-bit), `steam`, `gamemode`, `mangohud`, `goverlay`, `gamescope`, `vulkan-icd-loader` (64/32-bit), `flatpak`, `pacman-contrib` e **`archlinux-appstream-data`**.
 - **Áudio & Codecs:** `pipewire`, `pipewire-pulse`, `pipewire-alsa`, `pipewire-jack`, `wireplumber`, `rtkit`, `easyeffects`, `ffmpeg`, `gst-plugins-{base,good,bad,ugly,libav}` + regras `CachyOS-Settings` em `packaging/system/`.
-- **Fundação Anti-Quebra (pré-Etapa 3):** `btrfs-progs`, `snapper 0.13.2-3`, `snap-pac 3.0.1-3`, `grub-btrfs 4.14-1`, `inotify-tools` e `ufw 0.36.2-7`, com templates pós-instalação em `/usr/share/lottus/system-templates/` ([`snapper-root.conf`](packaging/system-templates/snapper-root.conf), [`grub-btrfs.conf`](packaging/system-templates/grub-btrfs.conf), [`ufw-lottus-rules.sh`](packaging/system-templates/ufw-lottus-rules.sh)).
+- **Instalador Calamares Btrfs, Lottus Welcome & Lottus Update Center (Etapa 3):**
+  - **Calamares Btrfs ([`packaging/calamares/`](packaging/calamares/settings.conf)):** usa `cachyos-calamares-next` (Qt 6, `[cachyos]`) com subvolumes `@` (`/`), `@home` (`/home`), `@snapshots` (`/.snapshots`), `@log` (`/var/log`) e `@pkg` (`/var/cache/pacman/pkg`), `compress=zstd`/`noatime` + detecção SSD/NVMe, branding Purple Obsidian em PT-BR e pós-instalação [`lottus-calamares-postinstall`](packaging/calamares/lottus-calamares-postinstall) (remove artefatos do Live, regera ambos os `initramfs` com `btrfs`/Plymouth/`nvidia-drm`, ativa Snapper + `grub-btrfsd` + UFW com suporte a `tailscale0`, cria o snapshot inicial *"Base LottusOS recém-instalada"* e agenda o Lottus Welcome no 1º boot). Atalho **"Instalar LottusOS"** no Desktop do Live (não bloqueia o teste Live).
+  - **Lottus Welcome ([`packaging/welcome/qt/`](packaging/welcome/qt/CMakeLists.txt)):** abre automaticamente **somente** no 1º boot instalado (`~/.config/lottus/first-boot-pending`) com 5 telas em PT-BR (*Região & Tela* com Cuiabá UTC-4 / Brasília UTC-3 + `kscreen`, *Mídia* Haruna/VLC e Elisa/Strawberry com 0/1/2 players + `xdg-mime default`, *Gaming Extras*, *Dev & IA* sob escolha incluindo `antigravity`, `claude-code`, `openai-codex`, `ollama-cuda` e guias oficiais transparentes para Flutter SDK e ComfyUI, e *Perfis 1-Clique + Resumo em 3 listas*). Suporta Exportar/Importar `~/.config/lottus/setup-profile.json` e **reconciliação real** com trava offline/falha de download que impede remover o player atual antes de instalar o substituto.
+  - **Lottus Update Center ([`packaging/update-center/qt/`](packaging/update-center/qt/CMakeLists.txt)):** 3 abas em PT-BR (*Atualizações em 4 camadas* com snapshot pré-update + validação `mkinitcpio`/`dkms status` em ambos os kernels antes de liberar *"Reiniciar agora"*, *Pontos de Restauração* Snapper/`grub-btrfs`, e *Saúde & Avançado* com relatório copiável + cartões opt-in discretos para `lottus-gpu-unlock` e `x86-64-v3`), operado via Polkit [`lottus-update-pkexec-helper`](packaging/update-center/polkit/lottus-update-pkexec-helper) + [`org.lottus.update.policy`](packaging/update-center/polkit/org.lottus.update.policy) e acessível diretamente pela aba *Atualizações* da `lottus-store`.
+- **Fundação Anti-Quebra:** `btrfs-progs`, `snapper 0.13.2-3`, `snap-pac 3.0.1-3`, `grub-btrfs 4.14-1`, `inotify-tools` e `ufw 0.36.2-7`, com templates em `/usr/share/lottus/system-templates/` ([`snapper-root.conf`](packaging/system-templates/snapper-root.conf), [`grub-btrfs.conf`](packaging/system-templates/grub-btrfs.conf), [`ufw-lottus-rules.sh`](packaging/system-templates/ufw-lottus-rules.sh)).
 
 ---
 
@@ -81,8 +88,8 @@ A arquitetura combina **KDE Plasma 6.8.4 (Wayland)** + aplicativos nativos KDE/L
 
 | Categoria | Componentes | Função / Status na ISO Padrão |
 | :--- | :--- | :--- |
-| **Ativos do LottusOS** | `lottus-store` (Qt 6/QML) + `lottus-store-backend` (Rust) | Loja unificada (Flathub 3.400+, Arch/CachyOS AppStream, AUR opt-in, ODRS, Proton e atualizações em 4 camadas) |
-| **Ativos do LottusOS** | `lottusd`, `lottus` (`lottus-cli`), `lottus-gpu-unlock-ctl` | Daemon IPC, CLI de diagnóstico (`lottus doctor`, `lottus ai`, `lottus gpu-unlock`) e controle opt-in de GPU Unlock |
+| **Ativos do LottusOS** | `lottus-store`, `lottus-welcome`, `lottus-update-center` (Qt 6/QML) + `lottus-store-backend` (Rust) | Loja unificada (Flathub 3.443+, AppStream 1.427, AUR opt-in, ODRS, Proton), assistente de 1º boot com reconciliação e Central de Atualizações/Snapshots |
+| **Ativos do LottusOS** | `lottusd`, `lottus` (`lottus-cli`), `lottus-gpu-unlock-ctl`, `lottus-install` (Calamares Btrfs) | Daemon IPC, CLI de diagnóstico (`lottus doctor`, `lottus ai`, `lottus gpu-unlock`), controle opt-in de GPU Unlock e instalador gráfico Btrfs |
 | **Helpers de Sistema** | `lottus-apply-performance`, `lottus-first-boot-check`, `lottus-install-sf-rounded`, `lottus-enable-x86-64-v3` | Máximo Desempenho no boot, checagem Live, cache `SF Pro Rounded` e opt-in `[cachyos-v3]` pós-instalação |
 | **Nativos KDE / Linux** | `Dolphin`, `Gwenview`, `Elisa`, `Haruna`, `Konsole`, `Kate`, `Spectacle`, `Firefox`, Configurações do Sistema / `KScreen`, `MangoHud` / `GOverlay` | Apps diários, configurações de tela/HDR/energia/som/rede e overlay de FPS sem duplicação |
 | **Legado / Fora da Sessão** | `lottus-control`, `lottus-fps`, `lottus-music`, `lottus-view`, `lottus-files`, `lottus-games`, `lottus-shell`, `/usr/share/lottus/legacy-niri/` | Arquivados no código-fonte e isolados fora da sessão padrão, dock e `/usr/share/applications/` |
@@ -151,6 +158,7 @@ Guia detalhado: [docs/FIRST_BOOT_LIVE_USB.md](docs/FIRST_BOOT_LIVE_USB.md).
 | **Etapa 1** | `3eb7ae2` | Dual kernel **`linux-cachyos` + `linux-lts`** com `nvidia-open-dkms` em ambos; remoção dos 5 apps GUI Rust duplicados da sessão/dock; fim do `ksplash` KDE e do `systemd-firstboot` bugado; fundação Btrfs/Snapper/UFW. |
 | **Etapa 2** | `97a6baa` | Nova **`lottus-store` unificada** em Qt 6/QML + Rust (`lottus-store-backend`, zero chrome duplicado, Polkit, GE-Proton + Proton-CachyOS SHA-512, atualizações em 4 camadas) + `cachyos-gaming-meta`, `libva-nvidia-driver` e `pacman-contrib`. |
 | **Etapa 2.5** | `537c287` | Revisão profunda da `lottus-store` (Flathub **3.443+** paginado, `archlinux-appstream-data` com **1.427 apps locais**, AUR RPC v5 opt-in, 56 apps curados, ícones em cache, screenshots, página de detalhes e avaliações reais **ODRS**); **Máximo Desempenho** (`power-profiles-daemon 0.30-4` + `lottus-performance.service` + `powerdevilrc`); botões macOS **à direita (`XIA`)** em KWin + GTK (`WhiteSur-Dark-purple`) + Firefox; Artifact **`lottusos-iso-full-iso-23`** + política viva do `README.md`. |
+| **Etapa 3** | *Em build* | Instalador **Calamares Btrfs** (`cachyos-calamares-next`, subvolumes `@`/`@home`/`@snapshots`/`@log`/`@pkg`, dual-kernel `mkinitcpio`, Snapper + `grub-btrfs` + UFW); **Lottus Welcome** (Qt 6/QML, 1º boot enxuto com reconciliação 0/1/2 players + trava offline + `xdg-mime default` + Dev & IA); **Lottus Update Center** (Qt 6/QML + Polkit, 4 camadas + snapshot pré-update + gate dual-kernel DKMS/`mkinitcpio` + Pontos de Restauração + Saúde/opt-in); **Firefox AutoConfig** (`defaultPref` NVDEC 4K, HTTP/3, KDE Portals e VA-API NVIDIA condicional). |
 
 ---
 
@@ -160,8 +168,8 @@ Guia detalhado: [docs/FIRST_BOOT_LIVE_USB.md](docs/FIRST_BOOT_LIVE_USB.md).
 - ✅ **Etapa 1 (`3eb7ae2`):** Dual kernel `linux-cachyos` + `linux-lts`, `nvidia-open-dkms` dual, limpeza de apps duplicados, fim do `ksplash`/`systemd-firstboot`, fundação Btrfs/UFW.
 - ✅ **Etapa 2 (`97a6baa`):** `lottus-store` unificada (Qt 6/QML + Rust, GE-Proton/Proton-CachyOS SHA-512, 4 camadas) + `cachyos-gaming-meta`.
 - ✅ **Etapa 2.5 (`537c287`):** Catálogo amplo na `lottus-store` (Flathub 3.443+, AppStream 1.427 locais, ODRS, ícones/detalhes/AUR opt-in), plano **Máximo Desempenho** (`power-profiles-daemon`), botões macOS à direita (`XIA` em KWin + GTK/Firefox) e `README.md` vivo (`lottusos-iso-full-iso-23`).
-- 🔜 **Etapa 3:** Instalador **Calamares** (Btrfs com subvolumes `@`, `@home`, `@snapshots`, `@log`, `@pkg`), **Lottus Welcome** (fuso horário Cuiabá/Brasília, vídeo/música, extras gamer, Dev & IA) e **Lottus Update Center** plugado à 4ª camada da `lottus-store`.
-- 📋 **Etapa 4:** Repositório `[lottus-repo]` assinado com GPG + `publish-repo.yml` / `release-feed.json` + rebuild mensal.
+- ✅ **Etapa 3 (Atual):** Instalador **Calamares Btrfs** (`@`, `@home`, `@snapshots`, `@log`, `@pkg`), **Lottus Welcome** (1º boot enxuto + reconciliação de escolhas), **Lottus Update Center** (4 camadas + Snapper + Saúde) e **Firefox AutoConfig** (NVDEC 4K + HTTP/3 + KDE Portals).
+- 🔜 **Etapa 4:** Repositório `[lottus-repo]` assinado com GPG + `publish-repo.yml` / `release-feed.json` + rebuild mensal.
 - 📋 **Etapa 5:** Polimento GTK/Electron/Flatpak/Firefox + testes pesados de 4K HDR, Proton, áudio e benchmark A/B do `lottus-gpu-unlock` opt-in.
 - 📋 **Etapa 6:** Uso diário real, teste de rollback Btrfs e validação de fallback `linux-lts`.
 - 📋 **Etapa 7:** Beta fechado e release consolidada.
@@ -192,16 +200,19 @@ lottus-os/
 ├── assets/                            # SF-Pro-Rounded-Regular.otf + 3 wallpapers reais Big Sur Purple
 ├── packaging/
 │   ├── boot/                          # GRUB Purple Obsidian, Plymouth PNG RGBA8 e SDDM
-│   ├── desktop/                       # lottus-store.desktop (StartupWMClass=lottus-store)
+│   ├── calamares/                     # Configs Btrfs (@/@home/@snapshots/@log/@pkg), branding Purple Obsidian, Polkit e pós-instalação
+│   ├── desktop/                       # Atalhos ativos (lottus-store, lottus-welcome, lottus-update-center, lottus-install)
 │   ├── fonts/                         # 99-lottus-rounded.conf + lottus-install-sf-rounded
 │   ├── gpu-unlock/                    # Receita DKMS atômica opt-in + lottus-gpu-unlock-ctl
 │   ├── pacman/                        # cachyos-mirrorlist oficial
-│   ├── plasma/                        # Look-and-Feel, skel (kwinrc, powerdevilrc, gtk-3.0/4.0), dconf, firefox/ e install-lottus-themes.sh
+│   ├── plasma/                        # Look-and-Feel, skel (kwinrc, powerdevilrc, gtk-3.0/4.0), dconf, firefox AutoConfig e install-lottus-themes.sh
 │   ├── store/                         # UI Qt 6/QML (qt/), catalog.json, Polkit, ícone SVG e STORE_SOURCES_MANIFEST.txt
 │   ├── system/                        # CachyOS-Settings sysctl/limits/udev, lottus-apply-performance e lottus-enable-x86-64-v3
 │   ├── system-templates/              # Templates pós-instalação: snapper-root.conf, grub-btrfs.conf e ufw-lottus-rules.sh
 │   ├── systemd/                       # Units lottusd, lottus-font-cache, lottus-pacman-init e lottus-performance
-│   └── wayland/                       # Configurações niri arquivadas em /usr/share/lottus/legacy-niri/
+│   ├── update-center/                 # UI Qt 6/QML (qt/) + helper Polkit escopado (lottus-update-pkexec-helper)
+│   ├── wayland/                       # Configurações niri arquivadas em /usr/share/lottus/legacy-niri/
+│   └── welcome/                       # UI Qt 6/QML (qt/) + wrapper condicional de 1º boot (lottus-welcome-autostart)
 ├── iso/                               # Perfil archiso (packages.x86_64, profiledef.sh, grub/, syslinux/) + stage-lottus-payload.sh
 ├── .github/workflows/                 # ci.yml, build-iso.yml, build-kernel.yml, build-linux-artifacts.yml
 └── docs/                              # Guias técnicos oficiais

@@ -41,6 +41,27 @@ ScrollView {
             }
 
             Button {
+                text: "Abrir Update Center"
+                implicitHeight: 34
+                leftPadding: 14
+                rightPadding: 14
+                onClicked: storeBridge.openUpdateCenter()
+                background: Rectangle {
+                    radius: 9
+                    color: parent.hovered ? "#2B1E4D" : "#1E1438"
+                    border.color: "#4B357D"
+                }
+                contentItem: Text {
+                    text: parent.text
+                    color: "#E9D5FF"
+                    font.pixelSize: 12
+                    font.bold: true
+                    horizontalAlignment: Text.AlignHCenter
+                    verticalAlignment: Text.AlignVCenter
+                }
+            }
+
+            Button {
                 text: storeBridge.updatesLoading ? "Verificando..." : "Verificar"
                 enabled: !storeBridge.updatesLoading && !storeBridge.busy
                 implicitHeight: 34

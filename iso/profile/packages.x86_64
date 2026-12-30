@@ -143,6 +143,9 @@ dbus-broker
 dbus-broker-units
 
 # --- Anti-Breakage Btrfs Snapshots, Partitioning & OS Installation Foundation ---
+cachyos-calamares-next
+os-prober
+xdg-utils
 btrfs-progs
 snapper
 snap-pac

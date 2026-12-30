@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Lottus Update Center
+Name[pt_BR]=Lottus Update Center
+GenericName=System Updates & Btrfs Restore Points
+GenericName[pt_BR]=Atualizações do Sistema e Pontos de Restauração Btrfs
+Comment=4-layer updates, Btrfs Snapper restore points, and hardware health diagnostics
+Comment[pt_BR]=Atualizações em 4 camadas, snapshots Btrfs Snapper e diagnóstico de saúde
+Exec=/usr/bin/lottus-update-center
+Icon=lottus-store
+Terminal=false
+Categories=System;Settings;
+Keywords=update;upgrade;snapper;btrfs;rollback;kernel;lottus;
+StartupWMClass=lottus-update-center
+StartupNotify=true

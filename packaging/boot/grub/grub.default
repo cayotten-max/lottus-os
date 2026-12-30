@@ -1,14 +1,15 @@
-# LottusOS (Obsidian Lotus) — /etc/default/grub
-# Silent UEFI/BIOS boot + NVIDIA Wayland early KMS (modeset=1, fbdev=1)
+# LottusOS 1.0 Obsidian — /etc/default/grub
+# Silent UEFI/BIOS boot + NVIDIA Wayland early KMS (modeset=1, fbdev=1) + opt-in gpu_unlock=0
 
 GRUB_DEFAULT=0
-GRUB_TIMEOUT=3
+GRUB_TIMEOUT=5
 GRUB_TIMEOUT_STYLE=menu
 GRUB_DISTRIBUTOR="LottusOS"
-GRUB_CMDLINE_LINUX_DEFAULT="quiet splash loglevel=3 rd.udev.log_priority=3 vt.global_cursor_default=0 nvidia_drm.modeset=1 nvidia_drm.fbdev=1"
+GRUB_TOP_LEVEL="/boot/vmlinuz-linux-cachyos"
+GRUB_CMDLINE_LINUX_DEFAULT="quiet splash loglevel=3 rd.udev.log_priority=3 vt.global_cursor_default=0 nvidia_drm.modeset=1 nvidia_drm.fbdev=1 lottus.gpu_unlock=0"
 GRUB_CMDLINE_LINUX=""
 
-GRUB_PRELOAD_MODULES="part_gpt part_msdos all_video"
+GRUB_PRELOAD_MODULES="part_gpt part_msdos btrfs all_video"
 GRUB_GFXMODE=auto
 GRUB_GFXPAYLOAD_LINUX=keep
 GRUB_DISABLE_RECOVERY=true

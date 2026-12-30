@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE policyconfig PUBLIC
+ "-//freedesktop//DTD PolicyKit Policy Configuration 1.0//EN"
+ "http://www.freedesktop.org/standards/PolicyKit/1/policyconfig.dtd">
+<policyconfig>
+  <vendor>LottusOS Project</vendor>
+  <vendor_url>https://github.com/cayotten-max/lottus-os</vendor_url>
+  <icon_name>lottus-store</icon_name>
+
+  <action id="org.lottus.update.manage-system">
+    <description>Manage LottusOS system updates, Btrfs snapshots and timezone via Lottus Update Center</description>
+    <description xml:lang="pt_BR">Gerenciar atualizações do sistema, snapshots Btrfs e fuso horário pelo Lottus Update Center</description>
+    <message>Authentication is required for Lottus Update Center system operations.</message>
+    <message xml:lang="pt_BR">Autenticação necessária para operações de sistema no Lottus Update Center.</message>
+    <defaults>
+      <allow_any>auth_admin</allow_any>
+      <allow_inactive>auth_admin</allow_inactive>
+      <allow_active>auth_admin_keep</allow_active>
+    </defaults>
+    <annotate key="org.freedesktop.policykit.exec.path">/usr/bin/lottus-update-pkexec-helper</annotate>
+    <annotate key="org.freedesktop.policykit.exec.allow_gui">false</annotate>
+  </action>
+</policyconfig>

@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# LottusOS 1.0 Obsidian — Privileged Calamares Exec Target (Polkit allow_gui=true)
+# Installed at /usr/lib/lottus/lottus-calamares-exec (0755, root:root).
+set -euo pipefail
+
+export QT_QPA_PLATFORM="${QT_QPA_PLATFORM:-wayland;xcb}"
+export QT_QPA_PLATFORMTHEME="kde"
+exec /usr/bin/calamares -D6

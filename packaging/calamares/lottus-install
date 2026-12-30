@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# LottusOS 1.0 Obsidian — Wayland-Safe Calamares Polkit Launcher
+# Installed at /usr/local/bin/lottus-install (0755, root:root).
+set -euo pipefail
+
+if [[ -n "${DISPLAY:-}" ]] && command -v xhost >/dev/null 2>&1; then
+  xhost +SI:localuser:root >/dev/null 2>&1 || true
+fi
+
+exec pkexec /usr/lib/lottus/lottus-calamares-exec

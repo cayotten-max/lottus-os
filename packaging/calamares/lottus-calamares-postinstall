@@ -1,0 +1,213 @@
+#!/usr/bin/env bash
+# LottusOS 1.0 Obsidian — Calamares Post-Install Chroot Configuration Script
+# Installed at /usr/lib/lottus/lottus-calamares-postinstall (0755, root:root).
+# Executed inside the newly installed target rootfs by Calamares shellprocess@lottus-postinstall.
+# Responsibilities:
+#   1. Strip Live-ISO-only configs (autologin, live user sudoers/tmpfiles, Desktop installer shortcut).
+#   2. Replace ArchISO mkinitcpio hooks with installed Btrfs + Plymouth + NVIDIA early KMS hooks and rebuild BOTH kernels.
+#   3. Configure installed GRUB Purple Obsidian with linux-cachyos default, linux-lts recovery, early KMS & lottus.gpu_unlock=0 (preserving CPU mitigations).
+#   4. Configure Snapper + grub-btrfsd + snap-pac + UFW baseline (including tailscale0 when present) + lottus-performance.service.
+#   5. Create initial clean Btrfs snapshot ("Base LottusOS recém-instalada").
+#   6. Preserve KDE Plasma 6 Big Sur Purple defaults (ButtonsOnRight=XIA, WhiteSur-Dark-purple, SF Pro Rounded, powerdevilrc, Firefox AutoConfig)
+#      and plant ~/.config/lottus/first-boot-pending to trigger Lottus Welcome on 1st installed login.
+
+set -euo pipefail
+
+export PATH="/usr/sbin:/usr/bin:/sbin:/bin"
+export LC_ALL="C.UTF-8"
+
+TARGET_USER="${1:-}"
+echo "[lottus-postinstall] Starting installed-system finalization (user='${TARGET_USER}')"
+
+# 1. Remove Live-ISO-only files & restore clean systemd-firstboot state
+rm -f \
+  /etc/sddm.conf.d/10-lottus-live.conf \
+  /etc/sudoers.d/lottus \
+  /etc/sysusers.d/lottus-live.conf \
+  /etc/tmpfiles.d/lottus-live.conf \
+  /etc/skel/Desktop/lottus-install.desktop \
+  /etc/skel/Desktop/Instalar-LottusOS.desktop \
+  /etc/mkinitcpio.conf.d/lottus-archiso.conf
+
+# Unmask systemd-firstboot if it was symlinked to /dev/null for Live ISO; Calamares already set machine-id, localtime & locale.conf
+if [[ -L /etc/systemd/system/systemd-firstboot.service ]] && [[ "$(readlink /etc/systemd/system/systemd-firstboot.service)" == "/dev/null" ]]; then
+  rm -f /etc/systemd/system/systemd-firstboot.service
+fi
+
+# Ensure root account is not left passwordless if Calamares configured password or wheel sudo
+if [[ -n "${TARGET_USER}" && -d "/home/${TARGET_USER}" ]]; then
+  rm -f "/home/${TARGET_USER}/Desktop/lottus-install.desktop" \
+        "/home/${TARGET_USER}/Desktop/Instalar-LottusOS.desktop"
+fi
+
+# 2. Ensure kernel images exist in /boot/ for both linux-cachyos and linux-lts
+for moddir in /usr/lib/modules/*; do
+  [[ -d "${moddir}" && -f "${moddir}/vmlinuz" ]] || continue
+  kver="$(basename "${moddir}")"
+  if [[ "${kver}" == *cachyos* && ! -f /boot/vmlinuz-linux-cachyos ]]; then
+    install -Dm644 "${moddir}/vmlinuz" /boot/vmlinuz-linux-cachyos
+  elif [[ "${kver}" == *lts* && ! -f /boot/vmlinuz-linux-lts ]]; then
+    install -Dm644 "${moddir}/vmlinuz" /boot/vmlinuz-linux-lts
+  fi
+done
+
+# 3. Replace ArchISO mkinitcpio config with installed Btrfs + Plymouth + NVIDIA Early KMS config
+mkdir -p /etc/mkinitcpio.conf.d /etc/mkinitcpio.d
+cat > /etc/mkinitcpio.conf.d/lottus.conf <<'EOF'
+# LottusOS 1.0 Obsidian — Installed System mkinitcpio Drop-In
+# Dual-Kernel (linux-cachyos + linux-lts) with Btrfs, Plymouth & NVIDIA Wayland Early KMS.
+MODULES=(nvidia nvidia_modeset nvidia_uvm nvidia_drm btrfs)
+BINARIES=(/usr/bin/btrfs)
+FILES=()
+HOOKS=(base udev autodetect microcode modconf kms keyboard keymap plymouth block filesystems fsck)
+COMPRESSION="zstd"
+COMPRESSION_OPTIONS=(-T0 --fast=3)
+EOF
+
+cat > /etc/mkinitcpio.d/linux-cachyos.preset <<'EOF'
+# LottusOS 1.0 Obsidian — Installed mkinitcpio preset for linux-cachyos
+ALL_kver="/boot/vmlinuz-linux-cachyos"
+PRESETS=('default' 'fallback')
+default_image="/boot/initramfs-linux-cachyos.img"
+fallback_image="/boot/initramfs-linux-cachyos-fallback.img"
+fallback_options="-S autodetect"
+EOF
+
+cat > /etc/mkinitcpio.d/linux-lts.preset <<'EOF'
+# LottusOS 1.0 Obsidian — Installed mkinitcpio preset for linux-lts (Recovery)
+ALL_kver="/boot/vmlinuz-linux-lts"
+PRESETS=('default' 'fallback')
+default_image="/boot/initramfs-linux-lts.img"
+fallback_image="/boot/initramfs-linux-lts-fallback.img"
+fallback_options="-S autodetect"
+EOF
+
+# Set Plymouth Purple Obsidian theme & rebuild BOTH initramfs images
+if command -v plymouth-set-default-theme >/dev/null 2>&1; then
+  plymouth-set-default-theme lottus || true
+fi
+echo "[lottus-postinstall] Rebuilding initramfs for linux-cachyos and linux-lts..."
+mkinitcpio -P
+
+# 4. Configure installed /etc/default/grub (Purple Obsidian, linux-cachyos default, lottus.gpu_unlock=0, preserving CPU mitigations)
+cat > /etc/default/grub <<'EOF'
+# LottusOS 1.0 Obsidian — Installed GRUB2 Configuration
+# Dual Kernel: linux-cachyos (default) + linux-lts (recovery), NVIDIA Wayland Early KMS, opt-in gpu-unlock=0.
+
+GRUB_DEFAULT=0
+GRUB_TIMEOUT=5
+GRUB_TIMEOUT_STYLE=menu
+GRUB_DISTRIBUTOR="LottusOS"
+GRUB_TOP_LEVEL="/boot/vmlinuz-linux-cachyos"
+GRUB_CMDLINE_LINUX_DEFAULT="quiet splash loglevel=3 rd.udev.log_priority=3 vt.global_cursor_default=0 nvidia_drm.modeset=1 nvidia_drm.fbdev=1 lottus.gpu_unlock=0"
+GRUB_CMDLINE_LINUX=""
+
+GRUB_PRELOAD_MODULES="part_gpt part_msdos btrfs all_video"
+GRUB_GFXMODE=auto
+GRUB_GFXPAYLOAD_LINUX=keep
+GRUB_DISABLE_RECOVERY=true
+GRUB_DISABLE_SUBMENU=false
+GRUB_THEME="/boot/grub/themes/lottus/theme.txt"
+EOF
+
+# 5. Configure Btrfs + Snapper + grub-btrfs when root filesystem is Btrfs
+ROOT_FSTYPE="$(findmnt -n -o FSTYPE / 2>/dev/null || true)"
+if [[ "${ROOT_FSTYPE}" == "btrfs" ]]; then
+  echo "[lottus-postinstall] Btrfs root detected — configuring Snapper & grub-btrfs..."
+  mkdir -p /etc/snapper/configs /etc/conf.d /etc/default/grub-btrfs
+  if [[ -f /usr/share/lottus/system-templates/snapper-root.conf ]]; then
+    install -Dm640 /usr/share/lottus/system-templates/snapper-root.conf /etc/snapper/configs/root
+  fi
+  if [[ -f /etc/conf.d/snapper ]]; then
+    if grep -q '^SNAPPER_CONFIGS=' /etc/conf.d/snapper; then
+      sed -i 's|^SNAPPER_CONFIGS=.*|SNAPPER_CONFIGS="root"|' /etc/conf.d/snapper
+    else
+      echo 'SNAPPER_CONFIGS="root"' >> /etc/conf.d/snapper
+    fi
+  else
+    echo 'SNAPPER_CONFIGS="root"' > /etc/conf.d/snapper
+  fi
+  mkdir -p /.snapshots
+  chmod 750 /.snapshots
+
+  if [[ -f /usr/share/lottus/system-templates/grub-btrfs.conf ]]; then
+    install -Dm644 /usr/share/lottus/system-templates/grub-btrfs.conf /etc/default/grub-btrfs/config
+  fi
+
+  systemctl enable grub-btrfsd.service snapper-timeline.timer snapper-cleanup.timer || true
+
+  # Create initial clean baseline snapshot for instant rollback
+  if command -v snapper >/dev/null 2>&1; then
+    snapper --no-dbus -c root create --type single --cleanup-algorithm number --description "Base LottusOS recém-instalada" || true
+  fi
+fi
+
+# 6. Regenerate GRUB configuration (including both kernels and Btrfs snapshots)
+if [[ -d /boot/grub ]] && command -v grub-mkconfig >/dev/null 2>&1; then
+  grub-mkconfig -o /boot/grub/grub.cfg
+fi
+
+# 7. Configure UFW Firewall Baseline (deny incoming, allow outgoing, mDNS + optional tailscale0)
+if [[ -x /usr/share/lottus/system-templates/ufw-lottus-rules.sh ]]; then
+  /usr/share/lottus/system-templates/ufw-lottus-rules.sh --chroot || true
+fi
+
+# Ensure core system services stay enabled (performance, power-profiles-daemon, firewall, SDDM, font cache, lottusd)
+systemctl enable \
+  NetworkManager.service \
+  sddm.service \
+  power-profiles-daemon.service \
+  lottus-performance.service \
+  lottus-font-cache.service \
+  lottusd.service \
+  ufw.service || true
+
+# Compile dconf database in case system db needs refresh
+if command -v dconf >/dev/null 2>&1 && [[ -d /etc/dconf/db/local.d ]]; then
+  dconf update || true
+fi
+
+# 8. Preserve Big Sur Purple Plasma/GTK/Firefox defaults & schedule Lottus Welcome on 1st installed boot
+if [[ -n "${TARGET_USER}" && -d "/home/${TARGET_USER}" ]]; then
+  TARGET_HOME="/home/${TARGET_USER}"
+  USER_UID="$(id -u "${TARGET_USER}")"
+  USER_GID="$(id -g "${TARGET_USER}")"
+
+  mkdir -p \
+    "${TARGET_HOME}/.config/lottus" \
+    "${TARGET_HOME}/.config/autostart" \
+    "${TARGET_HOME}/.config/Kvantum" \
+    "${TARGET_HOME}/.config/gtk-3.0" \
+    "${TARGET_HOME}/.config/gtk-4.0" \
+    "${TARGET_HOME}/.mozilla/firefox/lottus.default-release/chrome"
+
+  # Ensure user inherits every Big Sur Purple, powerdevil, right-side XIA & Firefox config from /etc/skel
+  for cfg in kdeglobals kwinrc powerdevilrc plasmarc kcminputrc kscreenlockerrc ksplashrc; do
+    if [[ -f "/etc/skel/.config/${cfg}" && ! -f "${TARGET_HOME}/.config/${cfg}" ]]; then
+      cp -a "/etc/skel/.config/${cfg}" "${TARGET_HOME}/.config/${cfg}"
+    fi
+  done
+  for rel in \
+    ".config/Kvantum/kvantum.kvconfig" \
+    ".config/gtk-3.0/settings.ini" \
+    ".config/gtk-4.0/settings.ini" \
+    ".mozilla/firefox/profiles.ini" \
+    ".mozilla/firefox/lottus.default-release/chrome/userChrome.css"; do
+    if [[ -f "/etc/skel/${rel}" && ! -f "${TARGET_HOME}/${rel}" ]]; then
+      cp -a "/etc/skel/${rel}" "${TARGET_HOME}/${rel}"
+    fi
+  done
+
+  # Plant 1st-boot trigger flag and conditional autostart for Lottus Welcome
+  printf 'installed_at=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "${TARGET_HOME}/.config/lottus/first-boot-pending"
+  if [[ -f /usr/share/lottus/autostart/lottus-welcome-autostart.desktop ]]; then
+    cp -a /usr/share/lottus/autostart/lottus-welcome-autostart.desktop \
+      "${TARGET_HOME}/.config/autostart/lottus-welcome.desktop"
+  fi
+
+  chown -R "${USER_UID}:${USER_GID}" \
+    "${TARGET_HOME}/.config" \
+    "${TARGET_HOME}/.mozilla"
+fi
+
+echo "[lottus-postinstall] Installed system finalized cleanly."

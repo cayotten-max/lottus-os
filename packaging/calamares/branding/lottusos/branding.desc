@@ -1,0 +1,41 @@
+# LottusOS 1.0 Obsidian — Calamares Branding (Big Sur Purple / Purple Obsidian)
+---
+componentName: lottusos
+
+welcomeStyleCalamares: false
+welcomeExpandingLogo: false
+
+windowExpanding: normal
+windowSize: 1080px,640px
+windowPlacement: center
+
+sidebar: widget,left
+navigation: widget
+
+strings:
+  productName: "LottusOS 1.0 Obsidian"
+  shortProductName: "LottusOS"
+  version: "1.0 Obsidian"
+  shortVersion: "1.0"
+  versionedName: "LottusOS 1.0 Obsidian"
+  shortVersionedName: "LottusOS 1.0"
+  bootloaderEntryName: "LottusOS"
+  productUrl: "https://github.com/cayotten-max/lottus-os"
+  supportUrl: ""
+  knownIssuesUrl: ""
+  releaseNotesUrl: ""
+
+images:
+  productLogo: "logo.png"
+  productIcon: "logo.png"
+  productWelcome: "logo.png"
+
+slideshow: "show.qml"
+slideshowAPI: 2
+
+style:
+  SidebarBackground: "#0B0714"
+  SidebarText: "#B9A8DC"
+  SidebarTextCurrent: "#FFFFFF"
+  SidebarBackgroundCurrent: "#2B1B54"
+  SidebarTextHighlight: "#C4B5FD"

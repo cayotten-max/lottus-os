@@ -81,7 +81,7 @@ jobs:
             bash -euo pipefail <<'CONTAINER_EOF'
               pacman -Syu --noconfirm --needed \
                 archiso git grep coreutils findutils fontconfig gtk-update-icon-cache noto-fonts noto-fonts-emoji \
-                cmake qt6-base qt6-declarative qt6-svg jq dconf curl sassc glib2 libxml2 which
+                cmake qt6-base qt6-declarative qt6-svg jq dconf curl sassc glib2 libxml2 which python-yaml xdg-utils
 
               echo "=== [1/8] Syntax check on scripts ==="
               bash -n /work/iso/profile/profiledef.sh
@@ -93,9 +93,15 @@ jobs:
               bash -n /work/packaging/system/lottus-apply-performance
               bash -n /work/packaging/system-templates/ufw-lottus-rules.sh
               bash -n /work/packaging/store/polkit/lottus-store-pkexec-helper
+              bash -n /work/packaging/update-center/polkit/lottus-update-pkexec-helper
+              bash -n /work/packaging/calamares/lottus-calamares-postinstall
+              bash -n /work/packaging/calamares/lottus-calamares-exec
+              bash -n /work/packaging/calamares/lottus-install
+              bash -n /work/packaging/welcome/lottus-welcome-autostart
+              bash -n /work/packaging/plasma/firefox/lottus-firefox-vaapi.sh
 
-              echo "=== [1b/8] Compiling & Smoke-Testing Native Qt 6 / QML Lottus Store ==="
-              if grep -RniE "window_traffic_lights|FramelessWindowHint" /work/packaging/store/qt /work/apps/lottus-store; then
+              echo "=== [1b/8] Compiling & Smoke-Testing Native Qt 6 / QML Apps (Store, Welcome, Update Center) ==="
+              if grep -RniE "window_traffic_lights|FramelessWindowHint" /work/packaging/store/qt /work/packaging/welcome/qt /work/packaging/update-center/qt /work/apps/lottus-store; then
                 echo "ERROR: Duplicated macOS window chrome detected!" >&2
                 exit 1
               fi
@@ -104,11 +110,21 @@ jobs:
                 /work/packaging/store/qt/qml/AppDetailView.qml \
                 /work/packaging/store/qt/qml/GamingTab.qml \
                 /work/packaging/store/qt/qml/UpdatesTab.qml \
-                /work/packaging/store/qt/qml/Main.qml || true
-              cmake -S /work/packaging/store/qt -B /tmp/lottus-store-qt-val -DCMAKE_BUILD_TYPE=Release
-              cmake --build /tmp/lottus-store-qt-val -j"$(nproc)"
-              QT_QPA_PLATFORM=offscreen /tmp/lottus-store-qt-val/lottus-store --smoke-test
-              rm -rf /tmp/lottus-store-qt-val
+                /work/packaging/store/qt/qml/Main.qml \
+                /work/packaging/welcome/qt/qml/Main.qml \
+                /work/packaging/update-center/qt/qml/Main.qml || true
+              for app_spec in \
+                "/work/packaging/store/qt:lottus-store" \
+                "/work/packaging/welcome/qt:lottus-welcome" \
+                "/work/packaging/update-center/qt:lottus-update-center"; do
+                SRC_DIR="${app_spec%%:*}"
+                BIN_NAME="${app_spec##*:}"
+                BUILD_DIR="/tmp/${BIN_NAME}-qt-val"
+                cmake -S "${SRC_DIR}" -B "${BUILD_DIR}" -DCMAKE_BUILD_TYPE=Release
+                cmake --build "${BUILD_DIR}" -j"$(nproc)"
+                QT_QPA_PLATFORM=offscreen "${BUILD_DIR}/${BIN_NAME}" --smoke-test
+                rm -rf "${BUILD_DIR}"
+              done
 
               echo "=== [1c/8] Live API Proof: Flathub v2 (icon + description + totalHits) & ODRS ratings ==="
               curl -fsSL --max-time 15 -A "LottusStore/1.0" "https://flathub.org/api/v2/collection/popular?page=1&per_page=2" \
@@ -257,8 +273,27 @@ jobs:
                 /tmp/lottus-iso-stage/airootfs/etc/skel/.config/gtk-3.0/settings.ini \
                 /tmp/lottus-iso-stage/airootfs/etc/skel/.config/gtk-4.0/settings.ini \
                 /tmp/lottus-iso-stage/airootfs/etc/dconf/db/local \
-                /tmp/lottus-iso-stage/airootfs/usr/lib/firefox/browser/defaults/preferences/lottus-firefox.js \
+                /tmp/lottus-iso-stage/airootfs/usr/lib/firefox/defaults/pref/lottus-autoconfig.js \
+                /tmp/lottus-iso-stage/airootfs/usr/lib/firefox/lottus.cfg \
+                /tmp/lottus-iso-stage/airootfs/etc/profile.d/lottus-firefox-vaapi.sh \
+                /tmp/lottus-iso-stage/airootfs/etc/xdg/plasma-workspace/env/lottus-firefox-vaapi.sh \
                 /tmp/lottus-iso-stage/airootfs/etc/skel/.mozilla/firefox/lottus.default-release/chrome/userChrome.css \
+                /tmp/lottus-iso-stage/airootfs/etc/calamares/settings.conf \
+                /tmp/lottus-iso-stage/airootfs/etc/calamares/modules/mount.conf \
+                /tmp/lottus-iso-stage/airootfs/etc/calamares/modules/partition.conf \
+                /tmp/lottus-iso-stage/airootfs/etc/calamares/branding/lottusos/branding.desc \
+                /tmp/lottus-iso-stage/airootfs/etc/calamares/branding/lottusos/logo.png \
+                /tmp/lottus-iso-stage/airootfs/usr/lib/lottus/lottus-calamares-postinstall \
+                /tmp/lottus-iso-stage/airootfs/usr/lib/lottus/lottus-calamares-exec \
+                /tmp/lottus-iso-stage/airootfs/usr/local/bin/lottus-install \
+                /tmp/lottus-iso-stage/airootfs/usr/share/polkit-1/actions/org.lottus.calamares.policy \
+                /tmp/lottus-iso-stage/airootfs/etc/skel/Desktop/lottus-install.desktop \
+                /tmp/lottus-iso-stage/airootfs/usr/bin/lottus-welcome-autostart \
+                /tmp/lottus-iso-stage/airootfs/usr/share/lottus/autostart/lottus-welcome-autostart.desktop \
+                /tmp/lottus-iso-stage/airootfs/usr/share/applications/lottus-welcome.desktop \
+                /tmp/lottus-iso-stage/airootfs/usr/bin/lottus-update-pkexec-helper \
+                /tmp/lottus-iso-stage/airootfs/usr/share/polkit-1/actions/org.lottus.update.policy \
+                /tmp/lottus-iso-stage/airootfs/usr/share/applications/lottus-update-center.desktop \
                 /tmp/lottus-iso-stage/airootfs/usr/share/lottus/system-templates/snapper-root.conf \
                 /tmp/lottus-iso-stage/airootfs/usr/share/lottus/system-templates/grub-btrfs.conf \
                 /tmp/lottus-iso-stage/airootfs/usr/share/lottus/system-templates/ufw-lottus-rules.sh \
@@ -304,9 +339,15 @@ jobs:
               test -f /tmp/lottus-iso-stage/airootfs/usr/share/themes/WhiteSur-Dark-purple/gtk-3.0/gtk.css
               test -f /tmp/lottus-iso-stage/airootfs/usr/share/themes/WhiteSur-Dark-purple/gtk-4.0/gtk.css
               test -f /tmp/lottus-iso-stage/airootfs/etc/dconf/db/local
-              test -f /tmp/lottus-iso-stage/airootfs/usr/lib/firefox/browser/defaults/preferences/lottus-firefox.js
+              test -f /tmp/lottus-iso-stage/airootfs/usr/lib/firefox/defaults/pref/lottus-autoconfig.js
+              test -f /tmp/lottus-iso-stage/airootfs/usr/lib/firefox/lottus.cfg
+              test -f /tmp/lottus-iso-stage/airootfs/etc/profile.d/lottus-firefox-vaapi.sh
               test -f /tmp/lottus-iso-stage/airootfs/etc/skel/.mozilla/firefox/lottus.default-release/chrome/userChrome.css
               bash /work/packaging/system/lottus-apply-performance --dry-run
+              for wpkg in cachyos-calamares-next os-prober xdg-utils antigravity claude-code openai-codex vlc strawberry rustup dart python-pip godot github-cli podman docker ollama-cuda; do
+                pacman --config /work/iso/profile/pacman.conf -Si "${wpkg}" >/dev/null
+              done
+              echo "All Stage 3 Calamares + Welcome pacman packages verified via pacman -Si: OK"
 
               for dup in lottus-control lottus-fps lottus-music lottus-view lottus-files; do
                 test ! -e "/tmp/lottus-iso-stage/airootfs/usr/share/applications/${dup}.desktop"
@@ -372,12 +413,20 @@ jobs:
               /work/target/release/lottus-store-backend detail --source flatpak --id com.obsproject.Studio | head -c 1400 && echo ""
               /work/target/release/lottus-store-backend gaming-status | head -c 1400 && echo ""
 
-              echo "=== Compiling & Smoke-Testing Native Qt 6 / QML Lottus Store (/usr/bin/lottus-store) ==="
-              cmake -S /work/packaging/store/qt -B /tmp/lottus-store-qt-build -DCMAKE_BUILD_TYPE=Release
-              cmake --build /tmp/lottus-store-qt-build -j"$(nproc)"
-              install -Dm755 /tmp/lottus-store-qt-build/lottus-store /work/target/release/lottus-store
-              QT_QPA_PLATFORM=offscreen /work/target/release/lottus-store --smoke-test
-              rm -rf /tmp/lottus-store-qt-build
+              echo "=== Compiling & Smoke-Testing Native Qt 6 / QML Apps (Store, Welcome, Update Center) ==="
+              for app_spec in \
+                "/work/packaging/store/qt:lottus-store" \
+                "/work/packaging/welcome/qt:lottus-welcome" \
+                "/work/packaging/update-center/qt:lottus-update-center"; do
+                SRC_DIR="${app_spec%%:*}"
+                BIN_NAME="${app_spec##*:}"
+                BUILD_DIR="/tmp/${BIN_NAME}-qt-build"
+                cmake -S "${SRC_DIR}" -B "${BUILD_DIR}" -DCMAKE_BUILD_TYPE=Release
+                cmake --build "${BUILD_DIR}" -j"$(nproc)"
+                install -Dm755 "${BUILD_DIR}/${BIN_NAME}" "/work/target/release/${BIN_NAME}"
+                QT_QPA_PLATFORM=offscreen "/work/target/release/${BIN_NAME}" --smoke-test
+                rm -rf "${BUILD_DIR}"
+              done
 
               STAGE_DIR="/work/iso-stage"
               WORK_DIR="/work/iso-work"
@@ -470,9 +519,16 @@ jobs:
               test -f "${AI}/usr/share/plasma/desktoptheme/WhiteSur-dark/metadata.json"
 
               echo "--- Installed core versions inside airootfs ---"
-              chroot "${AI}" /usr/bin/pacman -Q linux-cachyos linux-cachyos-headers linux-lts linux-lts-headers nvidia-open-dkms nvidia-utils cachyos-gaming-meta proton-cachyos-slr wine-cachyos-opt umu-launcher libva-nvidia-driver pacman-contrib archlinux-appstream-data power-profiles-daemon xdg-desktop-portal-gtk dconf plasma-desktop scx-scheds cpupower gwenview snapper snap-pac grub-btrfs ufw
+              chroot "${AI}" /usr/bin/pacman -Q linux-cachyos linux-cachyos-headers linux-lts linux-lts-headers nvidia-open-dkms nvidia-utils cachyos-calamares-next firefox libva-nvidia-driver cachyos-gaming-meta proton-cachyos-slr wine-cachyos-opt umu-launcher pacman-contrib archlinux-appstream-data power-profiles-daemon xdg-desktop-portal-gtk xdg-utils os-prober dconf plasma-desktop scx-scheds cpupower gwenview snapper snap-pac grub-btrfs ufw
               test -f "${AI}/etc/dconf/db/local"
               test -f "${AI}/usr/share/themes/WhiteSur-Dark-purple/gtk-3.0/gtk.css"
+              test -f "${AI}/etc/calamares/settings.conf"
+              test -f "${AI}/etc/calamares/branding/lottusos/logo.png"
+              test -f "${AI}/etc/skel/Desktop/lottus-install.desktop"
+              test -f "${AI}/usr/lib/firefox/defaults/pref/lottus-autoconfig.js"
+              test -f "${AI}/usr/lib/firefox/lottus.cfg"
+              test -f "${AI}/etc/profile.d/lottus-firefox-vaapi.sh"
+              test -f "${AI}/etc/xdg/plasma-workspace/env/lottus-firefox-vaapi.sh"
               grep -Fxq "ButtonsOnLeft=" "${AI}/etc/skel/.config/kwinrc"
               grep -Fxq "ButtonsOnRight=XIA" "${AI}/etc/skel/.config/kwinrc"
               grep -Fq "gtk-decoration-layout=:close,minimize,maximize" "${AI}/etc/skel/.config/gtk-3.0/settings.ini"
@@ -504,13 +560,15 @@ jobs:
                 exit 1
               }
 
-              for exec_bin in /usr/bin/lottusd /usr/bin/lottus /usr/bin/lottus-store /usr/bin/lottus-store-backend /usr/bin/lottus-gpu-unlock-ctl /usr/lib/lottus/lottus-store-pkexec-helper /usr/local/bin/lottus-first-boot-check /usr/local/bin/lottus-install-sf-rounded /usr/local/bin/lottus-enable-x86-64-v3 /usr/local/bin/lottus-apply-performance; do
+              for exec_bin in /usr/bin/lottusd /usr/bin/lottus /usr/bin/lottus-store /usr/bin/lottus-store-backend /usr/bin/lottus-welcome /usr/bin/lottus-welcome-autostart /usr/bin/lottus-update-center /usr/bin/lottus-update-pkexec-helper /usr/bin/lottus-gpu-unlock-ctl /usr/lib/lottus/lottus-store-pkexec-helper /usr/lib/lottus/lottus-calamares-postinstall /usr/lib/lottus/lottus-calamares-exec /usr/local/bin/lottus-install /usr/local/bin/lottus-first-boot-check /usr/local/bin/lottus-install-sf-rounded /usr/local/bin/lottus-enable-x86-64-v3 /usr/local/bin/lottus-apply-performance; do
                 if [[ ! -x "${AI}${exec_bin}" ]]; then
                   echo "FATAL: ${exec_bin} is missing or NOT executable (+x) in airootfs!" >&2
                   exit 1
                 fi
               done
               test -f "${AI}/usr/share/polkit-1/actions/org.lottus.store.policy"
+              test -f "${AI}/usr/share/polkit-1/actions/org.lottus.update.policy"
+              test -f "${AI}/usr/share/polkit-1/actions/org.lottus.calamares.policy"
               test -f "${AI}/usr/share/lottus/STORE_SOURCES_MANIFEST.txt"
               test -f "${AI}/usr/share/lottus/store/catalog.json"
               test -f "${AI}/usr/share/icons/hicolor/scalable/apps/lottus-store.svg"
@@ -521,7 +579,7 @@ jobs:
                 fi
               done
 
-              for check_bin in /usr/bin/lottus-store /usr/bin/lottus-store-backend; do
+              for check_bin in /usr/bin/lottus-store /usr/bin/lottus-store-backend /usr/bin/lottus-welcome /usr/bin/lottus-update-center /usr/bin/calamares; do
                 LDD_OUT="$(chroot "${AI}" /usr/bin/ldd "${check_bin}")"
                 if grep -Fq "not found" <<< "${LDD_OUT}"; then
                   echo "FATAL: Missing shared library for ${check_bin} inside airootfs!" >&2
@@ -532,9 +590,14 @@ jobs:
 
               echo "--- Running headless smoke-test & backend checks inside airootfs ---"
               QT_QPA_PLATFORM=offscreen chroot "${AI}" /usr/bin/lottus-store --smoke-test
+              QT_QPA_PLATFORM=offscreen chroot "${AI}" /usr/bin/lottus-welcome --smoke-test
+              QT_QPA_PLATFORM=offscreen chroot "${AI}" /usr/bin/lottus-update-center --smoke-test
               chroot "${AI}" /usr/bin/lottus-store-backend catalog --offline | head -c 380 && echo ""
+              chroot "${AI}" /usr/bin/lottus-store-backend welcome-catalog | head -c 380 && echo ""
+              chroot "${AI}" /usr/bin/lottus-store-backend update-center-status | head -c 380 && echo ""
               chroot "${AI}" /usr/bin/lottus-store-backend gaming-status --offline | head -c 360 && echo ""
               chroot "${AI}" /usr/bin/lottus-store-backend updates-check --offline | head -c 260 && echo ""
+              df -h / /work
               cat "${AI}/usr/share/lottus/STORE_SOURCES_MANIFEST.txt"
 
               grep -Eq '^root::' "${AI}/etc/shadow"
@@ -557,4 +620,4 @@ jobs:
           name: lottusos-iso-${{ env.EFFECTIVE_MODE }}-${{ github.run_number }}
           path: dist/iso/
           if-no-files-found: error
-          retention-days: 30
+          retention-days: 14

@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Install LottusOS
+Name[pt_BR]=Instalar LottusOS
+GenericName=System Installer
+GenericName[pt_BR]=Instalador do Sistema
+Comment=Install LottusOS 1.0 Obsidian with Btrfs Snapshots & Dual Kernel
+Comment[pt_BR]=Instalar o LottusOS 1.0 Obsidian com Btrfs, Snapshots e Dual Kernel
+Exec=/usr/local/bin/lottus-install
+Icon=calamares
+Terminal=false
+Categories=System;
+Keywords=install;calamares;btrfs;lottus;
+StartupNotify=true

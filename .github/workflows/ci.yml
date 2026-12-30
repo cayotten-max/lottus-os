@@ -54,6 +54,8 @@ jobs:
             qt6-base \
             qt6-declarative \
             qt6-svg \
+            python-yaml \
+            xdg-utils \
             niri
           pacman -Scc --noconfirm
 
@@ -217,40 +219,116 @@ jobs:
           fi
           rm -rf "${TMP_ROOT}"
 
-      - name: Build & Smoke Test Native Qt 6 / QML Lottus Store + Polkit Guardrails
+      - name: Build & Smoke Test Native Qt 6 / QML Apps (Store, Welcome, Update Center) + Polkit, Calamares, Firefox & xdg-mime Guardrails
         shell: bash
         run: |
           set -euo pipefail
           bash -n packaging/store/polkit/lottus-store-pkexec-helper
+          bash -n packaging/update-center/polkit/lottus-update-pkexec-helper
+          bash -n packaging/calamares/lottus-calamares-postinstall
+          bash -n packaging/calamares/lottus-calamares-exec
+          bash -n packaging/calamares/lottus-install
+          bash -n packaging/welcome/lottus-welcome-autostart
+          bash -n packaging/plasma/firefox/lottus-firefox-vaapi.sh
 
           # Polkit helper guardrails (must reject flags and critical package removals cleanly)
           if bash packaging/store/polkit/lottus-store-pkexec-helper install --overwrite=* >/dev/null 2>&1; then
-            echo "ERROR: Polkit helper accepted flag injection!" >&2
+            echo "ERROR: Store Polkit helper accepted flag injection!" >&2
             exit 1
           fi
           for crit in linux-cachyos linux-lts nvidia-open-dkms plasma-desktop glibc systemd pacman snapper btrfs-progs; do
             if bash packaging/store/polkit/lottus-store-pkexec-helper remove "${crit}" >/dev/null 2>&1; then
-              echo "ERROR: Polkit helper allowed removal of critical package ${crit}!" >&2
+              echo "ERROR: Store Polkit helper allowed removal of critical package ${crit}!" >&2
               exit 1
             fi
           done
 
-          # Zero duplicated macOS window chrome / traffic lights in Lottus Store
-          if grep -RniE "window_traffic_lights|FramelessWindowHint" packaging/store/qt apps/lottus-store; then
-            echo "ERROR: Duplicated macOS window chrome found in Lottus Store!" >&2
+          # Update Center Polkit helper guardrails (reject flags, ID 0 rollback, traversal timezone & unknown actions)
+          for bad in \
+            "snapshot-create --evil" \
+            "snapshot-create ok;rm" \
+            "snapshot-rollback 0" \
+            "snapshot-rollback ../etc" \
+            "set-timezone ../etc/passwd" \
+            "toggle-gpu-unlock maybe" \
+            "unknown-action"; do
+            if bash packaging/update-center/polkit/lottus-update-pkexec-helper ${bad} >/dev/null 2>&1; then
+              echo "ERROR: Update Polkit helper accepted invalid invocation: ${bad}" >&2
+              exit 1
+            fi
+          done
+
+          # Validate all Calamares YAML configs (Btrfs subvolumes @, @home, @snapshots, @log, @pkg)
+          python3 - <<'PYEOF'
+          import pathlib, yaml
+          for p in [pathlib.Path("packaging/calamares/settings.conf"), pathlib.Path("packaging/calamares/branding/lottusos/branding.desc")] + sorted(pathlib.Path("packaging/calamares/modules").glob("*.conf")):
+              data = yaml.safe_load(p.read_text(encoding="utf-8"))
+              assert isinstance(data, dict), f"Invalid YAML root in {p}"
+          mount = yaml.safe_load(pathlib.Path("packaging/calamares/modules/mount.conf").read_text(encoding="utf-8"))
+          subs = {s["subvolume"]: s["mountPoint"] for s in mount["btrfsSubvolumes"]}
+          assert subs == {"/@": "/", "/@home": "/home", "/@snapshots": "/.snapshots", "/@log": "/var/log", "/@pkg": "/var/cache/pacman/pkg"}, f"Unexpected subvolumes: {subs}"
+          print("Calamares YAML & 5 Btrfs subvolumes: OK")
+          PYEOF
+
+          # Validate Firefox AutoConfig guardrails (defaultPref only, zero lockPref, zero pipelining, zero DoH forcing)
+          grep -Fq 'general.config.filename' packaging/plasma/firefox/lottus-autoconfig.js
+          grep -Fq 'lottus.cfg' packaging/plasma/firefox/lottus-autoconfig.js
+          grep -Fq 'defaultPref("media.hardware-video-decoding.force-enabled", true)' packaging/plasma/firefox/lottus.cfg
+          if grep -E 'lockPref\(|network\.http\.pipelining|network\.trr\.mode' packaging/plasma/firefox/lottus.cfg; then
+            echo "ERROR: Prohibited lockPref, pipelining, or forced DoH found in lottus.cfg!" >&2
+            exit 1
+          fi
+          grep -Fq '/sys/module/nvidia' packaging/plasma/firefox/lottus-firefox-vaapi.sh
+
+          # Real xdg-mime default & xdg-mime query default verification in isolated temp XDG_CONFIG_HOME
+          TMP_XDG="$(mktemp -d /tmp/lottus-xdg-XXXXXX)"
+          XDG_CONFIG_HOME="${TMP_XDG}" xdg-mime default vlc.desktop video/mp4 video/x-matroska
+          XDG_CONFIG_HOME="${TMP_XDG}" xdg-mime default org.strawberrymusicplayer.strawberry.desktop audio/flac audio/mpeg
+          Q_VID="$(XDG_CONFIG_HOME="${TMP_XDG}" xdg-mime query default video/mp4)"
+          Q_AUD="$(XDG_CONFIG_HOME="${TMP_XDG}" xdg-mime query default audio/flac)"
+          echo "xdg-mime query default video/mp4  => ${Q_VID}"
+          echo "xdg-mime query default audio/flac => ${Q_AUD}"
+          test "${Q_VID}" = "vlc.desktop"
+          test "${Q_AUD}" = "org.strawberrymusicplayer.strawberry.desktop"
+          rm -rf "${TMP_XDG}"
+
+          # Zero duplicated macOS window chrome / traffic lights in Store, Welcome & Update Center
+          if grep -RniE "window_traffic_lights|FramelessWindowHint" packaging/store/qt packaging/welcome/qt packaging/update-center/qt apps/lottus-store; then
+            echo "ERROR: Duplicated macOS window chrome found!" >&2
             exit 1
           fi
 
           # Run qmllint on every QML file
           QMLLINT="/usr/lib/qt6/bin/qmllint"
           test -x "${QMLLINT}"
-          "${QMLLINT}" packaging/store/qt/qml/AppCard.qml packaging/store/qt/qml/AppDetailView.qml packaging/store/qt/qml/GamingTab.qml packaging/store/qt/qml/UpdatesTab.qml packaging/store/qt/qml/Main.qml || true
+          "${QMLLINT}" \
+            packaging/store/qt/qml/AppCard.qml \
+            packaging/store/qt/qml/AppDetailView.qml \
+            packaging/store/qt/qml/GamingTab.qml \
+            packaging/store/qt/qml/UpdatesTab.qml \
+            packaging/store/qt/qml/Main.qml \
+            packaging/welcome/qt/qml/Main.qml \
+            packaging/update-center/qt/qml/Main.qml || true
 
-          # Build Qt 6 / QML binary & run headless --smoke-test under QT_QPA_PLATFORM=offscreen
-          cmake -S packaging/store/qt -B /tmp/lottus-store-qt-ci -DCMAKE_BUILD_TYPE=Release
-          cmake --build /tmp/lottus-store-qt-ci -j"$(nproc)"
-          QT_QPA_PLATFORM=offscreen /tmp/lottus-store-qt-ci/lottus-store --smoke-test
-          rm -rf /tmp/lottus-store-qt-ci
+          # Build all 3 native Qt 6 / QML binaries, verify ldd & run headless --smoke-test
+          for app_spec in \
+            "packaging/store/qt:lottus-store" \
+            "packaging/welcome/qt:lottus-welcome" \
+            "packaging/update-center/qt:lottus-update-center"; do
+            SRC_DIR="${app_spec%%:*}"
+            BIN_NAME="${app_spec##*:}"
+            BUILD_DIR="/tmp/${BIN_NAME}-qt-ci"
+            cmake -S "${SRC_DIR}" -B "${BUILD_DIR}" -DCMAKE_BUILD_TYPE=Release
+            cmake --build "${BUILD_DIR}" -j"$(nproc)"
+            LDD_OUT="$(ldd "${BUILD_DIR}/${BIN_NAME}")"
+            if grep -Fq "not found" <<< "${LDD_OUT}"; then
+              echo "ERROR: Missing shared library in ${BIN_NAME}!" >&2
+              echo "${LDD_OUT}" >&2
+              exit 1
+            fi
+            QT_QPA_PLATFORM=offscreen "${BUILD_DIR}/${BIN_NAME}" --smoke-test
+            rm -rf "${BUILD_DIR}"
+          done
 
       - name: Validate archiso KDE Plasma 6 Wayland profile, Dual Kernel, Cleanup, SF Pro Rounded & Plymouth
         shell: bash

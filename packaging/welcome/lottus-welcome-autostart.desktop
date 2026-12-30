@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Lottus Welcome (First Boot)
+Name[pt_BR]=Lottus Welcome (Primeiro Boot)
+Exec=/usr/bin/lottus-welcome-autostart
+Icon=lottus-store
+Terminal=false
+OnlyShowIn=KDE;
+X-KDE-Autostart-Phase=2

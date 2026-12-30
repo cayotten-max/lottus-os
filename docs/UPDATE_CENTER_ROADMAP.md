@@ -25,19 +25,11 @@ Após a validação em hardware real (Xeon + RTX 3060 via Ventoy), o **LottusOS 
 ## Política Viva de Documentação (`README.md`)
 Toda etapa futura que alterar pacotes, configurações de sistema, interface ou gerar nova ISO **deve atualizar o `README.md`** (inventário da ISO, Changelog cronológico, Roadmap e bloco do Artifact/`SHA256SUMS` após a conclusão do `full-iso`).
 
-## 4. Etapa 3 — Instalador Calamares Btrfs + Lottus Welcome + Update Center
-- **Calamares com Btrfs + Snapper + `grub-btrfs`:** layout automático de subvolumes (`@`, `@home`, `@cache`, `@log`, `@.snapshots`), aplicando `/usr/share/lottus/system-templates/{snapper-root.conf,grub-btrfs.conf}` e configurando GRUB com rollback nativo de snapshots.
-- **Lottus Welcome (Primeiro Login Pós-Instalação):**
-  - Seletor visual de fuso horário (timezone) e idioma;
-  - Perfis de aplicativos curados (Gaming, Produtividade, Criatividade, IA Local);
-  - Detecção de CPU com botão opcional seguro para habilitar `x86-64-v3` (`lottus-enable-x86-64-v3`);
-  - Atalho seguro para documentação e opt-in explícito do `lottus-gpu-unlock`.
+## 4. Etapa 3 — Instalador Calamares Btrfs + Lottus Welcome + Lottus Update Center + Firefox AutoConfig (Concluída)
+- **Calamares com Btrfs + Snapper + `grub-btrfs`:** `cachyos-calamares-next` (Qt 6, `[cachyos]`) com subvolumes `@` (`/`), `@home` (`/home`), `@snapshots` (`/.snapshots`), `@log` (`/var/log`) e `@pkg` (`/var/cache/pacman/pkg`), `compress=zstd`/`noatime`, pós-instalação `lottus-calamares-postinstall` (dual-kernel `mkinitcpio -P`, GRUB Purple Obsidian com `lottus.gpu_unlock=0`, Snapper + `grub-btrfsd` + UFW com `tailscale0`, snapshot inicial *"Base LottusOS recém-instalada"* e flag `~/.config/lottus/first-boot-pending`).
+- **Lottus Welcome (`/usr/bin/lottus-welcome`, Qt 6/QML):** 5 telas em PT-BR (fuso Cuiabá/Brasília + KScreen, players de vídeo/música 0/1/2 + `xdg-mime default`, Gaming extras, Dev & IA sob escolha e Perfis/Resumo em 3 listas com Exportar/Importar `setup-profile.json` e reconciliação com trava offline).
+- **Lottus Update Center (`/usr/bin/lottus-update-center`, Qt 6/QML + `/usr/bin/lottus-update-pkexec-helper`):** 4 camadas com snapshot Btrfs pré-update e gate `mkinitcpio` + `dkms status` nos 2 kernels antes de liberar *"Reiniciar agora"*, Pontos de Restauração e Saúde & Avançado (`lottus-gpu-unlock` e `x86-64-v3` opt-in com snapshot).
+- **Firefox AutoConfig (`lottus-autoconfig.js` + `lottus.cfg` + `lottus-firefox-vaapi.sh`):** 100% `defaultPref(...)` (GPU/NVDEC 4K, HTTP/3, KDE Portals, zero `lockPref`/pipelining/DoH forçado) + variáveis NVIDIA condicionais.
 
-## 5. Etapa 4 — Lottus Update Center em Camadas
-- **Camada 1 — Verificador Passivo & CLI (`lottus update check`):** checagem leve (`checkupdates` + `flatpak remote-ls --updates`) sem consumo de GPU em repouso.
-- **Camada 2 — Fila Transacional com Snapshot Pré-Update (`lottus update apply`):**
-  1. Cria snapshot Btrfs pré-transação via `snapper`/`snap-pac`;
-  2. Atualiza sistema/kernels (`linux-cachyos`, `linux-lts`) e valida rebuild DKMS do `nvidia-open-dkms` (e do `lottus-gpu-unlock` se ativo por opt-in) antes de liberar o reboot;
-  3. Atualiza aplicativos Flatpak (`flatpak update -y`) e firmware (`fwupdmgr`, opcional);
-  4. Atualiza entradas do GRUB (`grub-btrfs`).
-- **Camada 3 — Notificador Plasma 6 (System Tray / Kirigami):** integração nativa ao System Tray com opção *"Atualizar ao Reiniciar"* para upgrades críticos de kernel/NVIDIA/Plasma 6.
+## 5. Etapa 4 — Repositório `[lottus-repo]` Assinado & Publicação Contínua
+- Repositório `[lottus-repo]` assinado com GPG + `publish-repo.yml` / `release-feed.json` + rebuild mensal automatizado.

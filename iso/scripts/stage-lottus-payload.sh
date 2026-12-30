@@ -93,8 +93,15 @@ mkdir -p \
   "${AIROOTFS}/etc/skel/.config/Kvantum" \
   "${AIROOTFS}/etc/skel/.config/gtk-3.0" \
   "${AIROOTFS}/etc/skel/.config/gtk-4.0" \
+  "${AIROOTFS}/etc/skel/Desktop" \
   "${AIROOTFS}/etc/skel/.mozilla/firefox/lottus.default-release/chrome" \
-  "${AIROOTFS}/usr/lib/firefox/browser/defaults/preferences" \
+  "${AIROOTFS}/etc/profile.d" \
+  "${AIROOTFS}/etc/xdg/plasma-workspace/env" \
+  "${AIROOTFS}/etc/calamares/modules" \
+  "${AIROOTFS}/etc/calamares/branding/lottusos" \
+  "${AIROOTFS}/usr/share/calamares/branding/lottusos" \
+  "${AIROOTFS}/usr/share/lottus/autostart" \
+  "${AIROOTFS}/usr/lib/firefox/defaults/pref" \
   "${AIROOTFS}/boot/grub/themes/lottus" \
   "${PROFILE_DIR}/grub/themes/lottus"
 
@@ -130,9 +137,16 @@ install -Dm644 "${REPO_ROOT}/packaging/plasma/dconf/00-lottus-gtk" \
 if command -v dconf >/dev/null 2>&1; then
   dconf compile "${AIROOTFS}/etc/dconf/db/local" "${AIROOTFS}/etc/dconf/db/local.d"
 fi
-# Reversible Firefox Big Sur right-side traffic lights (Close Red -> Minimize Yellow -> Maximize Green)
-install -Dm644 "${REPO_ROOT}/packaging/plasma/firefox/lottus-firefox.js" \
-  "${AIROOTFS}/usr/lib/firefox/browser/defaults/preferences/lottus-firefox.js"
+# Reversible Firefox AutoConfig (defaultPref ONLY: GPU/NVDEC 4K, HTTP/3, KDE portals & right-side Big Sur buttons)
+rm -f "${AIROOTFS}/usr/lib/firefox/browser/defaults/preferences/lottus-firefox.js"
+install -Dm644 "${REPO_ROOT}/packaging/plasma/firefox/lottus-autoconfig.js" \
+  "${AIROOTFS}/usr/lib/firefox/defaults/pref/lottus-autoconfig.js"
+install -Dm644 "${REPO_ROOT}/packaging/plasma/firefox/lottus.cfg" \
+  "${AIROOTFS}/usr/lib/firefox/lottus.cfg"
+install -Dm755 "${REPO_ROOT}/packaging/plasma/firefox/lottus-firefox-vaapi.sh" \
+  "${AIROOTFS}/etc/profile.d/lottus-firefox-vaapi.sh"
+install -Dm755 "${REPO_ROOT}/packaging/plasma/firefox/lottus-firefox-vaapi.sh" \
+  "${AIROOTFS}/etc/xdg/plasma-workspace/env/lottus-firefox-vaapi.sh"
 install -Dm644 "${REPO_ROOT}/packaging/plasma/firefox/profiles.ini" \
   "${AIROOTFS}/etc/skel/.mozilla/firefox/profiles.ini"
 install -Dm644 "${REPO_ROOT}/packaging/plasma/firefox/userChrome.css" \
@@ -216,7 +230,7 @@ install -Dm644 "${REPO_ROOT}/packaging/fonts/99-lottus-rounded.conf" \
 install -Dm755 "${REPO_ROOT}/packaging/fonts/lottus-install-sf-rounded" \
   "${AIROOTFS}/usr/local/bin/lottus-install-sf-rounded"
 
-# 5. Lottus Store Unified Catalog, Polkit Scoped Helper, Source Manifest, Icon & Active Launchers
+# 5. Lottus Store, Welcome, Update Center, Calamares Btrfs & Polkit Helpers
 install -Dm644 "${REPO_ROOT}/packaging/store/catalog.json" \
   "${AIROOTFS}/usr/share/lottus/store/catalog.json"
 install -Dm644 "${REPO_ROOT}/packaging/store/STORE_SOURCES_MANIFEST.txt" \
@@ -227,6 +241,37 @@ install -Dm755 "${REPO_ROOT}/packaging/store/polkit/lottus-store-pkexec-helper" 
   "${AIROOTFS}/usr/lib/lottus/lottus-store-pkexec-helper"
 install -Dm644 "${REPO_ROOT}/packaging/store/icons/lottus-store.svg" \
   "${AIROOTFS}/usr/share/icons/hicolor/scalable/apps/lottus-store.svg"
+install -Dm644 "${REPO_ROOT}/packaging/update-center/polkit/org.lottus.update.policy" \
+  "${AIROOTFS}/usr/share/polkit-1/actions/org.lottus.update.policy"
+install -Dm755 "${REPO_ROOT}/packaging/update-center/polkit/lottus-update-pkexec-helper" \
+  "${AIROOTFS}/usr/bin/lottus-update-pkexec-helper"
+install -Dm755 "${REPO_ROOT}/packaging/welcome/lottus-welcome-autostart" \
+  "${AIROOTFS}/usr/bin/lottus-welcome-autostart"
+install -Dm644 "${REPO_ROOT}/packaging/welcome/lottus-welcome-autostart.desktop" \
+  "${AIROOTFS}/usr/share/lottus/autostart/lottus-welcome-autostart.desktop"
+
+# Calamares Btrfs Purple Obsidian configuration, branding, Wayland Polkit launcher & post-install hook
+install -Dm644 "${REPO_ROOT}/packaging/calamares/settings.conf" \
+  "${AIROOTFS}/etc/calamares/settings.conf"
+cp -a "${REPO_ROOT}/packaging/calamares/modules/." \
+  "${AIROOTFS}/etc/calamares/modules/"
+cp -a "${REPO_ROOT}/packaging/calamares/branding/lottusos/." \
+  "${AIROOTFS}/etc/calamares/branding/lottusos/"
+install -Dm644 "${REPO_ROOT}/packaging/boot/plymouth/lottus/logo.png" \
+  "${AIROOTFS}/etc/calamares/branding/lottusos/logo.png"
+cp -a "${AIROOTFS}/etc/calamares/branding/lottusos/." \
+  "${AIROOTFS}/usr/share/calamares/branding/lottusos/"
+install -Dm755 "${REPO_ROOT}/packaging/calamares/lottus-calamares-postinstall" \
+  "${AIROOTFS}/usr/lib/lottus/lottus-calamares-postinstall"
+install -Dm755 "${REPO_ROOT}/packaging/calamares/lottus-calamares-exec" \
+  "${AIROOTFS}/usr/lib/lottus/lottus-calamares-exec"
+install -Dm755 "${REPO_ROOT}/packaging/calamares/lottus-install" \
+  "${AIROOTFS}/usr/local/bin/lottus-install"
+install -Dm644 "${REPO_ROOT}/packaging/calamares/org.lottus.calamares.policy" \
+  "${AIROOTFS}/usr/share/polkit-1/actions/org.lottus.calamares.policy"
+install -Dm755 "${REPO_ROOT}/packaging/desktop/lottus-install.desktop" \
+  "${AIROOTFS}/etc/skel/Desktop/lottus-install.desktop"
+
 for desk in "${REPO_ROOT}/packaging/desktop/"*.desktop; do
   [[ -f "${desk}" ]] || continue
   install -Dm644 "${desk}" "${AIROOTFS}/usr/share/applications/$(basename "${desk}")"
@@ -296,13 +341,15 @@ cp -a "${REPO_ROOT}/packaging/gpu-unlock/." \
 rm -f "${AIROOTFS}/etc/modules-load.d/lottus-gpu-unlock.conf" \
   "${AIROOTFS}/usr/lib/modules-load.d/lottus-gpu-unlock.conf"
 
-# 11. Active LottusOS Binaries (Rust backend/CLI + Native Qt 6/QML lottus-store GUI)
+# 11. Active LottusOS Binaries (Rust backend/CLI + Native Qt 6/QML Store, Welcome & Update Center)
 if [[ -n "${BIN_DIR}" ]]; then
   BINARIES=(
     lottusd
     lottus
     lottus-store-backend
     lottus-store
+    lottus-welcome
+    lottus-update-center
   )
   if [[ "${INCLUDE_LEGACY_GUI}" -eq 1 ]]; then
     BINARIES+=(lottus-view lottus-music lottus-files lottus-control lottus-games lottus-fps lottus-shell)

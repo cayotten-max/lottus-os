@@ -25,7 +25,9 @@ pub mod odrs;
 pub mod ops;
 pub mod polkit;
 pub mod runners;
+pub mod update_center;
 pub mod updates;
+pub mod welcome;
 
 pub use appstream::{
     ARCH_SWCATALOG_ROOT, AppStreamComponent, LocalAppStreamIndex, MAX_ICON_CACHE_BYTES,
@@ -78,8 +80,21 @@ pub use runners::{
     remove_runner_safely, validate_archive_entry_path, validate_tar_tvf_listing,
     verify_bytes_checksum,
 };
+pub use update_center::{
+    MIN_DISCHARGING_BATTERY_PERCENT, MIN_SYSTEM_UPGRADE_FREE_MIB, PostUpgradeVerification,
+    SnapperSnapshot, UPDATE_HELPER_PATH, UPDATE_POLICY_PATH, UpdateHelperAction,
+    UpdatePreflightResult, build_update_helper_command, evaluate_update_preflight,
+    parse_snapper_csv, validate_snapshot_description, verify_post_upgrade_dual_kernel,
+};
 pub use updates::{
     PendingUpdateItem, UnifiedUpdateReport, UpdateHistoryEntry, UpdateLayer, UpdateLayerSummary,
     build_unified_update_report, compute_runner_updates, is_media_gaming_system_package,
     parse_flatpak_updates_tsv, parse_pacman_updates,
+};
+pub use welcome::{
+    AUDIO_MIME_TYPES, DefaultAppAssignment, FEATURED_TIMEZONES, ReconciliationAction,
+    ReconciliationPlan, TimezonePreset, VIDEO_MIME_TYPES, WELCOME_PROFILE_SCHEMA_VERSION,
+    WelcomeCatalogItem, WelcomeCategory, WelcomeInstallKind, WelcomePreset, WelcomeProfile,
+    build_welcome_preset, compute_reconciliation_plan, is_welcome_item_installed,
+    upsert_mimeapps_list, validate_timezone_id, validate_welcome_catalog, welcome_catalog,
 };

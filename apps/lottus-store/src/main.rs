@@ -14,6 +14,8 @@
 mod browse;
 mod media;
 mod ops;
+mod update_center_ops;
+mod welcome_ops;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -26,6 +28,14 @@ use crate::ops::{
     emit_progress, load_history, run_install_package, run_install_runner, run_launch_app,
     run_remove_package, run_remove_runner, run_unified_search, run_updates_apply,
     run_updates_check,
+};
+use crate::update_center_ops::{
+    run_update_center_enable_v3, run_update_center_snapshot_create,
+    run_update_center_snapshot_rollback, run_update_center_status,
+    run_update_center_toggle_gpu_unlock, run_update_center_upgrade_system,
+};
+use crate::welcome_ops::{
+    run_welcome_apply, run_welcome_catalog, run_welcome_plan, run_welcome_skip,
 };
 
 #[derive(Debug, Parser)]
@@ -185,6 +195,56 @@ enum Commands {
     },
     /// Print recent update/install execution history as JSON.
     History,
+    /// Load Lottus Welcome catalog, timezones, presets, and live installed state.
+    WelcomeCatalog,
+    /// Compute the 3-list Lottus Welcome reconciliation preview for a `setup-profile.json` file.
+    WelcomePlan {
+        /// Path to JSON profile file.
+        #[arg(long)]
+        profile_json: PathBuf,
+        /// Simulate offline mode for reconciliation preview.
+        #[arg(long)]
+        offline: bool,
+    },
+    /// Execute Lottus Welcome reconciliation (install selected, enforce safety lock, remove unselected, apply MIME defaults & timezone).
+    WelcomeApply {
+        /// Path to JSON profile file.
+        #[arg(long)]
+        profile_json: PathBuf,
+        /// Force offline mode (local removals & defaults only; blocks removing replaced players).
+        #[arg(long)]
+        offline: bool,
+    },
+    /// Dismiss `~/.config/lottus/first-boot-pending` cleanly without modifying packages.
+    WelcomeSkip,
+    /// Inspect Lottus Update Center snapshots, preflight guardrails & read-only system health diagnostics.
+    UpdateCenterStatus,
+    /// Run Layer 4 transactional base/kernel/NVIDIA upgrade with Btrfs snapshot & dual-kernel DKMS/mkinitcpio verification.
+    UpdateCenterUpgradeSystem {
+        /// Override low-battery warning after explicit confirmation.
+        #[arg(long)]
+        ignore_battery: bool,
+    },
+    /// Create a manual Btrfs snapshot via Polkit helper.
+    UpdateCenterSnapshotCreate {
+        /// Human-readable snapshot description.
+        #[arg(long)]
+        description: String,
+    },
+    /// Trigger assisted Snapper rollback to a specific snapshot ID via Polkit helper.
+    UpdateCenterSnapshotRollback {
+        /// Positive Snapper snapshot ID.
+        #[arg(long)]
+        id: u32,
+    },
+    /// Toggle opt-in `lottus-gpu-unlock` (`--enable true/false`) with automatic Btrfs snapshot.
+    UpdateCenterToggleGpuUnlock {
+        /// Enable (`true`) or disable (`false`).
+        #[arg(long, action = clap::ArgAction::Set)]
+        enable: bool,
+    },
+    /// Enable opt-in `[cachyos-v3]` after AVX2 dry-run check and automatic Btrfs snapshot.
+    UpdateCenterEnableV3,
 }
 
 #[tokio::main]
@@ -204,6 +264,7 @@ fn print_json<T: serde::Serialize>(val: &T) -> Result<(), String> {
     Ok(())
 }
 
+#[allow(clippy::too_many_lines)]
 async fn dispatch(cmd: Commands) -> Result<(), String> {
     match cmd {
         Commands::Catalog {
@@ -293,6 +354,42 @@ async fn dispatch(cmd: Commands) -> Result<(), String> {
             run_updates_apply(&layer).await.map_err(|e| e.to_string())
         }
         Commands::History => print_json(&load_history()),
+        Commands::WelcomeCatalog => print_json(&run_welcome_catalog()),
+        Commands::WelcomePlan {
+            profile_json,
+            offline,
+        } => {
+            let plan = run_welcome_plan(&profile_json, offline)
+                .await
+                .map_err(|e| e.to_string())?;
+            print_json(&plan)
+        }
+        Commands::WelcomeApply {
+            profile_json,
+            offline,
+        } => run_welcome_apply(&profile_json, offline)
+            .await
+            .map_err(|e| e.to_string()),
+        Commands::WelcomeSkip => {
+            run_welcome_skip();
+            Ok(())
+        }
+        Commands::UpdateCenterStatus => print_json(&run_update_center_status()),
+        Commands::UpdateCenterUpgradeSystem { ignore_battery } => {
+            let gate =
+                run_update_center_upgrade_system(ignore_battery).map_err(|e| e.to_string())?;
+            print_json(&gate)
+        }
+        Commands::UpdateCenterSnapshotCreate { description } => {
+            run_update_center_snapshot_create(&description).map_err(|e| e.to_string())
+        }
+        Commands::UpdateCenterSnapshotRollback { id } => {
+            run_update_center_snapshot_rollback(id).map_err(|e| e.to_string())
+        }
+        Commands::UpdateCenterToggleGpuUnlock { enable } => {
+            run_update_center_toggle_gpu_unlock(enable).map_err(|e| e.to_string())
+        }
+        Commands::UpdateCenterEnableV3 => run_update_center_enable_v3().map_err(|e| e.to_string()),
     }
 }
 
@@ -309,6 +406,7 @@ mod tests {
     };
 
     #[test]
+    #[allow(clippy::too_many_lines)]
     fn cli_parses_all_store_backend_subcommands() {
         assert!(Cli::try_parse_from(["lottus-store-backend", "catalog", "--offline"]).is_ok());
         assert!(
@@ -373,6 +471,47 @@ mod tests {
                 .is_ok()
         );
         assert!(Cli::try_parse_from(["lottus-store-backend", "history"]).is_ok());
+        assert!(Cli::try_parse_from(["lottus-store-backend", "welcome-catalog"]).is_ok());
+        assert!(
+            Cli::try_parse_from([
+                "lottus-store-backend",
+                "welcome-plan",
+                "--profile-json",
+                "profile.json",
+                "--offline"
+            ])
+            .is_ok()
+        );
+        assert!(Cli::try_parse_from(["lottus-store-backend", "welcome-skip"]).is_ok());
+        assert!(Cli::try_parse_from(["lottus-store-backend", "update-center-status"]).is_ok());
+        assert!(
+            Cli::try_parse_from([
+                "lottus-store-backend",
+                "update-center-snapshot-create",
+                "--description",
+                "Ponto manual"
+            ])
+            .is_ok()
+        );
+        assert!(
+            Cli::try_parse_from([
+                "lottus-store-backend",
+                "update-center-snapshot-rollback",
+                "--id",
+                "4"
+            ])
+            .is_ok()
+        );
+        assert!(
+            Cli::try_parse_from([
+                "lottus-store-backend",
+                "update-center-toggle-gpu-unlock",
+                "--enable",
+                "false"
+            ])
+            .is_ok()
+        );
+        assert!(Cli::try_parse_from(["lottus-store-backend", "update-center-enable-v3"]).is_ok());
     }
 
     #[test]

@@ -1,0 +1,16 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Lottus Welcome
+Name[pt_BR]=Lottus Welcome
+GenericName=First Boot Setup Assistant
+GenericName[pt_BR]=Assistente de Configuração Inicial
+Comment=Configure timezone, media players, gaming extras and Dev & AI tools on LottusOS
+Comment[pt_BR]=Escolha fuso horário, players de mídia, extras Gaming e ferramentas Dev & IA
+Exec=/usr/bin/lottus-welcome
+Icon=lottus-store
+Terminal=false
+Categories=System;Settings;
+Keywords=welcome;setup;timezone;gaming;dev;ai;lottus;
+StartupWMClass=lottus-welcome
+StartupNotify=true

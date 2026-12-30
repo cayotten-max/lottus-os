@@ -1,0 +1,262 @@
+#!/usr/bin/env bash
+# LottusOS 1.0 Obsidian — Scoped Polkit Privileged Helper for Lottus Update Center
+# Installed at /usr/bin/lottus-update-pkexec-helper (0755, root:root).
+# Security invariants:
+#   - Executed ONLY via pkexec (UI never runs as root).
+#   - Zero shell string concatenation / zero eval; strict argv allowlist.
+#   - Enforces /var/lib/pacman/db.lck check, >= 2048 MiB free space on /, battery guard on laptops,
+#     automatic Btrfs pre/post snapshots via snapper, and dual-kernel mkinitcpio + dkms status verification.
+
+set -euo pipefail
+
+export PATH="/usr/sbin:/usr/bin:/sbin:/bin"
+export LC_ALL="C.UTF-8"
+
+LOCK_FILE="/var/lib/pacman/db.lck"
+MIN_FREE_MIB=2048
+MIN_BATTERY_PCT=20
+
+usage() {
+  cat <<'EOF'
+Usage: lottus-update-pkexec-helper <action> [args...]
+Allowed actions:
+  upgrade-system [--ignore-battery]  Atomic Layer 4 upgrade with Btrfs snapshot, mkinitcpio & dual-kernel DKMS verification
+  snapshot-list                      List Snapper Btrfs snapshots (--csvout)
+  snapshot-create <description>      Create manual Btrfs snapshot with validated description
+  snapshot-rollback <id>             Run snapper rollback <id> on installed Btrfs root
+  set-timezone <Area/City>           Apply validated IANA timezone via timedatectl
+  toggle-gpu-unlock <enable|disable> Opt-in toggle for lottus.gpu_unlock=1/0 with automatic Btrfs snapshot
+  enable-x86-64-v3                   Opt-in [cachyos-v3] activation after --dry-run AVX2 check & Btrfs snapshot
+EOF
+}
+
+require_installed_system() {
+  if [[ -d /run/archiso ]]; then
+    echo "ERROR: Operação reservada ao sistema instalado (bloqueada no Live ISO para proteger o overlayfs)." >&2
+    exit 5
+  fi
+}
+
+check_pacman_lock() {
+  if [[ -e "${LOCK_FILE}" ]]; then
+    echo "ERROR: Pacman travado (${LOCK_FILE}). Aguarde outra transação concluir." >&2
+    exit 3
+  fi
+}
+
+check_free_space() {
+  local avail_mib
+  avail_mib="$(df -Pm / | awk 'NR==2 {print $4}')"
+  if [[ -z "${avail_mib}" ]] || [[ "${avail_mib}" -lt "${MIN_FREE_MIB}" ]]; then
+    echo "ERROR: Espaço livre insuficiente em /: ${avail_mib:-0} MiB (mínimo ${MIN_FREE_MIB} MiB)." >&2
+    exit 6
+  fi
+}
+
+check_battery_guard() {
+  local ignore_battery="$1"
+  [[ "${ignore_battery}" -eq 1 ]] && return 0
+  local bat status cap
+  for bat in /sys/class/power_supply/*; do
+    [[ -d "${bat}" ]] || continue
+    [[ "$(cat "${bat}/type" 2>/dev/null || true)" == "Battery" ]] || continue
+    status="$(cat "${bat}/status" 2>/dev/null || true)"
+    cap="$(cat "${bat}/capacity" 2>/dev/null || echo 100)"
+    if [[ "${status}" == "Discharging" ]] && [[ "${cap}" -lt "${MIN_BATTERY_PCT}" ]]; then
+      echo "ERROR: Bateria baixa (${cap}% descarregando). Conecte o carregador antes de atualizar o sistema." >&2
+      exit 7
+    fi
+  done
+}
+
+validate_description() {
+  local desc="$1"
+  if [[ -z "${desc}" || "${#desc}" -gt 120 || "${desc}" == -* ]]; then
+    echo "ERROR: Descrição de snapshot inválida." >&2
+    exit 2
+  fi
+  if [[ "${desc}" =~ [\`\$\;\|\&\<\>\\] ]]; then
+    echo "ERROR: Descrição de snapshot contém caracteres não permitidos." >&2
+    exit 2
+  fi
+}
+
+validate_snapshot_id() {
+  local id="$1"
+  if [[ ! "${id}" =~ ^[1-9][0-9]{0,7}$ ]]; then
+    echo "ERROR: Snapshot ID inválido rejeitado: '${id}'" >&2
+    exit 2
+  fi
+}
+
+validate_timezone() {
+  local tz="$1"
+  if [[ ! "${tz}" =~ ^[A-Za-z0-9_+-]+(/[A-Za-z0-9_+-]+){0,2}$ ]]; then
+    echo "ERROR: Fuso horário inválido rejeitado: '${tz}'" >&2
+    exit 2
+  fi
+  if [[ ! -f "/usr/share/zoneinfo/${tz}" ]]; then
+    echo "ERROR: Fuso horário não encontrado em /usr/share/zoneinfo/${tz}." >&2
+    exit 2
+  fi
+}
+
+has_btrfs_snapper() {
+  [[ -f /etc/snapper/configs/root ]] && command -v snapper >/dev/null 2>&1
+}
+
+if [[ $# -lt 1 ]]; then
+  usage >&2
+  exit 2
+fi
+
+ACTION="$1"
+shift
+
+case "${ACTION}" in
+  -h|--help)
+    usage
+    exit 0
+    ;;
+  upgrade-system)
+    IGNORE_BAT=0
+    if [[ "${1:-}" == "--ignore-battery" ]]; then
+      IGNORE_BAT=1
+      shift
+    fi
+    if [[ $# -ne 0 ]]; then
+      echo "ERROR: Argumento inesperado em upgrade-system." >&2
+      exit 2
+    fi
+    require_installed_system
+    check_pacman_lock
+    check_free_space
+    check_battery_guard "${IGNORE_BAT}"
+
+    PRE_ID=""
+    if has_btrfs_snapper; then
+      PRE_ID="$(snapper -c root create --type pre --cleanup-algorithm number --print-number --description "Antes de atualizar: Sistema Base + Kernels + NVIDIA" || true)"
+      if [[ -n "${PRE_ID}" ]]; then
+        echo "LOTTUS_PRE_SNAPSHOT=${PRE_ID}"
+      fi
+    fi
+
+    /usr/bin/pacman -Syu --noconfirm
+
+    if [[ -n "${PRE_ID}" ]] && has_btrfs_snapper; then
+      snapper -c root create --type post --pre-number "${PRE_ID}" --cleanup-algorithm number --description "Após atualizar: Sistema Base + Kernels + NVIDIA" || true
+    fi
+
+    MK_OK=0
+    if /usr/bin/mkinitcpio -P; then
+      MK_OK=1
+    fi
+    echo "LOTTUS_MKINITCPIO_OK=${MK_OK}"
+
+    if [[ -x /usr/bin/grub-mkconfig && -d /boot/grub ]]; then
+      /usr/bin/grub-mkconfig -o /boot/grub/grub.cfg || true
+    fi
+
+    echo "--- dkms status ---"
+    /usr/bin/dkms status || true
+    if [[ "${MK_OK}" -ne 1 ]]; then
+      echo "ERROR: mkinitcpio -P falhou após a atualização. Reverta para o snapshot #${PRE_ID:-prévio} antes de reiniciar." >&2
+      exit 8
+    fi
+    ;;
+  snapshot-list)
+    if ! has_btrfs_snapper; then
+      exit 0
+    fi
+    exec /usr/bin/snapper -c root --csvout list
+    ;;
+  snapshot-create)
+    if [[ $# -ne 1 ]]; then
+      echo "ERROR: snapshot-create requer exatamente 1 descrição." >&2
+      exit 2
+    fi
+    require_installed_system
+    validate_description "$1"
+    if ! has_btrfs_snapper; then
+      echo "ERROR: Snapper Btrfs não configurado neste sistema." >&2
+      exit 5
+    fi
+    exec /usr/bin/snapper -c root create --type single --cleanup-algorithm number --description "$1"
+    ;;
+  snapshot-rollback)
+    if [[ $# -ne 1 ]]; then
+      echo "ERROR: snapshot-rollback requer exatamente 1 ID numérico." >&2
+      exit 2
+    fi
+    require_installed_system
+    validate_snapshot_id "$1"
+    if ! has_btrfs_snapper; then
+      echo "ERROR: Snapper Btrfs não configurado neste sistema." >&2
+      exit 5
+    fi
+    /usr/bin/snapper rollback "$1"
+    if [[ -x /usr/bin/grub-mkconfig && -d /boot/grub ]]; then
+      /usr/bin/grub-mkconfig -o /boot/grub/grub.cfg || true
+    fi
+    ;;
+  set-timezone)
+    if [[ $# -ne 1 ]]; then
+      echo "ERROR: set-timezone requer exatamente 1 fuso horário." >&2
+      exit 2
+    fi
+    validate_timezone "$1"
+    exec /usr/bin/timedatectl set-timezone "$1"
+    ;;
+  toggle-gpu-unlock)
+    if [[ $# -ne 1 || ( "$1" != "enable" && "$1" != "disable" ) ]]; then
+      echo "ERROR: toggle-gpu-unlock aceita apenas 'enable' ou 'disable'." >&2
+      exit 2
+    fi
+    require_installed_system
+    MODE="$1"
+    if has_btrfs_snapper; then
+      snapper -c root create --type single --cleanup-algorithm number --description "Antes de alterar lottus-gpu-unlock (${MODE})" || true
+    fi
+    if [[ -x /usr/bin/lottus-gpu-unlock-ctl ]]; then
+      /usr/bin/lottus-gpu-unlock-ctl "${MODE}" || true
+    fi
+    if [[ -f /etc/default/grub ]]; then
+      TARGET_VAL="0"
+      [[ "${MODE}" == "enable" ]] && TARGET_VAL="1"
+      if grep -q 'lottus\.gpu_unlock=[01]' /etc/default/grub; then
+        sed -i "s|lottus\.gpu_unlock=[01]|lottus.gpu_unlock=${TARGET_VAL}|g" /etc/default/grub
+      else
+        sed -i "s|^GRUB_CMDLINE_LINUX_DEFAULT=\"|GRUB_CMDLINE_LINUX_DEFAULT=\"lottus.gpu_unlock=${TARGET_VAL} |" /etc/default/grub
+      fi
+      if [[ -x /usr/bin/grub-mkconfig && -d /boot/grub ]]; then
+        /usr/bin/grub-mkconfig -o /boot/grub/grub.cfg
+      fi
+    fi
+    ;;
+  enable-x86-64-v3)
+    if [[ $# -ne 0 ]]; then
+      echo "ERROR: enable-x86-64-v3 não aceita argumentos extras." >&2
+      exit 2
+    fi
+    require_installed_system
+    check_pacman_lock
+    if [[ ! -x /usr/local/bin/lottus-enable-x86-64-v3 ]]; then
+      echo "ERROR: Script /usr/local/bin/lottus-enable-x86-64-v3 não encontrado." >&2
+      exit 5
+    fi
+    DRY_OUT="$(/usr/local/bin/lottus-enable-x86-64-v3 --dry-run)"
+    if ! grep -Fq "dry_run_v3_supported" <<< "${DRY_OUT}"; then
+      echo "ERROR: Esta CPU não suporta x86-64-v3 (AVX2). Alteração abortada com segurança." >&2
+      exit 9
+    fi
+    if has_btrfs_snapper; then
+      snapper -c root create --type single --cleanup-algorithm number --description "Antes de habilitar repositorios x86-64-v3" || true
+    fi
+    exec /usr/local/bin/lottus-enable-x86-64-v3 --apply
+    ;;
+  *)
+    echo "ERROR: Ação não permitida rejeitada: '${ACTION}'" >&2
+    usage >&2
+    exit 2
+    ;;
+esac
