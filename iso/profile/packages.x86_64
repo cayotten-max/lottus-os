@@ -1,20 +1,30 @@
 # ==============================================================================
 # LottusOS 1.0 Obsidian — KDE Plasma 6 Wayland Live/Daily ISO Package Manifest
-# Architecture: KDE Plasma 6 Wayland (Big Sur Purple Obsidian, ZERO GNOME/Niri/Hyprland),
-# NVIDIA Wayland HDR, PipeWire + EasyEffects Audio, Steam/MangoHud/Gamescope Gaming,
-# SF Pro Rounded + complete Unicode/Emoji font coverage, and Rust system daemons/CLI.
+# Architecture:
+#   - Official CachyOS base (generic x86_64) + Arch Linux [core]/[extra]/[multilib]
+#   - Dual Kernel Strategy: linux-cachyos (primary gaming) + linux-lts (recovery)
+#   - KDE Plasma 6 Wayland (Big Sur Purple Obsidian, ZERO GNOME/Niri/Hyprland)
+#   - Native KDE apps (Dolphin, Gwenview, Elisa, Haruna, System Settings) + MangoHud/GOverlay
+#   - Lean Rust layer: lottusd, lottus-cli & lottus-store (native Plasma 6 replaces duplicated GUIs)
+#   - Anti-breakage & security foundation: Btrfs + Snapper + snap-pac + grub-btrfs + UFW
 # ==============================================================================
 
-# --- Core Arch Base & Firmware ---
+# --- Core Arch & CachyOS Keyring/Base ---
 base
 systemd-sysvcompat
-linux
-linux-headers
+cachyos-keyring
+cachyos-mirrorlist
+linux-cachyos
+linux-cachyos-headers
+linux-lts
+linux-lts-headers
 linux-firmware
 mkinitcpio
 mkinitcpio-archiso
 intel-ucode
 amd-ucode
+scx-scheds
+cpupower
 sudo
 bash-completion
 zsh
@@ -22,11 +32,14 @@ curl
 git
 nano
 
-# --- NVIDIA Wayland + 4K HDR Driver Stack (DKMS Ready) ---
+# --- NVIDIA Wayland + 4K HDR Driver Stack (DKMS across Clang linux-cachyos + GCC linux-lts) ---
 dkms
 gcc
 make
 patch
+clang
+llvm
+lld
 nvidia-open-dkms
 nvidia-utils
 lib32-nvidia-utils
@@ -42,6 +55,7 @@ plasma-nm
 plasma-pa
 bluedevil
 dolphin
+gwenview
 konsole
 kate
 spectacle
@@ -68,7 +82,7 @@ firefox
 elisa
 haruna
 
-# --- Wayland, Vulkan & Rust App Runtime Libraries ---
+# --- Wayland, Vulkan & Rust App Runtime Libraries (lottus-store) ---
 wayland
 xorg-xwayland
 vulkan-icd-loader
@@ -98,7 +112,7 @@ gst-plugins-bad
 gst-plugins-ugly
 gst-libav
 
-# --- Gaming, HDR & FPS Stack ---
+# --- Gaming, HDR & FPS Stack (MangoHud / GOverlay) ---
 steam
 gamemode
 lib32-gamemode
@@ -108,7 +122,7 @@ goverlay
 gamescope
 flatpak
 
-# --- Boot, Splash, Networking, Bluetooth & ZRAM ---
+# --- Boot, Splash, Networking, Bluetooth, Firewall & ZRAM ---
 plymouth
 grub
 efibootmgr
@@ -116,12 +130,17 @@ syslinux
 networkmanager
 bluez
 bluez-utils
+ufw
 zram-generator
 dbus-broker
 dbus-broker-units
 
-# --- Storage, Partitioning & OS Installation ---
+# --- Anti-Breakage Btrfs Snapshots, Partitioning & OS Installation Foundation ---
 btrfs-progs
+snapper
+snap-pac
+grub-btrfs
+inotify-tools
 dosfstools
 e2fsprogs
 gptfdisk

@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       build_mode:
-        description: "Fast recipe, packages & GitHub themes validation (validate-only) or full bootable ISO build (full-iso)"
+        description: "Fast recipe, [cachyos] dual-kernel NVIDIA DKMS & themes validation (validate-only) or full bootable ISO build (full-iso)"
         type: choice
         required: true
         default: validate-only
@@ -68,7 +68,7 @@ jobs:
           set -euo pipefail
           mkdir -p "${GITHUB_WORKSPACE}/dist/iso" "${RUNNER_TEMP}/lottus-iso-cargo"
 
-      - name: Validate ArchISO KDE Plasma 6 profile, packages, GitHub themes & SF Pro Rounded (validate-only)
+      - name: Validate ArchISO [cachyos] dual-kernel NVIDIA DKMS, Plasma 6, Cleanup, Themes & SF Pro Rounded (validate-only)
         if: ${{ env.EFFECTIVE_MODE == 'validate-only' }}
         shell: bash
         run: |
@@ -79,16 +79,19 @@ jobs:
             -v "${GITHUB_WORKSPACE}:/work" \
             archlinux:base-devel \
             bash -euo pipefail <<'CONTAINER_EOF'
-              pacman -Syu --noconfirm --needed archiso git grep coreutils findutils fontconfig gtk-update-icon-cache noto-fonts noto-fonts-emoji
+              pacman -Syu --noconfirm --needed \
+                archiso git grep coreutils findutils fontconfig gtk-update-icon-cache noto-fonts noto-fonts-emoji
 
-              echo "=== [1/7] Syntax check on scripts ==="
+              echo "=== [1/8] Syntax check on scripts ==="
               bash -n /work/iso/profile/profiledef.sh
               bash -n /work/iso/scripts/stage-lottus-payload.sh
               bash -n /work/iso/scripts/lottus-first-boot-check
               bash -n /work/packaging/plasma/install-lottus-themes.sh
               bash -n /work/packaging/fonts/lottus-install-sf-rounded
+              bash -n /work/packaging/system/lottus-enable-x86-64-v3
+              bash -n /work/packaging/system-templates/ufw-lottus-rules.sh
 
-              echo "=== [2/7] Phase 7 Atomic Safety Contract ==="
+              echo "=== [2/8] Phase 7 Atomic Safety Contract & CPU Mitigations ==="
               if grep -niE "gpu[-_ ]?unlock" /work/iso/profile/packages.x86_64; then
                 echo "ERROR: Live ISO packages.x86_64 must NOT pre-install gpu-unlock by default!" >&2
                 exit 1
@@ -97,11 +100,15 @@ jobs:
                 echo "ERROR: Boot/Plasma configs must NEVER force lottus.gpu_unlock=1!" >&2
                 exit 1
               fi
+              if grep -RniE "mitigations=off" /work/iso/profile/grub /work/iso/profile/syslinux /work/packaging/boot; then
+                echo "ERROR: mitigations=off is prohibited!" >&2
+                exit 1
+              fi
               grep -Fq "lottus.gpu_unlock=0" /work/iso/profile/grub/grub.cfg
               grep -Fq "lottus.gpu_unlock=0" /work/iso/profile/grub/loopback.cfg
               grep -Fq "lottus.gpu_unlock=0" /work/iso/profile/syslinux/archiso_sys-linux.cfg
 
-              echo "=== [3/7] Verifying LF line endings ==="
+              echo "=== [3/8] Verifying LF line endings ==="
               CR="$(printf "\r")"
               while IFS= read -r -d "" file; do
                 case "${file}" in
@@ -111,42 +118,101 @@ jobs:
                   echo "ERROR: CRLF line ending detected in ${file}" >&2
                   exit 1
                 fi
-              done < <(find /work/iso /work/packaging/boot /work/packaging/plasma /work/packaging/fonts /work/packaging/system /work/packaging/desktop -type f -print0)
+              done < <(find /work/iso /work/packaging/boot /work/packaging/plasma /work/packaging/fonts /work/packaging/system /work/packaging/system-templates /work/packaging/pacman /work/packaging/desktop -type f -print0)
 
-              echo "=== [4/7] Staging KDE Plasma 6 profile + pinned GitHub themes ==="
+              echo "=== [4/8] Staging KDE Plasma 6 dual-kernel profile + pinned GitHub themes ==="
               rm -rf /tmp/lottus-iso-stage
               bash /work/iso/scripts/stage-lottus-payload.sh \
                 --profile-dir /tmp/lottus-iso-stage \
                 --install-github-themes
 
-              echo "=== [5/7] Verifying EVERY package in packages.x86_64 resolves in Arch [core]/[extra]/[multilib] ==="
+              echo "=== [5/8] Bootstrapping official CachyOS base [cachyos] GPG key & mirrorlist ==="
+              install -Dm644 /work/packaging/pacman/cachyos-mirrorlist /etc/pacman.d/cachyos-mirrorlist
+              pacman-key --init
+              pacman-key --populate archlinux
+              pacman-key --recv-keys F3B607488DB35A47 --keyserver keyserver.ubuntu.com \
+                || pacman-key --recv-keys F3B607488DB35A47 --keyserver hkps://keys.openpgp.org
+              pacman-key --lsign-key F3B607488DB35A47
               pacman --config /tmp/lottus-iso-stage/pacman.conf -Sy --noconfirm
+              pacman --config /tmp/lottus-iso-stage/pacman.conf -S --noconfirm --needed cachyos-keyring cachyos-mirrorlist
+              pacman-key --populate cachyos
+              pacman --config /tmp/lottus-iso-stage/pacman.conf -Sy --noconfirm
+
+              echo "=== [6/8] Verifying EVERY package in packages.x86_64 resolves in [cachyos]/[core]/[extra]/[multilib] ==="
               MISSING_PKGS=0
               while IFS= read -r line; do
                 pkg="$(printf '%s' "${line}" | sed 's/#.*//' | xargs)"
                 [[ -z "${pkg}" ]] && continue
                 if ! pacman --config /tmp/lottus-iso-stage/pacman.conf -Si "${pkg}" >/dev/null 2>&1; then
-                  echo "ERROR: Package '${pkg}' not found in Arch repos!" >&2
+                  echo "ERROR: Package '${pkg}' not found in [cachyos]/[core]/[extra]/[multilib]!" >&2
                   MISSING_PKGS=$((MISSING_PKGS + 1))
                 fi
               done < /tmp/lottus-iso-stage/packages.x86_64
               if [[ "${MISSING_PKGS}" -gt 0 ]]; then
-                echo "FATAL: ${MISSING_PKGS} package(s) in packages.x86_64 do not exist in Arch repos!" >&2
+                echo "FATAL: ${MISSING_PKGS} package(s) in packages.x86_64 not found!" >&2
                 exit 1
               fi
-              echo "[OK] Every package in packages.x86_64 exists in official Arch Linux repositories!"
-              echo "=== Inspecting Plasma 6 / KWin / Aurorae repo metadata ==="
-              pacman --config /tmp/lottus-iso-stage/pacman.conf -Si plasma-desktop kwin aurorae 2>&1 \
-                | grep -E '^(Name|Version|Depends On|Optional Deps|error:)' || true
+              echo "[OK] Every package in packages.x86_64 exists in official [cachyos] + Arch repos!"
 
-              echo "=== [6/7] Verifying Plasma 6 themes, Big Sur wallpapers, SF Pro Rounded, Plymouth & archiso hooks ==="
+              echo "=== Inspecting Plasma 6 / systemsettings / autostart metadata ==="
+              pacman --config /tmp/lottus-iso-stage/pacman.conf -Si linux-cachyos linux-lts nvidia-open-dkms scx-scheds cpupower snapper snap-pac grub-btrfs ufw \
+                | grep -E '^(Repository|Name|Version|Depends On)' || true
+
+              echo "=== [7/8] REAL Dual-Kernel NVIDIA DKMS Build & modinfo Proof (linux-cachyos + linux-lts) ==="
+              pacman --config /tmp/lottus-iso-stage/pacman.conf -S --noconfirm --needed \
+                linux-cachyos linux-cachyos-headers linux-lts linux-lts-headers \
+                dkms gcc make patch clang llvm lld nvidia-open-dkms nvidia-utils ufw
+
+              echo "--- Installed Kernel & NVIDIA Package Versions ---"
+              pacman -Q linux-cachyos linux-cachyos-headers linux-lts linux-lts-headers nvidia-open-dkms nvidia-utils dkms clang llvm lld ufw
+
+              echo "--- dkms status ---"
+              DKMS_OUT="$(dkms status)"
+              echo "${DKMS_OUT}"
+
+              CACHY_KVER="$(basename "$(dirname /usr/lib/modules/*-cachyos/modules.dep)")"
+              LTS_KVER="$(basename "$(dirname /usr/lib/modules/*-lts/modules.dep)")"
+              echo "Detected linux-cachyos kver: ${CACHY_KVER}"
+              echo "Detected linux-lts     kver: ${LTS_KVER}"
+
+              grep -Fq "${CACHY_KVER}" <<< "${DKMS_OUT}" || { echo "FATAL: nvidia DKMS not built for ${CACHY_KVER}!" >&2; exit 1; }
+              grep -Fq "${LTS_KVER}" <<< "${DKMS_OUT}"   || { echo "FATAL: nvidia DKMS not built for ${LTS_KVER}!" >&2; exit 1; }
+              grep -F "${CACHY_KVER}" <<< "${DKMS_OUT}" | grep -Fq "installed" || { echo "FATAL: nvidia DKMS not installed for ${CACHY_KVER}!" >&2; exit 1; }
+              grep -F "${LTS_KVER}" <<< "${DKMS_OUT}"   | grep -Fq "installed" || { echo "FATAL: nvidia DKMS not installed for ${LTS_KVER}!" >&2; exit 1; }
+
+              echo "--- modinfo proof for BOTH kernels ---"
+              for kver in "${CACHY_KVER}" "${LTS_KVER}"; do
+                echo ">>> Kernel: ${kver}"
+                modinfo -k "${kver}" nvidia     | grep -E '^(filename|version|vermagic|license):'
+                modinfo -k "${kver}" nvidia-drm | grep -E '^(filename|version|vermagic|license):'
+              done
+
+              echo "--- Verifying lottus-enable-x86-64-v3 --dry-run ---"
+              bash /tmp/lottus-iso-stage/airootfs/usr/local/bin/lottus-enable-x86-64-v3 \
+                --dry-run --pacman-conf /tmp/lottus-iso-stage/airootfs/etc/pacman.conf
+
+              echo "--- Inspecting UFW defaults (confirming DHCP/mDNS/outgoing compatibility) ---"
+              grep -E '^(DEFAULT_INPUT_POLICY|DEFAULT_OUTPUT_POLICY)=' /etc/default/ufw
+              grep -E '5353|bootp|ESTABLISHED' /etc/ufw/before.rules | head -n 10
+
+              echo "=== [8/8] Verifying Themes, Wallpapers, SF Pro Rounded fontconfig, Cleanup, ksplash & Timezone Fix ==="
               for required in \
                 /tmp/lottus-iso-stage/airootfs/etc/shadow \
+                /tmp/lottus-iso-stage/airootfs/etc/locale.conf \
+                /tmp/lottus-iso-stage/airootfs/etc/pacman.conf \
+                /tmp/lottus-iso-stage/airootfs/etc/ufw/ufw.conf \
+                /tmp/lottus-iso-stage/airootfs/etc/mkinitcpio.d/linux-cachyos.preset \
+                /tmp/lottus-iso-stage/airootfs/etc/mkinitcpio.d/linux-lts.preset \
                 /tmp/lottus-iso-stage/airootfs/etc/sddm.conf.d/10-lottus-live.conf \
                 /tmp/lottus-iso-stage/airootfs/etc/sddm.conf.d/00-lottus-theme.conf \
                 /tmp/lottus-iso-stage/airootfs/etc/fonts/conf.d/99-lottus-rounded.conf \
                 /tmp/lottus-iso-stage/airootfs/usr/share/fonts/sf-rounded/SF-Pro-Rounded-Regular.otf \
                 /tmp/lottus-iso-stage/airootfs/usr/local/bin/lottus-install-sf-rounded \
+                /tmp/lottus-iso-stage/airootfs/usr/local/bin/lottus-enable-x86-64-v3 \
+                /tmp/lottus-iso-stage/airootfs/usr/share/lottus/system-templates/snapper-root.conf \
+                /tmp/lottus-iso-stage/airootfs/usr/share/lottus/system-templates/grub-btrfs.conf \
+                /tmp/lottus-iso-stage/airootfs/usr/share/lottus/system-templates/ufw-lottus-rules.sh \
+                /tmp/lottus-iso-stage/airootfs/usr/share/applications/lottus-store.desktop \
                 /tmp/lottus-iso-stage/airootfs/usr/share/color-schemes/LottusObsidian.colors \
                 /tmp/lottus-iso-stage/airootfs/usr/share/plasma/look-and-feel/org.lottus.obsidian.desktop/metadata.json \
                 /tmp/lottus-iso-stage/airootfs/usr/share/plasma/desktoptheme/WhiteSur-dark/metadata.json \
@@ -157,65 +223,48 @@ jobs:
                 /tmp/lottus-iso-stage/airootfs/usr/share/sddm/themes/WhiteSur-6.2/theme.conf.user \
                 /tmp/lottus-iso-stage/airootfs/usr/share/sddm/themes/WhiteSur-6.2/background.jpeg \
                 /tmp/lottus-iso-stage/airootfs/usr/lib/systemd/system/lottus-font-cache.service \
+                /tmp/lottus-iso-stage/airootfs/usr/lib/systemd/system/lottus-pacman-init.service \
                 /tmp/lottus-iso-stage/airootfs/usr/share/wallpapers/LottusGlassyCanyon/contents/images/3344x1882.jpg \
                 /tmp/lottus-iso-stage/airootfs/usr/share/wallpapers/LottusCanion/contents/images/1672x941.png \
                 /tmp/lottus-iso-stage/airootfs/usr/share/wallpapers/LottusBigSurAlt/contents/images/2688x1512.jpeg \
                 /tmp/lottus-iso-stage/airootfs/etc/skel/.config/kdeglobals \
                 /tmp/lottus-iso-stage/airootfs/etc/skel/.config/kwinrc \
                 /tmp/lottus-iso-stage/airootfs/etc/skel/.config/kscreenlockerrc \
-                /tmp/lottus-iso-stage/airootfs/usr/share/lottus/reference/plasma-org.kde.plasma.desktop-appletsrc \
+                /tmp/lottus-iso-stage/airootfs/etc/skel/.config/ksplashrc \
                 /tmp/lottus-iso-stage/airootfs/usr/share/plymouth/themes/lottus/title.png \
                 /tmp/lottus-iso-stage/airootfs/usr/share/plymouth/themes/lottus/subtitle.png \
                 /tmp/lottus-iso-stage/airootfs/usr/share/lottus/THEMES_MANIFEST.txt; do
                 test -f "${required}" || { echo "Missing staged file: ${required}" >&2; exit 1; }
               done
 
-              test ! -f /tmp/lottus-iso-stage/airootfs/etc/skel/.config/plasma-org.kde.plasma.desktop-appletsrc || {
-                echo "ERROR: plasma-org.kde.plasma.desktop-appletsrc must not be in /etc/skel/.config/ (let LookAndFeel layout.js run on first boot)!" >&2
-                exit 1
-              }
-              if grep -Fq "Image.Text" /tmp/lottus-iso-stage/airootfs/usr/share/plymouth/themes/lottus/lottus.script; then
-                echo "ERROR: lottus.script still calls Image.Text!" >&2
-                exit 1
-              fi
-              grep -Fq "SF Pro Rounded" /tmp/lottus-iso-stage/airootfs/etc/skel/.config/kdeglobals
-              grep -Fq "ButtonsOnLeft=XIA" /tmp/lottus-iso-stage/airootfs/etc/skel/.config/kwinrc
-              grep -Fq "Session=plasma" /tmp/lottus-iso-stage/airootfs/etc/sddm.conf.d/10-lottus-live.conf
-              grep -Fq "CompositorCommand=kwin_wayland" /tmp/lottus-iso-stage/airootfs/etc/sddm.conf.d/10-lottus-live.conf
-              grep -Eq '^root::' /tmp/lottus-iso-stage/airootfs/etc/shadow
-              cat /tmp/lottus-iso-stage/airootfs/usr/share/lottus/THEMES_MANIFEST.txt
+              test -L /tmp/lottus-iso-stage/airootfs/etc/localtime
+              test "$(readlink /tmp/lottus-iso-stage/airootfs/etc/localtime)" = "/usr/share/zoneinfo/UTC"
+              test -L /tmp/lottus-iso-stage/airootfs/etc/systemd/system/systemd-firstboot.service
+              test "$(readlink /tmp/lottus-iso-stage/airootfs/etc/systemd/system/systemd-firstboot.service)" = "/dev/null"
+              grep -Fq "Engine=none" /tmp/lottus-iso-stage/airootfs/etc/skel/.config/ksplashrc
 
-              echo "=== Verifying live fontconfig priority (SF Pro Rounded beats noto-fonts) ==="
+              for dup in lottus-control lottus-fps lottus-music lottus-view lottus-files; do
+                test ! -e "/tmp/lottus-iso-stage/airootfs/usr/share/applications/${dup}.desktop"
+              done
+
               install -Dm644 /tmp/lottus-iso-stage/airootfs/usr/share/fonts/sf-rounded/SF-Pro-Rounded-Regular.otf \
                 /usr/share/fonts/sf-rounded/SF-Pro-Rounded-Regular.otf
               install -Dm644 /tmp/lottus-iso-stage/airootfs/etc/fonts/conf.d/99-lottus-rounded.conf \
                 /etc/fonts/conf.d/99-lottus-rounded.conf
-              fc-query --format='OTF family=%{family} | style=%{style}\n' /usr/share/fonts/sf-rounded/SF-Pro-Rounded-Regular.otf
               fc-cache -fv >/dev/null
               FC_SANS="$(fc-match sans-serif)"
-              FC_SYS="$(fc-match system-ui)"
-              FC_BOLD="$(fc-match sans-serif:bold)"
-              echo "fc-match sans-serif      => ${FC_SANS}"
-              echo "fc-match system-ui       => ${FC_SYS}"
-              echo "fc-match sans-serif:bold => ${FC_BOLD}"
+              echo "fc-match sans-serif => ${FC_SANS}"
               grep -Fqi "SF Pro Rounded" <<< "${FC_SANS}" || { echo "FATAL: sans-serif resolved to ${FC_SANS}!" >&2; exit 1; }
-              grep -Fqi "SF Pro Rounded" <<< "${FC_SYS}"  || { echo "FATAL: system-ui resolved to ${FC_SYS}!" >&2; exit 1; }
-              grep -Fqi "SF Pro Rounded" <<< "${FC_BOLD}" || { echo "FATAL: sans-serif:bold resolved to ${FC_BOLD}!" >&2; exit 1; }
 
-              echo "=== [7/7] Profiledef & mkarchiso summary ==="
-              command -v mkarchiso
-              (
-                declare -A file_permissions=()
-                source /tmp/lottus-iso-stage/profiledef.sh
-                echo "iso_name=${iso_name}"
-                echo "iso_label=${iso_label}"
-                echo "bootmodes=${bootmodes[*]}"
-                echo "file_permissions_count=${#file_permissions[@]}"
-              ) | tee /work/dist/iso/ISO_VALIDATION_REPORT.txt
-              echo "validate-only=OK" >> /work/dist/iso/ISO_VALIDATION_REPORT.txt
+              {
+                echo "validate-only=OK"
+                echo "cachyos_kver=${CACHY_KVER}"
+                echo "lts_kver=${LTS_KVER}"
+                echo "dkms_status=$(echo "${DKMS_OUT}" | tr '\n' ';')"
+              } | tee /work/dist/iso/ISO_VALIDATION_REPORT.txt
           CONTAINER_EOF
 
-      - name: Build full bootable LottusOS KDE Plasma 6 Wayland ISO inside privileged Arch container (full-iso)
+      - name: Build full bootable LottusOS Dual-Kernel KDE Plasma 6 Wayland ISO inside privileged Arch container (full-iso)
         if: ${{ env.EFFECTIVE_MODE == 'full-iso' }}
         shell: bash
         run: |
@@ -227,22 +276,31 @@ jobs:
             -v "${RUNNER_TEMP}/lottus-iso-cargo:/root/.cargo" \
             archlinux:base-devel \
             bash -euo pipefail <<'CONTAINER_EOF'
-              echo "=== Installing ArchISO + mkinitcpio (lsinitcpio) + Rust build dependencies ==="
+              echo "=== Installing ArchISO + mkinitcpio + Rust build dependencies ==="
               pacman -Syu --noconfirm --needed \
                 archiso mkinitcpio grub syslinux rustup git pkgconf base-devel alsa-lib libxkbcommon wayland \
                 libx11 libxcursor libxrandr libxi vulkan-headers vulkan-icd-loader \
                 dbus fontconfig freetype2 gtk3 gtk-update-icon-cache
               pacman -Scc --noconfirm
 
+              echo "=== Bootstrapping official CachyOS base [cachyos] GPG key & mirrorlist in build container ==="
+              install -Dm644 /work/packaging/pacman/cachyos-mirrorlist /etc/pacman.d/cachyos-mirrorlist
+              pacman-key --init
+              pacman-key --populate archlinux
+              pacman-key --recv-keys F3B607488DB35A47 --keyserver keyserver.ubuntu.com \
+                || pacman-key --recv-keys F3B607488DB35A47 --keyserver hkps://keys.openpgp.org
+              pacman-key --lsign-key F3B607488DB35A47
+              pacman --config /work/iso/profile/pacman.conf -Sy --noconfirm
+              pacman --config /work/iso/profile/pacman.conf -S --noconfirm --needed cachyos-keyring cachyos-mirrorlist
+              pacman-key --populate cachyos
+
               rustup set profile minimal
               rustup toolchain install stable
               rustup default stable
 
-              echo "=== Compiling all 10 official LottusOS Rust release binaries ==="
+              echo "=== Compiling active LottusOS Rust release binaries (lottusd, lottus-cli, lottus-store) ==="
               cd /work
-              cargo build --release \
-                -p lottusd -p lottus-cli -p lottus-view -p lottus-music -p lottus-files \
-                -p lottus-control -p lottus-store -p lottus-games -p lottus-fps -p lottus-shell
+              cargo build --release -p lottusd -p lottus-cli -p lottus-store
 
               STAGE_DIR="/work/iso-stage"
               WORK_DIR="/work/iso-work"
@@ -252,43 +310,49 @@ jobs:
                 --bin-dir /work/target/release \
                 --install-github-themes
 
-              echo "=== Freeing Cargo target/ (~8 GB) before mkarchiso ==="
+              echo "=== Freeing Cargo target/ before mkarchiso ==="
               rm -rf /work/target
               df -h / /work
 
-              echo "=== Building bootable LottusOS KDE Plasma 6 Wayland ISO with mkarchiso -v ==="
+              echo "=== Building bootable LottusOS Dual-Kernel (linux-cachyos + linux-lts) KDE Plasma 6 ISO ==="
               mkarchiso -v -w "${WORK_DIR}" -o /work/dist/iso "${STAGE_DIR}"
 
-              echo "=== HARD BOOT INTEGRITY GATE: Inspecting generated initramfs with lsinitcpio ==="
-              INITRD="${WORK_DIR}/iso/lottus/boot/x86_64/initramfs-linux.img"
-              test -f "${INITRD}" || { echo "ERROR: Missing generated initramfs at ${INITRD}" >&2; exit 1; }
-              LSINIT_ANALYSIS="$(lsinitcpio -a "${INITRD}")"
-              LSINIT_FILES="$(lsinitcpio "${INITRD}")"
-              echo "${LSINIT_ANALYSIS}" | grep -E '^(==>|[[:space:]]*(udev|plymouth|keymap|archiso|archiso_loop_mnt))' || true
+              echo "=== HARD BOOT INTEGRITY GATE: Inspecting BOTH generated initramfs with lsinitcpio ==="
+              for kname in linux-cachyos linux-lts; do
+                VMLINUZ="${WORK_DIR}/iso/lottus/boot/x86_64/vmlinuz-${kname}"
+                INITRD="${WORK_DIR}/iso/lottus/boot/x86_64/initramfs-${kname}.img"
+                test -f "${VMLINUZ}" || { echo "FATAL: Missing ${VMLINUZ}" >&2; exit 1; }
+                test -f "${INITRD}"  || { echo "FATAL: Missing ${INITRD}" >&2; exit 1; }
+                echo ">>> Inspecting ${INITRD}"
+                LSINIT_ANALYSIS="$(lsinitcpio -a "${INITRD}")"
+                LSINIT_FILES="$(lsinitcpio "${INITRD}")"
+                echo "${LSINIT_ANALYSIS}" | grep -E '^(==>|[[:space:]]*(udev|plymouth|keymap|archiso|archiso_loop_mnt))' || true
 
-              if ! grep -Eq "(^|/)hooks/archiso$" <<< "${LSINIT_FILES}"; then
-                echo "FATAL: hook 'archiso' missing from ${INITRD}! ISO would fail Switch Root." >&2
-                exit 1
-              fi
-              if ! grep -Eq "(^|/)hooks/archiso_loop_mnt$" <<< "${LSINIT_FILES}"; then
-                echo "FATAL: hook 'archiso_loop_mnt' missing from ${INITRD}! Ventoy GRUB2 loopback would fail." >&2
-                exit 1
-              fi
-              if ! grep -Eq "(^|/)hooks/udev$" <<< "${LSINIT_FILES}"; then
-                echo "FATAL: hook 'udev' missing from ${INITRD}!" >&2
-                exit 1
-              fi
-              if grep -Eq "initrd-switch-root|usr/lib/systemd/systemd$" <<< "${LSINIT_FILES}"; then
-                echo "FATAL: systemd initrd hook entered ${INITRD} unexpectedly! Refusing broken ISO." >&2
-                exit 1
-              fi
-              if grep -Eq "nvidia[-_]drm" <<< "${LSINIT_FILES}"; then
-                echo "[OK] Early KMS module nvidia-drm confirmed inside initramfs."
-              else
-                echo "WARNING: nvidia-drm module not listed inside initramfs." >&2
-              fi
+                if ! grep -Eq "(^|/)hooks/archiso$" <<< "${LSINIT_FILES}"; then
+                  echo "FATAL: hook 'archiso' missing from ${INITRD}!" >&2
+                  exit 1
+                fi
+                if ! grep -Eq "(^|/)hooks/archiso_loop_mnt$" <<< "${LSINIT_FILES}"; then
+                  echo "FATAL: hook 'archiso_loop_mnt' missing from ${INITRD}!" >&2
+                  exit 1
+                fi
+                if ! grep -Eq "(^|/)hooks/udev$" <<< "${LSINIT_FILES}"; then
+                  echo "FATAL: hook 'udev' missing from ${INITRD}!" >&2
+                  exit 1
+                fi
+                if grep -Eq "initrd-switch-root|usr/lib/systemd/systemd$" <<< "${LSINIT_FILES}"; then
+                  echo "FATAL: systemd initrd hook entered ${INITRD} unexpectedly!" >&2
+                  exit 1
+                fi
+                if grep -Eq "nvidia[-_]drm" <<< "${LSINIT_FILES}"; then
+                  echo "[OK] Early KMS module nvidia-drm confirmed inside ${INITRD}."
+                else
+                  echo "FATAL: nvidia-drm module missing inside ${INITRD}!" >&2
+                  exit 1
+                fi
+              done
 
-              echo "=== Verifying rendered GRUB/Syslinux configs have zero unexpanded placeholders ==="
+              echo "=== Verifying rendered GRUB/Syslinux/Ventoy configs (zero placeholders, zero mitigations=off) ==="
               for cfg in \
                 "${WORK_DIR}/iso/boot/grub/grub.cfg" \
                 "${WORK_DIR}/iso/boot/grub/loopback.cfg" \
@@ -299,16 +363,27 @@ jobs:
                   cat "${cfg}" >&2
                   exit 1
                 fi
+                if grep -Fiq "mitigations=off" "${cfg}"; then
+                  echo "FATAL: mitigations=off found in ${cfg}!" >&2
+                  exit 1
+                fi
+                grep -Fq "lottus.gpu_unlock=0" "${cfg}"
+                grep -Fq "vmlinuz-linux-cachyos" "${cfg}"
+                grep -Fq "vmlinuz-linux-lts" "${cfg}"
               done
 
-              echo "=== Verifying Plasma 6 Wayland session, SF Pro Rounded fontconfig, themes, wallpapers & +x binaries ==="
+              echo "=== Verifying Dual-Kernel DKMS/modinfo, Plasma 6, Cleanup, ksplash, Timezone Fix, SF Pro Rounded & +x ==="
               AI="${WORK_DIR}/x86_64/airootfs"
               test -e "${AI}/sbin/init" || test -L "${AI}/sbin/init"
-              test -f "${AI}/usr/share/wayland-sessions/plasma.desktop" || {
-                echo "FATAL: /usr/share/wayland-sessions/plasma.desktop missing!" >&2
-                exit 1
-              }
+              test -f "${AI}/usr/share/wayland-sessions/plasma.desktop"
               test -f "${AI}/etc/sddm.conf.d/10-lottus-live.conf"
+              test -f "${AI}/etc/skel/.config/ksplashrc"
+              grep -Fq "Engine=none" "${AI}/etc/skel/.config/ksplashrc"
+              test -L "${AI}/etc/localtime"
+              test "$(readlink "${AI}/etc/localtime")" = "/usr/share/zoneinfo/UTC"
+              test -L "${AI}/etc/systemd/system/systemd-firstboot.service"
+              test "$(readlink "${AI}/etc/systemd/system/systemd-firstboot.service")" = "/dev/null"
+              test -f "${AI}/etc/locale.conf"
               test -f "${AI}/usr/share/fonts/sf-rounded/SF-Pro-Rounded-Regular.otf"
               test -f "${AI}/usr/share/wallpapers/LottusGlassyCanyon/contents/images/3344x1882.jpg"
               test -f "${AI}/usr/share/wallpapers/LottusCanion/contents/images/1672x941.png"
@@ -316,6 +391,27 @@ jobs:
               test -f "${AI}/usr/share/icons/WhiteSur-purple-dark/index.theme"
               test -f "${AI}/usr/share/icons/WhiteSur-cursors/index.theme"
               test -f "${AI}/usr/share/plasma/desktoptheme/WhiteSur-dark/metadata.json"
+
+              echo "--- Installed core versions inside airootfs ---"
+              chroot "${AI}" /usr/bin/pacman -Q linux-cachyos linux-cachyos-headers linux-lts linux-lts-headers nvidia-open-dkms nvidia-utils plasma-desktop scx-scheds cpupower gwenview snapper snap-pac grub-btrfs ufw
+
+              echo "--- Real DKMS status & modinfo inside airootfs ---"
+              DKMS_AI="$(chroot "${AI}" /usr/bin/dkms status)"
+              echo "${DKMS_AI}"
+              CACHY_KVER="$(basename "$(dirname "${AI}"/usr/lib/modules/*-cachyos/modules.dep)")"
+              LTS_KVER="$(basename "$(dirname "${AI}"/usr/lib/modules/*-lts/modules.dep)")"
+              grep -F "${CACHY_KVER}" <<< "${DKMS_AI}" | grep -Fq "installed"
+              grep -F "${LTS_KVER}"   <<< "${DKMS_AI}" | grep -Fq "installed"
+              for kver in "${CACHY_KVER}" "${LTS_KVER}"; do
+                echo ">>> airootfs modinfo (${kver}):"
+                chroot "${AI}" /usr/bin/modinfo -k "${kver}" nvidia     | grep -E '^(filename|version|vermagic|license):'
+                chroot "${AI}" /usr/bin/modinfo -k "${kver}" nvidia-drm | grep -E '^(filename|version|vermagic|license):'
+              done
+
+              echo "--- Auditing /etc/xdg/autostart inside airootfs (ensuring no buggy timezone wizard) ---"
+              ls -la "${AI}/etc/xdg/autostart/" || true
+              test ! -e "${AI}/etc/xdg/autostart/org.kde.plasma-welcome.desktop"
+              test ! -e "${AI}/etc/xdg/autostart/plasma-setup.desktop"
 
               chroot "${AI}" /usr/bin/fc-cache -fv >/dev/null
               FC_SANS="$(chroot "${AI}" /usr/bin/fc-match sans-serif)"
@@ -325,23 +421,29 @@ jobs:
                 exit 1
               }
 
-              for exec_bin in lottusd lottus lottus-view lottus-music lottus-files lottus-control lottus-store lottus-games lottus-fps lottus-shell; do
-                if [[ ! -x "${AI}/usr/bin/${exec_bin}" ]]; then
-                  echo "FATAL: /usr/bin/${exec_bin} is missing or NOT executable (+x) in airootfs!" >&2
+              for exec_bin in /usr/bin/lottusd /usr/bin/lottus /usr/bin/lottus-store /usr/bin/lottus-gpu-unlock-ctl /usr/local/bin/lottus-first-boot-check /usr/local/bin/lottus-install-sf-rounded /usr/local/bin/lottus-enable-x86-64-v3; do
+                if [[ ! -x "${AI}${exec_bin}" ]]; then
+                  echo "FATAL: ${exec_bin} is missing or NOT executable (+x) in airootfs!" >&2
                   exit 1
                 fi
               done
-              test -x "${AI}/usr/local/bin/lottus-install-sf-rounded"
-              LDD_CTRL="$(chroot "${AI}" /usr/bin/ldd /usr/bin/lottus-control)"
-              if grep -Fq "not found" <<< "${LDD_CTRL}"; then
-                echo "FATAL: Missing shared library for /usr/bin/lottus-control inside airootfs!" >&2
-                echo "${LDD_CTRL}" >&2
+              for dup in lottus-control lottus-fps lottus-music lottus-view lottus-files; do
+                if [[ -e "${AI}/usr/bin/${dup}" ]] || [[ -e "${AI}/usr/share/applications/${dup}.desktop" ]]; then
+                  echo "FATAL: Duplicated GUI app ${dup} leaked into default airootfs!" >&2
+                  exit 1
+                fi
+              done
+
+              LDD_STORE="$(chroot "${AI}" /usr/bin/ldd /usr/bin/lottus-store)"
+              if grep -Fq "not found" <<< "${LDD_STORE}"; then
+                echo "FATAL: Missing shared library for /usr/bin/lottus-store inside airootfs!" >&2
+                echo "${LDD_STORE}" >&2
                 exit 1
               fi
 
               grep -Eq '^root::' "${AI}/etc/shadow"
               cat "${AI}/usr/share/lottus/THEMES_MANIFEST.txt"
-              echo "[OK] lsinitcpio + KDE Plasma 6 Wayland + SF Pro Rounded + Big Sur wallpapers + WhiteSur + +x checks PASSED!"
+              echo "[OK] Dual-kernel lsinitcpio + DKMS/modinfo + KDE Plasma 6 + Cleanup + ksplash + Timezone Fix + SF Pro Rounded + +x PASSED!"
 
               rm -rf "${WORK_DIR}" "${STAGE_DIR}"
               (

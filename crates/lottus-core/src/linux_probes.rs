@@ -1384,10 +1384,21 @@ mod tests {
     const REQUIRED_LIVE_ISO_PACKAGES: &[&str] = &[
         "base",
         "systemd-sysvcompat",
-        "linux",
+        "cachyos-keyring",
+        "cachyos-mirrorlist",
+        "linux-cachyos",
+        "linux-cachyos-headers",
+        "linux-lts",
+        "linux-lts-headers",
+        "scx-scheds",
+        "cpupower",
         "mkinitcpio",
         "mkinitcpio-archiso",
         "linux-firmware",
+        "dkms",
+        "clang",
+        "llvm",
+        "lld",
         "nvidia-open-dkms",
         "nvidia-utils",
         "egl-wayland",
@@ -1399,6 +1410,7 @@ mod tests {
         "plasma-pa",
         "bluedevil",
         "dolphin",
+        "gwenview",
         "konsole",
         "sddm",
         "firefox",
@@ -1416,8 +1428,13 @@ mod tests {
         "plymouth",
         "grub",
         "networkmanager",
+        "ufw",
         "zram-generator",
         "btrfs-progs",
+        "snapper",
+        "snap-pac",
+        "grub-btrfs",
+        "inotify-tools",
         "flatpak",
         "noto-fonts",
         "noto-fonts-emoji",
@@ -1460,10 +1477,22 @@ mod tests {
         assert!(profiledef.contains("uefi.grub"));
         assert!(profiledef.contains("zstd"));
         assert!(
-            pacman_conf.contains("[core]")
+            pacman_conf.contains("[cachyos]")
+                && pacman_conf.contains("Include = /etc/pacman.d/cachyos-mirrorlist")
+                && !pacman_conf.contains("[cachyos-v3]")
+                && !pacman_conf.contains("[cachyos-v4]")
+                && pacman_conf.contains("[core]")
                 && pacman_conf.contains("[extra]")
                 && pacman_conf.contains("[multilib]")
                 && pacman_conf.contains("[lottus-repo]")
+        );
+        let live_pacman =
+            fs::read_to_string(prof.join("airootfs/etc/pacman.conf")).expect("live pacman.conf");
+        assert!(
+            live_pacman.contains("[cachyos]")
+                && !live_pacman.contains("[cachyos-v3]")
+                && !live_pacman.contains("[cachyos-v4]")
+                && !live_pacman.contains('\r')
         );
 
         for pkg in REQUIRED_LIVE_ISO_PACKAGES {
@@ -1473,11 +1502,11 @@ mod tests {
             );
         }
 
-        // Architectural rule: NO GNOME, Niri, Hyprland, or greetd in default Live ISO session
-        for forbidden in ["gnome-shell", "gdm", "niri", "hyprland", "greetd"] {
+        // Architectural rule: NO GNOME, Niri, Hyprland, greetd, or stock `linux` kernel in default Live ISO
+        for forbidden in ["gnome-shell", "gdm", "niri", "hyprland", "greetd", "linux"] {
             assert!(
                 !packages.lines().any(|l| l.trim() == forbidden),
-                "prohibited default desktop package `{forbidden}` found in iso/profile/packages.x86_64"
+                "prohibited default package `{forbidden}` found in iso/profile/packages.x86_64"
             );
         }
 
@@ -1485,6 +1514,10 @@ mod tests {
         assert!(preset.contains("enable lottusd.service"));
         assert!(preset.contains("enable sddm.service"));
         assert!(preset.contains("enable lottus-font-cache.service"));
+        assert!(preset.contains("enable lottus-pacman-init.service"));
+        assert!(preset.contains("enable ufw.service"));
+        assert!(preset.contains("disable systemd-firstboot.service"));
+        assert!(preset.contains("disable scx.service"));
         assert!(!preset.contains("greetd.service"));
         assert!(!stage_sh.contains("/usr/src/lottus-gpu-unlock-1.0.0"));
 
@@ -1516,26 +1549,45 @@ mod tests {
         let prof = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../iso/profile");
         let read = |rel: &str| fs::read_to_string(prof.join(rel)).expect(rel);
 
-        let grub_cfg = read("grub/grub.cfg");
-        let loopback_cfg = read("grub/loopback.cfg");
-        let syslinux_cfg = read("syslinux/archiso_sys-linux.cfg");
-        let linux_preset = read("airootfs/etc/mkinitcpio.d/linux.preset");
+        let cachy_preset = read("airootfs/etc/mkinitcpio.d/linux-cachyos.preset");
+        let lts_preset = read("airootfs/etc/mkinitcpio.d/linux-lts.preset");
         let mkinit = read("airootfs/etc/mkinitcpio.conf.d/lottus.conf");
         let shadow = read("airootfs/etc/shadow");
         let vconsole = read("airootfs/etc/vconsole.conf");
 
-        // linux.preset MUST point to lottus.conf, NEVER stock /etc/mkinitcpio.conf
-        assert!(!linux_preset.lines().any(|l| {
-            let t = l.trim();
-            !t.starts_with('#')
-                && matches!(
-                    t,
-                    "archiso_config=\"/etc/mkinitcpio.conf\""
-                        | "archiso_config='/etc/mkinitcpio.conf'"
-                        | "ALL_config=\"/etc/mkinitcpio.conf\""
-                )
-        }));
-        assert!(linux_preset.contains("archiso_config=\"/etc/mkinitcpio.conf.d/lottus.conf\""));
+        // Old single-kernel linux.preset must be gone; both dual-kernel presets must point to lottus.conf
+        assert!(!prof.join("airootfs/etc/mkinitcpio.d/linux.preset").exists());
+        for (name, preset_txt, expected_img) in [
+            (
+                "linux-cachyos.preset",
+                &cachy_preset,
+                "/boot/initramfs-linux-cachyos.img",
+            ),
+            (
+                "linux-lts.preset",
+                &lts_preset,
+                "/boot/initramfs-linux-lts.img",
+            ),
+        ] {
+            assert!(
+                !preset_txt.lines().any(|l| {
+                    let t = l.trim();
+                    !t.starts_with('#')
+                        && matches!(
+                            t,
+                            "archiso_config=\"/etc/mkinitcpio.conf\""
+                                | "archiso_config='/etc/mkinitcpio.conf'"
+                                | "ALL_config=\"/etc/mkinitcpio.conf\""
+                        )
+                }),
+                "{name} must never point to stock /etc/mkinitcpio.conf"
+            );
+            assert!(
+                preset_txt.contains("archiso_config=\"/etc/mkinitcpio.conf.d/lottus.conf\""),
+                "{name}"
+            );
+            assert!(preset_txt.contains(expected_img), "{name}");
+        }
         assert!(mkinit.contains("nvidia nvidia_modeset nvidia_uvm nvidia_drm"));
 
         // Hooks: udev + archiso + archiso_loop_mnt (NOT systemd / autodetect)
@@ -1571,22 +1623,52 @@ mod tests {
         assert!(shadow.lines().any(|l| l.starts_with("root::")));
         assert!(vconsole.contains("KEYMAP="));
 
-        // GRUB, Ventoy loopback & Syslinux entries (4K HDR, Debug/Verbose, Safe Graphics)
+        for (name, content) in [
+            ("linux-cachyos.preset", &cachy_preset),
+            ("linux-lts.preset", &lts_preset),
+            ("lottus.conf", &mkinit),
+            ("shadow", &shadow),
+            ("vconsole.conf", &vconsole),
+        ] {
+            assert!(!content.contains('\r'), "CRLF found in {name}");
+        }
+    }
+
+    #[test]
+    fn shipped_bootloaders_enforce_dual_kernel_cachyos_lts_and_no_mitigations_off() {
+        let prof = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../iso/profile");
+        let read = |rel: &str| fs::read_to_string(prof.join(rel)).expect(rel);
+
+        let grub_cfg = read("grub/grub.cfg");
+        let loopback_cfg = read("grub/loopback.cfg");
+        let syslinux_cfg = read("syslinux/archiso_sys-linux.cfg");
+
+        // GRUB, Ventoy loopback & Syslinux entries (CachyOS Gaming, LTS Recovery, Debug/Verbose, Safe Graphics)
         for (name, cfg) in [
             ("grub.cfg", &grub_cfg),
             ("loopback.cfg", &loopback_cfg),
             ("archiso_sys-linux.cfg", &syslinux_cfg),
         ] {
             for needle in [
-                "LottusOS (4K HDR / NVIDIA Wayland)",
+                "LottusOS (CachyOS Gaming — 4K HDR / NVIDIA Wayland)",
+                "LottusOS LTS (Recuperação / Estável)",
                 "LottusOS (Debug / Verbose - sem quiet splash)",
                 "LottusOS (Safe Graphics / nomodeset)",
+                "vmlinuz-linux-cachyos",
+                "initramfs-linux-cachyos.img",
+                "vmlinuz-linux-lts",
+                "initramfs-linux-lts.img",
                 "nvidia_drm.modeset=1 nvidia_drm.fbdev=1",
                 "lottus.gpu_unlock=0",
             ] {
                 assert!(cfg.contains(needle), "missing `{needle}` in {name}");
             }
             assert!(!cfg.contains("lottus.gpu_unlock=1"), "{name}");
+            assert!(
+                !cfg.contains("mitigations=off"),
+                "mitigations=off forbidden in {name}"
+            );
+            assert!(!cfg.contains('\r'), "CRLF found in {name}");
         }
         assert!(grub_cfg.contains("quiet splash"));
         assert!(!grub_cfg.contains("%ARCHISO_SEARCH_FILENAME%"));
@@ -1594,18 +1676,6 @@ mod tests {
         assert!(loopback_cfg.contains("probe --set archiso_img_dev_uuid"));
         assert!(loopback_cfg.contains("img_dev=UUID=${archiso_img_dev_uuid}"));
         assert!(loopback_cfg.contains("img_loop=\"${iso_path}\""));
-
-        for (name, content) in [
-            ("grub.cfg", &grub_cfg),
-            ("loopback.cfg", &loopback_cfg),
-            ("archiso_sys-linux.cfg", &syslinux_cfg),
-            ("linux.preset", &linux_preset),
-            ("lottus.conf", &mkinit),
-            ("shadow", &shadow),
-            ("vconsole.conf", &vconsole),
-        ] {
-            assert!(!content.contains('\r'), "CRLF found in {name}");
-        }
     }
 
     #[test]
@@ -1692,25 +1762,106 @@ mod tests {
         for exec_bin in [
             "/usr/bin/lottusd",
             "/usr/bin/lottus",
-            "/usr/bin/lottus-view",
-            "/usr/bin/lottus-music",
-            "/usr/bin/lottus-files",
-            "/usr/bin/lottus-control",
             "/usr/bin/lottus-store",
-            "/usr/bin/lottus-games",
-            "/usr/bin/lottus-fps",
-            "/usr/bin/lottus-shell",
-            "/usr/bin/lottus-session",
-            "/usr/bin/lottus-shell-launch",
             "/usr/bin/lottus-gpu-unlock-ctl",
             "/usr/local/bin/lottus-first-boot-check",
             "/usr/local/bin/lottus-install-sf-rounded",
+            "/usr/local/bin/lottus-enable-x86-64-v3",
+            "/usr/share/lottus/system-templates/ufw-lottus-rules.sh",
         ] {
             let entry = format!("[\"{exec_bin}\"]=\"0:0:755\"");
             assert!(
                 profiledef.contains(&entry),
                 "missing `{entry}` in iso/profile/profiledef.sh (mkarchiso resets unlisted files to 0644)"
             );
+        }
+    }
+
+    #[test]
+    fn shipped_stage1_cleanup_ksplash_timezone_and_anti_breakage_are_valid() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let read = |rel: &str| fs::read_to_string(root.join(rel)).expect(rel);
+
+        let ksplash = read("packaging/plasma/skel/.config/ksplashrc");
+        let defaults =
+            read("packaging/plasma/look-and-feel/org.lottus.obsidian.desktop/contents/defaults");
+        let layout_js = read(
+            "packaging/plasma/look-and-feel/org.lottus.obsidian.desktop/contents/layouts/org.kde.plasma.desktop-layout.js",
+        );
+        let tmpfiles = read("iso/profile/airootfs/etc/tmpfiles.d/lottus-live.conf");
+        let locale_conf = read("iso/profile/airootfs/etc/locale.conf");
+        let ufw_conf = read("iso/profile/airootfs/etc/ufw/ufw.conf");
+        let stage_sh = read("iso/scripts/stage-lottus-payload.sh");
+        let v3_helper = read("packaging/system/lottus-enable-x86-64-v3");
+        let snapper_tpl = read("packaging/system-templates/snapper-root.conf");
+        let grub_btrfs_tpl = read("packaging/system-templates/grub-btrfs.conf");
+        let ufw_tpl = read("packaging/system-templates/ufw-lottus-rules.sh");
+        let mirrorlist = read("packaging/pacman/cachyos-mirrorlist");
+
+        // 1. No KDE splash branding
+        assert!(ksplash.contains("Engine=none") && ksplash.contains("Theme=None"));
+        assert!(defaults.contains("[ksplashrc][KSplash]") && defaults.contains("Engine=none"));
+        assert!(tmpfiles.contains("/home/lottus/.config/ksplashrc"));
+
+        // 2. Timezone / systemd-firstboot prompt eliminated
+        assert!(locale_conf.contains("LANG="));
+        assert!(stage_sh.contains("ln -snf /usr/share/zoneinfo/UTC"));
+        assert!(stage_sh.contains(
+            "ln -snf /dev/null \"${AIROOTFS}/etc/systemd/system/systemd-firstboot.service\""
+        ));
+
+        // 3. Duplicated Rust GUI apps excluded from default dock, desktop, and active launchers
+        for dup in [
+            "lottus-control.desktop",
+            "lottus-fps.desktop",
+            "lottus-music.desktop",
+            "lottus-view.desktop",
+            "lottus-files.desktop",
+        ] {
+            assert!(!layout_js.contains(dup), "dock must exclude {dup}");
+            assert!(!tmpfiles.contains(dup), "tmpfiles must exclude {dup}");
+            assert!(
+                !root.join("packaging/desktop").join(dup).exists(),
+                "active desktop must exclude {dup}"
+            );
+            assert!(
+                root.join("packaging/desktop/legacy").join(dup).is_file(),
+                "legacy backup missing {dup}"
+            );
+        }
+        assert!(
+            root.join("packaging/desktop/lottus-store.desktop")
+                .is_file()
+        );
+        assert!(layout_js.contains("applications:lottus-store.desktop"));
+        assert!(layout_js.contains("applications:systemsettings.desktop"));
+
+        // 4. Anti-breakage templates, UFW baseline, CachyOS mirrorlist & x86-64-v3 helper
+        assert!(ufw_conf.contains("ENABLED=yes"));
+        assert!(
+            v3_helper.contains("--dry-run")
+                && v3_helper.contains("x86-64-v3 (supported, searched)")
+        );
+        assert!(v3_helper.contains("avx2"));
+        assert!(snapper_tpl.contains("FSTYPE=\"btrfs\""));
+        assert!(grub_btrfs_tpl.contains("GRUB_BTRFS_SUBMENUNAME="));
+        assert!(
+            ufw_tpl.contains("ufw default deny incoming")
+                && ufw_tpl.contains("ufw default allow outgoing")
+        );
+        assert!(mirrorlist.contains("https://cdn77.cachyos.org/repo/$arch/$repo"));
+
+        for (name, txt) in [
+            ("ksplashrc", &ksplash),
+            ("locale.conf", &locale_conf),
+            ("ufw.conf", &ufw_conf),
+            ("lottus-enable-x86-64-v3", &v3_helper),
+            ("snapper-root.conf", &snapper_tpl),
+            ("grub-btrfs.conf", &grub_btrfs_tpl),
+            ("ufw-lottus-rules.sh", &ufw_tpl),
+            ("cachyos-mirrorlist", &mirrorlist),
+        ] {
+            assert!(!txt.contains('\r'), "CRLF found in {name}");
         }
     }
 

@@ -1,0 +1,165 @@
+#!/usr/bin/env bash
+# LottusOS 1.0 Obsidian — Post-Install Optional CachyOS x86-64-v3 Optimizer
+# Manual post-installation use ONLY (never invoked automatically on Live ISO or boot).
+# Verifies real CPU microarchitecture support via glibc ld.so AND /proc/cpuinfo (avx2, bmi1/2, fma, movbe, xsave).
+
+set -euo pipefail
+
+PACMAN_CONF="/etc/pacman.conf"
+MODE="dry-run"
+
+usage() {
+  cat <<'EOF'
+Uso: lottus-enable-x86-64-v3 [--dry-run | --apply | --status] [--pacman-conf <caminho>]
+
+Verifica suporte real da CPU para x86-64-v3 (AVX2/FMA/BMI1/BMI2/MOVBE/XSAVE) e,
+no modo --apply (uso manual pos-instalacao), habilita os repositorios otimizados
+[cachyos-v3], [cachyos-core-v3] e [cachyos-extra-v3] no /etc/pacman.conf.
+
+Opcoes:
+  --dry-run               Apenas diagnostica a CPU e mostra as alteracoes planejadas (padrao).
+  --apply                 Aplica a alteracao no /etc/pacman.conf (requer root e CPU x86-64-v3).
+  --status                Exibe suporte da CPU e estado atual do /etc/pacman.conf.
+  --pacman-conf <path>    Sobrescreve o caminho do pacman.conf (util para testes).
+  -h, --help              Exibe esta ajuda.
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --dry-run) MODE="dry-run"; shift ;;
+    --apply) MODE="apply"; shift ;;
+    --status) MODE="status"; shift ;;
+    --pacman-conf) PACMAN_CONF="$2"; shift 2 ;;
+    -h|--help) usage; exit 0 ;;
+    *) echo "ERRO: argumento desconhecido: $1" >&2; usage >&2; exit 1 ;;
+  esac
+done
+
+check_ld_v3() {
+  local ld_bin=""
+  for candidate in /lib/ld-linux-x86-64.so.2 /usr/lib/ld-linux-x86-64.so.2; do
+    if [[ -x "${candidate}" ]]; then
+      ld_bin="${candidate}"
+      break
+    fi
+  done
+  if [[ -z "${ld_bin}" ]]; then
+    return 1
+  fi
+  "${ld_bin}" --help 2>/dev/null | grep -Fq "x86-64-v3 (supported, searched)"
+}
+
+check_cpuinfo_avx2() {
+  [[ -r /proc/cpuinfo ]] || return 1
+  local flags
+  flags="$(awk -F: '/^flags[[:space:]]*:/ { print $2; exit }' /proc/cpuinfo)"
+  for req in avx2 bmi1 bmi2 fma movbe xsave; do
+    if ! grep -Eq "(^|[[:space:]])${req}([[:space:]]|$)" <<< "${flags}"; then
+      return 1
+    fi
+  done
+  return 0
+}
+
+is_v3_enabled() {
+  [[ -f "${PACMAN_CONF}" ]] && grep -Eq '^[[:space:]]*\[cachyos-v3\]' "${PACMAN_CONF}"
+}
+
+LD_OK=0
+CPU_OK=0
+check_ld_v3 && LD_OK=1 || true
+check_cpuinfo_avx2 && CPU_OK=1 || true
+
+CPU_MODEL="$(awk -F: '/^model name[[:space:]]*:/ { sub(/^[[:space:]]+/, "", $2); print $2; exit }' /proc/cpuinfo 2>/dev/null || echo "desconhecida")"
+
+echo "=== LottusOS x86-64-v3 CPU & Repo Check ==="
+echo "CPU:                 ${CPU_MODEL}"
+echo "ld.so x86-64-v3:     $([[ ${LD_OK} -eq 1 ]] && echo 'SUPORTADO' || echo 'NAO SUPORTADO')"
+echo "cpuinfo avx2/v3:     $([[ ${CPU_OK} -eq 1 ]] && echo 'SUPORTADO' || echo 'NAO SUPORTADO')"
+echo "pacman.conf:         ${PACMAN_CONF}"
+echo "Repositorios v3:     $(is_v3_enabled && echo 'ATIVOS' || echo 'INATIVOS (padrao generico x86_64)')"
+
+if [[ "${MODE}" == "status" ]]; then
+  exit 0
+fi
+
+if [[ "${LD_OK}" -ne 1 ]] || [[ "${CPU_OK}" -ne 1 ]]; then
+  echo "AVISO: Esta CPU nao atende a todos os requisitos de x86-64-v3 (AVX2/FMA/BMI1/BMI2)." >&2
+  echo "Mantenha o repositorio generico [cachyos] x86_64 (100% compativel)." >&2
+  if [[ "${MODE}" == "apply" ]]; then
+    exit 2
+  fi
+  echo "result=dry_run_unsupported_cpu"
+  exit 0
+fi
+
+if [[ "${MODE}" == "dry-run" ]]; then
+  echo ""
+  echo "[DRY-RUN] CPU compativel com x86-64-v3! Nenhuma alteracao foi gravada."
+  echo "[DRY-RUN] Ao rodar com --apply (pos-instalacao, como root), seriam adicionados acima de [cachyos]:"
+  cat <<'EOF'
+  [cachyos-v3]
+  Include = /etc/pacman.d/cachyos-v3-mirrorlist
+
+  [cachyos-core-v3]
+  Include = /etc/pacman.d/cachyos-v3-mirrorlist
+
+  [cachyos-extra-v3]
+  Include = /etc/pacman.d/cachyos-v3-mirrorlist
+EOF
+  echo "result=dry_run_v3_supported"
+  exit 0
+fi
+
+# --apply mode (post-install manual execution)
+if [[ -d /run/archiso ]]; then
+  echo "ERRO: Nao execute --apply no Live ISO; use este comando apenas no sistema instalado." >&2
+  exit 1
+fi
+
+if [[ "${EUID:-$(id -u)}" -ne 0 ]]; then
+  echo "ERRO: Execute com sudo para aplicar alteracoes em ${PACMAN_CONF}." >&2
+  exit 1
+fi
+
+if [[ ! -f "${PACMAN_CONF}" ]]; then
+  echo "ERRO: Arquivo nao encontrado: ${PACMAN_CONF}" >&2
+  exit 1
+fi
+
+if is_v3_enabled; then
+  echo "INFO: [cachyos-v3] ja esta ativo em ${PACMAN_CONF}."
+  exit 0
+fi
+
+if [[ ! -f /etc/pacman.d/cachyos-v3-mirrorlist ]]; then
+  echo "Instalando pacote oficial cachyos-v3-mirrorlist..."
+  pacman -S --needed --noconfirm cachyos-v3-mirrorlist
+fi
+
+BACKUP="${PACMAN_CONF}.bak.$(date +%Y%m%d%H%M%S)"
+cp -a "${PACMAN_CONF}" "${BACKUP}"
+echo "Backup criado em: ${BACKUP}"
+
+TMP_CONF="$(mktemp)"
+awk '
+  /^\[cachyos\]/ && !done {
+    print "[cachyos-v3]"
+    print "Include = /etc/pacman.d/cachyos-v3-mirrorlist"
+    print ""
+    print "[cachyos-core-v3]"
+    print "Include = /etc/pacman.d/cachyos-v3-mirrorlist"
+    print ""
+    print "[cachyos-extra-v3]"
+    print "Include = /etc/pacman.d/cachyos-v3-mirrorlist"
+    print ""
+    done = 1
+  }
+  { print }
+' "${PACMAN_CONF}" > "${TMP_CONF}"
+mv "${TMP_CONF}" "${PACMAN_CONF}"
+chmod 644 "${PACMAN_CONF}"
+
+echo "Repositorios x86-64-v3 habilitados com sucesso em ${PACMAN_CONF}!"
+echo "Proximo passo recomendado: sudo pacman -Syu"

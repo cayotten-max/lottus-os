@@ -213,7 +213,7 @@ jobs:
           fi
           rm -rf "${TMP_ROOT}"
 
-      - name: Validate archiso KDE Plasma 6 Wayland profile, SF Pro Rounded, Big Sur wallpapers & Plymouth
+      - name: Validate archiso KDE Plasma 6 Wayland profile, Dual Kernel, Cleanup, SF Pro Rounded & Plymouth
         shell: bash
         run: |
           set -euo pipefail
@@ -222,12 +222,24 @@ jobs:
           bash -n iso/scripts/lottus-first-boot-check
           bash -n packaging/plasma/install-lottus-themes.sh
           bash -n packaging/fonts/lottus-install-sf-rounded
+          bash -n packaging/system/lottus-enable-x86-64-v3
+          bash -n packaging/system-templates/ufw-lottus-rules.sh
           if grep -niE "gpu[-_ ]?unlock" iso/profile/packages.x86_64; then
             echo "ERROR: Live ISO packages.x86_64 must NOT pre-install gpu-unlock by default!" >&2
             exit 1
           fi
           if grep -RniE "gpu_unlock=1" iso packaging/boot packaging/plasma packaging/system; then
             echo "ERROR: Boot/Plasma configs must NEVER force lottus.gpu_unlock=1!" >&2
+            exit 1
+          fi
+          if grep -RniE "mitigations=off" iso/profile/grub iso/profile/syslinux packaging/boot; then
+            echo "ERROR: mitigations=off is strictly prohibited in boot configs!" >&2
+            exit 1
+          fi
+          grep -Fq "[cachyos]" iso/profile/pacman.conf
+          grep -Fq "[cachyos]" iso/profile/airootfs/etc/pacman.conf
+          if grep -Eq '^\[cachyos-v[34]\]' iso/profile/pacman.conf iso/profile/airootfs/etc/pacman.conf; then
+            echo "ERROR: Default pacman.conf must use generic [cachyos] only, NOT forced v3/v4!" >&2
             exit 1
           fi
           grep -Fq "lottus.gpu_unlock=0" iso/profile/grub/grub.cfg
@@ -242,7 +254,7 @@ jobs:
               echo "ERROR: CRLF detected in ${f}" >&2
               exit 1
             fi
-          done < <(find iso packaging/boot packaging/plasma packaging/fonts packaging/system packaging/desktop -type f -print0)
+          done < <(find iso packaging/boot packaging/plasma packaging/fonts packaging/system packaging/system-templates packaging/pacman packaging/desktop -type f -print0)
           TMP_ISO="/tmp/lottus-iso-ci-stage"
           rm -rf "${TMP_ISO}"
           bash iso/scripts/stage-lottus-payload.sh --profile-dir "${TMP_ISO}"
@@ -258,40 +270,67 @@ jobs:
           test -f "${TMP_ISO}/airootfs/etc/sddm.conf.d/10-lottus-live.conf"
           grep -Fq "Session=plasma" "${TMP_ISO}/airootfs/etc/sddm.conf.d/10-lottus-live.conf"
           grep -Fq "User=lottus" "${TMP_ISO}/airootfs/etc/sddm.conf.d/10-lottus-live.conf"
+          grep -Fq "CompositorCommand=kwin_wayland" "${TMP_ISO}/airootfs/etc/sddm.conf.d/10-lottus-live.conf"
           grep -Fq "enable sddm.service" "${TMP_ISO}/airootfs/etc/systemd/system-preset/90-lottus.preset"
+          grep -Fq "enable lottus-font-cache.service" "${TMP_ISO}/airootfs/etc/systemd/system-preset/90-lottus.preset"
+          grep -Fq "enable ufw.service" "${TMP_ISO}/airootfs/etc/systemd/system-preset/90-lottus.preset"
+          grep -Fq "disable systemd-firstboot.service" "${TMP_ISO}/airootfs/etc/systemd/system-preset/90-lottus.preset"
+          grep -Fq "disable scx.service" "${TMP_ISO}/airootfs/etc/systemd/system-preset/90-lottus.preset"
+          test -L "${TMP_ISO}/airootfs/etc/localtime"
+          test "$(readlink "${TMP_ISO}/airootfs/etc/localtime")" = "/usr/share/zoneinfo/UTC"
+          test -L "${TMP_ISO}/airootfs/etc/systemd/system/systemd-firstboot.service"
+          test "$(readlink "${TMP_ISO}/airootfs/etc/systemd/system/systemd-firstboot.service")" = "/dev/null"
+          test -f "${TMP_ISO}/airootfs/etc/locale.conf"
+          test -f "${TMP_ISO}/airootfs/etc/skel/.config/ksplashrc"
+          grep -Fq "Engine=none" "${TMP_ISO}/airootfs/etc/skel/.config/ksplashrc"
+          grep -Fq "Theme=None" "${TMP_ISO}/airootfs/etc/skel/.config/ksplashrc"
           test -f "${TMP_ISO}/airootfs/usr/share/fonts/sf-rounded/SF-Pro-Rounded-Regular.otf"
           test -f "${TMP_ISO}/airootfs/etc/fonts/conf.d/99-lottus-rounded.conf"
           grep -Fq "SF Pro Rounded" "${TMP_ISO}/airootfs/etc/fonts/conf.d/99-lottus-rounded.conf"
           test -x "${TMP_ISO}/airootfs/usr/local/bin/lottus-install-sf-rounded"
+          test -x "${TMP_ISO}/airootfs/usr/local/bin/lottus-enable-x86-64-v3"
+          test -f "${TMP_ISO}/airootfs/usr/share/lottus/system-templates/snapper-root.conf"
+          test -f "${TMP_ISO}/airootfs/usr/share/lottus/system-templates/grub-btrfs.conf"
+          test -x "${TMP_ISO}/airootfs/usr/share/lottus/system-templates/ufw-lottus-rules.sh"
           grep -Fq "SF Pro Rounded" "${TMP_ISO}/airootfs/etc/skel/.config/kdeglobals"
           grep -Fq "ButtonsOnLeft=XIA" "${TMP_ISO}/airootfs/etc/skel/.config/kwinrc"
           test -f "${TMP_ISO}/airootfs/usr/share/wallpapers/LottusGlassyCanyon/contents/images/3344x1882.jpg"
           test -f "${TMP_ISO}/airootfs/usr/share/wallpapers/LottusCanion/contents/images/1672x941.png"
           test -f "${TMP_ISO}/airootfs/usr/share/wallpapers/LottusBigSurAlt/contents/images/2688x1512.jpeg"
+          test -f "${TMP_ISO}/airootfs/usr/share/applications/lottus-store.desktop"
+          for dup in lottus-control lottus-fps lottus-music lottus-view lottus-files; do
+            test ! -e "${TMP_ISO}/airootfs/usr/share/applications/${dup}.desktop"
+            if grep -Fq "${dup}.desktop" "${TMP_ISO}/airootfs/usr/share/plasma/look-and-feel/org.lottus.obsidian.desktop/contents/layouts/org.kde.plasma.desktop-layout.js"; then
+              echo "ERROR: Duplicated Rust GUI app ${dup} found in default Plasma dock!" >&2
+              exit 1
+            fi
+          done
           test -f "${TMP_ISO}/airootfs/etc/modprobe.d/99-lottus-gpu-unlock-disabled.conf"
           test ! -e "${TMP_ISO}/airootfs/etc/modules-load.d/lottus-gpu-unlock.conf"
           test ! -e "${TMP_ISO}/airootfs/usr/src/lottus-gpu-unlock-1.0.0"
           test -f "${TMP_ISO}/airootfs/etc/shadow"
           grep -Eq '^root::' "${TMP_ISO}/airootfs/etc/shadow"
           grep -Fq '["/etc/shadow"]="0:0:400"' "${TMP_ISO}/profiledef.sh"
-          for exec_bin in lottusd lottus lottus-view lottus-music lottus-files lottus-control lottus-store lottus-games lottus-fps lottus-shell lottus-session lottus-shell-launch; do
-            grep -Fq "[\"/usr/bin/${exec_bin}\"]=\"0:0:755\"" "${TMP_ISO}/profiledef.sh"
+          for exec_bin in /usr/bin/lottusd /usr/bin/lottus /usr/bin/lottus-store /usr/bin/lottus-gpu-unlock-ctl /usr/local/bin/lottus-first-boot-check /usr/local/bin/lottus-install-sf-rounded /usr/local/bin/lottus-enable-x86-64-v3; do
+            grep -Fq "[\"${exec_bin}\"]=\"0:0:755\"" "${TMP_ISO}/profiledef.sh"
           done
-          grep -Fq '["/usr/local/bin/lottus-install-sf-rounded"]="0:0:755"' "${TMP_ISO}/profiledef.sh"
-          for pkg in base systemd-sysvcompat linux mkinitcpio mkinitcpio-archiso plasma-desktop kscreen plasma-nm plasma-pa sddm firefox pipewire mangohud noto-fonts noto-fonts-emoji ttf-dejavu ttf-liberation ttf-jetbrains-mono-nerd; do
+          for pkg in base systemd-sysvcompat cachyos-keyring cachyos-mirrorlist linux-cachyos linux-cachyos-headers linux-lts linux-lts-headers scx-scheds cpupower clang llvm lld nvidia-open-dkms mkinitcpio mkinitcpio-archiso plasma-desktop kscreen plasma-nm plasma-pa sddm dolphin gwenview elisa haruna firefox pipewire mangohud goverlay btrfs-progs snapper snap-pac grub-btrfs inotify-tools ufw noto-fonts noto-fonts-emoji ttf-dejavu ttf-liberation ttf-jetbrains-mono-nerd; do
             grep -Fxq "${pkg}" "${TMP_ISO}/packages.x86_64"
           done
-          for forbidden in gnome-shell gdm niri hyprland greetd; do
+          for forbidden in gnome-shell gdm niri hyprland greetd linux; do
             if grep -Fxq "${forbidden}" "${TMP_ISO}/packages.x86_64"; then
-              echo "ERROR: Prohibited default desktop package '${forbidden}' in packages.x86_64!" >&2
+              echo "ERROR: Prohibited default package '${forbidden}' in packages.x86_64!" >&2
               exit 1
             fi
           done
-          if grep -Eq '^[[:space:]]*(archiso_config|ALL_config)=["'\'']?/etc/mkinitcpio\.conf["'\'']?([[:space:]]|$)' "${TMP_ISO}/airootfs/etc/mkinitcpio.d/linux.preset"; then
-            echo "ERROR: linux.preset points to /etc/mkinitcpio.conf and would bypass archiso hooks!" >&2
-            exit 1
-          fi
-          grep -Fq 'archiso_config="/etc/mkinitcpio.conf.d/lottus.conf"' "${TMP_ISO}/airootfs/etc/mkinitcpio.d/linux.preset"
+          test ! -f "${TMP_ISO}/airootfs/etc/mkinitcpio.d/linux.preset"
+          for preset_file in linux-cachyos.preset linux-lts.preset; do
+            if grep -Eq '^[[:space:]]*(archiso_config|ALL_config)=["'\'']?/etc/mkinitcpio\.conf["'\'']?([[:space:]]|$)' "${TMP_ISO}/airootfs/etc/mkinitcpio.d/${preset_file}"; then
+              echo "ERROR: ${preset_file} points to /etc/mkinitcpio.conf and would bypass archiso hooks!" >&2
+              exit 1
+            fi
+            grep -Fq 'archiso_config="/etc/mkinitcpio.conf.d/lottus.conf"' "${TMP_ISO}/airootfs/etc/mkinitcpio.d/${preset_file}"
+          done
           HOOKS_LINE="$(grep -E '^HOOKS=' "${TMP_ISO}/airootfs/etc/mkinitcpio.conf.d/lottus.conf")"
           for req_hook in base udev microcode modconf kms plymouth keyboard block archiso archiso_loop_mnt filesystems; do
             grep -Eq "(^|[[:space:]\(])${req_hook}([[:space:]\)]|$)" <<< "${HOOKS_LINE}"
@@ -302,10 +341,13 @@ jobs:
               exit 1
             fi
           done
-          grep -Fq "Debug / Verbose" "${TMP_ISO}/grub/grub.cfg"
-          grep -Fq "Debug / Verbose" "${TMP_ISO}/grub/loopback.cfg"
+          for cfg in "${TMP_ISO}/grub/grub.cfg" "${TMP_ISO}/grub/loopback.cfg" "${TMP_ISO}/syslinux/archiso_sys-linux.cfg"; do
+            grep -Fq "LottusOS (CachyOS Gaming — 4K HDR / NVIDIA Wayland)" "${cfg}"
+            grep -Fq "LottusOS LTS (Recuperação / Estável)" "${cfg}"
+            grep -Fq "vmlinuz-linux-cachyos" "${cfg}"
+            grep -Fq "vmlinuz-linux-lts" "${cfg}"
+          done
           grep -Fq "probe --set archiso_img_dev_uuid" "${TMP_ISO}/grub/loopback.cfg"
-          grep -Fq "Debug / Verbose" "${TMP_ISO}/syslinux/archiso_sys-linux.cfg"
           grep -Fq 'VERSION_ID="1.0.0"' "${TMP_ISO}/airootfs/etc/os-release"
           grep -Fq 'PRETTY_NAME="LottusOS 1.0 Obsidian"' "${TMP_ISO}/airootfs/etc/os-release"
           rm -rf "${TMP_ISO}"

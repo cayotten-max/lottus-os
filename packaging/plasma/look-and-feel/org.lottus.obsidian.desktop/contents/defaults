@@ -19,6 +19,10 @@ Theme=WhiteSur-purple-dark
 [plasmarc][Theme]
 name=WhiteSur-dark
 
+[ksplashrc][KSplash]
+Engine=none
+Theme=None
+
 [kcminputrc][Mouse]
 cursorTheme=WhiteSur-cursors
 

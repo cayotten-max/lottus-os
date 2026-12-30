@@ -1,7 +1,8 @@
 // LottusOS 1.0 Obsidian — Plasma 6 macOS Big Sur Purple Layout Script
 // Builds: thin translucent top bar (Lottus menu, global menu, Wi-Fi/Sound/Bluetooth/Clock)
-// + centered floating bottom dock (Firefox, Dolphin, Elisa, Steam, Lottus Control, Konsole)
+// + centered floating bottom dock (Firefox, Dolphin, Elisa, Steam, Lottus Store, GOverlay/MangoHud, System Settings, Konsole)
 // + LottusOS Glassy Canyon wallpaper (FillMode=2) on auto-detected screen(s).
+// Duplicated Rust GUI apps (lottus-control, lottus-fps, lottus-music, lottus-view, lottus-files) are excluded.
 
 var plasma = getApiVersion(1);
 
@@ -51,7 +52,9 @@ tasks.writeConfig("launchers", [
     "applications:org.kde.dolphin.desktop",
     "applications:org.kde.elisa.desktop",
     "applications:steam.desktop",
-    "applications:lottus-control.desktop",
+    "applications:lottus-store.desktop",
+    "applications:lottus-mangohud.desktop",
+    "applications:systemsettings.desktop",
     "applications:org.kde.konsole.desktop"
 ]);
 tasks.writeConfig("groupingStrategy", 1);

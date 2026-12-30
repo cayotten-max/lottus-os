@@ -1,13 +1,16 @@
 #!/usr/bin/env bash
 # LottusOS 1.0 Obsidian — Idempotent ArchISO Payload Staging Script (KDE Plasma 6 Wayland)
 # Stages:
-#   - KDE Plasma 6 Big Sur Purple Obsidian Look-and-Feel, color scheme, skel configs & SDDM
+#   - Dual kernel presets (linux-cachyos + linux-lts) + official [cachyos] base generic x86_64 repo
+#   - KDE Plasma 6 Big Sur Purple Obsidian Look-and-Feel, color scheme, skel configs (ksplash disabled) & SDDM
+#   - Timezone/firstboot fix: /etc/localtime -> UTC, /etc/locale.conf, systemd-firstboot.service masked
 #   - 3 real Big Sur Purple wallpapers (assets/wallpapers/bigsur-purple/) as native Plasma 6 packages
 #   - SF Pro Rounded font (assets/fonts/sf-rounded/SF-Pro-Rounded-Regular.otf), fontconfig & installer helper
-#   - CachyOS-inspired safe gaming/audio sysctl, limits, udev rules & environment defaults
+#   - CachyOS-inspired safe gaming/audio sysctl, limits, udev rules, environment defaults & x86-64-v3 helper
+#   - Anti-breakage post-install templates (Snapper, grub-btrfs, UFW) under /usr/share/lottus/system-templates/
 #   - Plymouth Purple Obsidian (100% font-free RGBA8 PNG sprites) & GRUB Purple Obsidian
-#   - 10 official Rust binaries, systemd units, Vulkan layer & opt-in Phase 7 gpu-unlock recipe
-#   - Preserves legacy niri/lottus-shell scripts strictly under /usr/share/lottus/legacy/ (NOT default session)
+#   - Lean Rust binaries by default: lottusd, lottus (CLI), lottus-store & opt-in Phase 7 gpu-unlock
+#   - Legacy duplicated GUI apps (lottus-control/fps/music/view/files) and niri configs stay isolated out of default ISO
 
 set -euo pipefail
 
@@ -18,10 +21,11 @@ PROFILE_DIR=""
 BIN_DIR=""
 KERNEL_REPO_DIR=""
 INSTALL_GITHUB_THEMES=0
+INCLUDE_LEGACY_GUI=0
 
 usage() {
   cat <<'EOF'
-Usage: stage-lottus-payload.sh --profile-dir <staged-dir> [--bin-dir <target/release>] [--kernel-repo-dir <dir>] [--install-github-themes]
+Usage: stage-lottus-payload.sh --profile-dir <staged-dir> [--bin-dir <target/release>] [--kernel-repo-dir <dir>] [--install-github-themes] [--include-legacy-gui]
 EOF
 }
 
@@ -31,6 +35,7 @@ while [[ $# -gt 0 ]]; do
     --bin-dir) BIN_DIR="$2"; shift 2 ;;
     --kernel-repo-dir) KERNEL_REPO_DIR="$2"; shift 2 ;;
     --install-github-themes) INSTALL_GITHUB_THEMES=1; shift 1 ;;
+    --include-legacy-gui) INCLUDE_LEGACY_GUI=1; shift 1 ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Unknown argument: $1" >&2; usage >&2; exit 1 ;;
   esac
@@ -42,7 +47,7 @@ if [[ -z "${PROFILE_DIR}" ]]; then
   exit 1
 fi
 
-echo "[stage-lottus] Staging KDE Plasma 6 Wayland archiso profile into: ${PROFILE_DIR}"
+echo "[stage-lottus] Staging KDE Plasma 6 Wayland (dual-kernel CachyOS + LTS) profile into: ${PROFILE_DIR}"
 mkdir -p "${PROFILE_DIR}"
 cp -a "${REPO_ROOT}/iso/profile/." "${PROFILE_DIR}/"
 
@@ -68,7 +73,10 @@ mkdir -p \
   "${AIROOTFS}/usr/share/sddm/themes/breeze" \
   "${AIROOTFS}/usr/share/lottus/wallpapers" \
   "${AIROOTFS}/usr/share/lottus/packaging/gpu-unlock" \
+  "${AIROOTFS}/usr/share/lottus/system-templates" \
   "${AIROOTFS}/usr/share/lottus/legacy-niri" \
+  "${AIROOTFS}/usr/share/lottus/reference" \
+  "${AIROOTFS}/etc/systemd/system" \
   "${AIROOTFS}/etc/modprobe.d" \
   "${AIROOTFS}/etc/fonts/conf.d" \
   "${AIROOTFS}/etc/security/limits.d" \
@@ -80,15 +88,22 @@ mkdir -p \
   "${AIROOTFS}/boot/grub/themes/lottus" \
   "${PROFILE_DIR}/grub/themes/lottus"
 
+# 0. Neutral Timezone Default & Elimination of Interactive systemd-firstboot TTY Prompt
+# (Pretty timezone selector will be provided by Lottus Welcome & Calamares in Stage 3.)
+ln -snf /usr/share/zoneinfo/UTC "${AIROOTFS}/etc/localtime"
+ln -snf /dev/null "${AIROOTFS}/etc/systemd/system/systemd-firstboot.service"
+
 # 1. Systemd Units (System & User)
 install -Dm644 "${REPO_ROOT}/packaging/systemd/lottusd.service" \
   "${AIROOTFS}/usr/lib/systemd/system/lottusd.service"
 install -Dm644 "${REPO_ROOT}/packaging/systemd/lottus-font-cache.service" \
   "${AIROOTFS}/usr/lib/systemd/system/lottus-font-cache.service"
+install -Dm644 "${REPO_ROOT}/packaging/systemd/lottus-pacman-init.service" \
+  "${AIROOTFS}/usr/lib/systemd/system/lottus-pacman-init.service"
 install -Dm644 "${REPO_ROOT}/packaging/systemd/lottusd-user.service" \
   "${AIROOTFS}/usr/lib/systemd/user/lottusd-user.service"
 
-# 2. KDE Plasma 6 Big Sur Purple Obsidian Theme, Color Scheme, Look-and-Feel & Skel Overrides
+# 2. KDE Plasma 6 Big Sur Purple Obsidian Theme, Color Scheme, Look-and-Feel & Skel Overrides (ksplash disabled)
 install -Dm644 "${REPO_ROOT}/packaging/plasma/color-schemes/LottusObsidian.colors" \
   "${AIROOTFS}/usr/share/color-schemes/LottusObsidian.colors"
 cp -a "${REPO_ROOT}/packaging/plasma/look-and-feel/org.lottus.obsidian.desktop/." \
@@ -98,7 +113,6 @@ cp -a "${REPO_ROOT}/packaging/plasma/skel/.config/." \
 # Keep plasma-org.kde.plasma.desktop-appletsrc as reference only so plasmashell executes
 # org.lottus.obsidian.desktop/contents/layouts/org.kde.plasma.desktop-layout.js on first login
 # with the real kactivitymanagerd activity UUID and auto-detected screen(s).
-mkdir -p "${AIROOTFS}/usr/share/lottus/reference"
 if [[ -f "${AIROOTFS}/etc/skel/.config/plasma-org.kde.plasma.desktop-appletsrc" ]]; then
   mv "${AIROOTFS}/etc/skel/.config/plasma-org.kde.plasma.desktop-appletsrc" \
     "${AIROOTFS}/usr/share/lottus/reference/plasma-org.kde.plasma.desktop-appletsrc"
@@ -121,12 +135,8 @@ install -Dm644 "${REPO_ROOT}/assets/wallpapers/bigsur-purple/01-lottusos-glassy-
 install -Dm644 "${REPO_ROOT}/packaging/plasma/sddm-theme.conf.user" \
   "${AIROOTFS}/usr/share/sddm/themes/breeze/theme.conf.user"
 
-# Preserve legacy niri/lottus-shell assets strictly outside default session paths
+# Preserve legacy niri/lottus-shell assets strictly outside /usr/bin and default session paths
 cp -a "${REPO_ROOT}/packaging/wayland/." "${AIROOTFS}/usr/share/lottus/legacy-niri/"
-install -Dm755 "${REPO_ROOT}/packaging/wayland/lottus-session" \
-  "${AIROOTFS}/usr/bin/lottus-session"
-install -Dm755 "${REPO_ROOT}/packaging/wayland/lottus-shell-launch" \
-  "${AIROOTFS}/usr/bin/lottus-shell-launch"
 
 # 3. Native KDE Plasma 6 Wallpaper Packages (3 real Big Sur Purple images from assets/wallpapers/bigsur-purple/)
 install -Dm644 "${REPO_ROOT}/assets/wallpapers/bigsur-purple/01-lottusos-glassy-canyon.jpg" \
@@ -179,16 +189,17 @@ install -Dm644 "${REPO_ROOT}/packaging/fonts/99-lottus-rounded.conf" \
 install -Dm755 "${REPO_ROOT}/packaging/fonts/lottus-install-sf-rounded" \
   "${AIROOTFS}/usr/local/bin/lottus-install-sf-rounded"
 
-# 5. Desktop Menu Launchers (Lottus Control, GOverlay/MangoHud, Lottus Music/FPS/Games/Store/Files/View)
+# 5. Active Desktop Menu Launchers ONLY (lottus-store + GOverlay/MangoHud; legacy duplicated GUI launchers stay excluded)
 for desk in "${REPO_ROOT}/packaging/desktop/"*.desktop; do
+  [[ -f "${desk}" ]] || continue
   install -Dm644 "${desk}" "${AIROOTFS}/usr/share/applications/$(basename "${desk}")"
 done
 
-# 6. LottusFPS Khronos Vulkan Implicit Layer Manifest (opt-in via env)
+# 6. LottusFPS Khronos Vulkan Implicit Layer Manifest (opt-in via env only)
 install -Dm644 "${REPO_ROOT}/packaging/vulkan/lottus_fps_layer.json" \
   "${AIROOTFS}/usr/share/vulkan/implicit_layer.d/lottus_fps_layer.json"
 
-# 7. Kernel, Gaming & Audio Runtime Tuning (NTSYNC + BBR + CachyOS-inspired safe VM/IO/Audio realtime)
+# 7. Kernel, Gaming, Audio & Anti-Breakage Post-Install Templates
 install -Dm644 "${REPO_ROOT}/packaging/kernel/linux-lottus/99-lottus-ntsync.rules" \
   "${AIROOTFS}/usr/lib/udev/rules.d/99-lottus-ntsync.rules"
 install -Dm644 "${REPO_ROOT}/packaging/kernel/linux-lottus/lottus-ntsync.conf" \
@@ -207,6 +218,18 @@ install -Dm644 "${REPO_ROOT}/packaging/system/99-lottus-cpu-dma-latency.rules" \
   "${AIROOTFS}/usr/lib/udev/rules.d/99-lottus-cpu-dma-latency.rules"
 install -Dm644 "${REPO_ROOT}/packaging/system/90-lottus-gaming.conf" \
   "${AIROOTFS}/etc/environment.d/90-lottus-gaming.conf"
+install -Dm755 "${REPO_ROOT}/packaging/system/lottus-enable-x86-64-v3" \
+  "${AIROOTFS}/usr/local/bin/lottus-enable-x86-64-v3"
+
+# Post-install Btrfs/Snapper/grub-btrfs/UFW templates (NOT forced onto Live ISO squashfs/overlayfs)
+install -Dm644 "${REPO_ROOT}/packaging/system-templates/snapper-root.conf" \
+  "${AIROOTFS}/usr/share/lottus/system-templates/snapper-root.conf"
+install -Dm644 "${REPO_ROOT}/packaging/system-templates/grub-btrfs.conf" \
+  "${AIROOTFS}/usr/share/lottus/system-templates/grub-btrfs.conf"
+install -Dm755 "${REPO_ROOT}/packaging/system-templates/ufw-lottus-rules.sh" \
+  "${AIROOTFS}/usr/share/lottus/system-templates/ufw-lottus-rules.sh"
+install -Dm644 "${REPO_ROOT}/packaging/pacman/cachyos-mirrorlist" \
+  "${AIROOTFS}/usr/share/lottus/system-templates/cachyos-mirrorlist"
 
 # 8. Boot Theme: Plymouth Purple Obsidian (100% PNG, zero Image.Text) & GRUB Purple Obsidian
 cp -a "${REPO_ROOT}/packaging/boot/plymouth/lottus/." \
@@ -234,20 +257,16 @@ cp -a "${REPO_ROOT}/packaging/gpu-unlock/." \
 rm -f "${AIROOTFS}/etc/modules-load.d/lottus-gpu-unlock.conf" \
   "${AIROOTFS}/usr/lib/modules-load.d/lottus-gpu-unlock.conf"
 
-# 11. Optional Prebuilt Rust Release Binaries (10 official LottusOS binaries)
+# 11. Active LottusOS Rust Release Binaries (Lean architecture: lottusd, lottus CLI, lottus-store)
 if [[ -n "${BIN_DIR}" ]]; then
   BINARIES=(
     lottusd
     lottus
-    lottus-view
-    lottus-music
-    lottus-files
-    lottus-control
     lottus-store
-    lottus-games
-    lottus-fps
-    lottus-shell
   )
+  if [[ "${INCLUDE_LEGACY_GUI}" -eq 1 ]]; then
+    BINARIES+=(lottus-view lottus-music lottus-files lottus-control lottus-games lottus-fps lottus-shell)
+  fi
   for bin in "${BINARIES[@]}"; do
     if [[ -f "${BIN_DIR}/${bin}" ]]; then
       install -Dm755 "${BIN_DIR}/${bin}" "${AIROOTFS}/usr/bin/${bin}"
@@ -265,9 +284,9 @@ if [[ -n "${KERNEL_REPO_DIR}" ]] && [[ -f "${KERNEL_REPO_DIR}/lottus-repo.db.tar
 SigLevel = Optional TrustAll
 Server = file://${KERNEL_REPO_DIR}
 EOF
-  sed -i 's/^linux$/linux-lottus/' "${PROFILE_DIR}/packages.x86_64"
-  sed -i 's/^linux-headers$/linux-lottus-headers/' "${PROFILE_DIR}/packages.x86_64"
-  sed -i 's/vmlinuz-linux/vmlinuz-linux-lottus/g; s/initramfs-linux\.img/initramfs-linux-lottus.img/g' \
+  sed -i 's/^linux-cachyos$/linux-lottus/' "${PROFILE_DIR}/packages.x86_64"
+  sed -i 's/^linux-cachyos-headers$/linux-lottus-headers/' "${PROFILE_DIR}/packages.x86_64"
+  sed -i 's/vmlinuz-linux-cachyos/vmlinuz-linux-lottus/g; s/initramfs-linux-cachyos\.img/initramfs-linux-lottus.img/g' \
     "${PROFILE_DIR}/grub/grub.cfg" \
     "${PROFILE_DIR}/grub/loopback.cfg" \
     "${PROFILE_DIR}/syslinux/archiso_sys-linux.cfg"
@@ -275,4 +294,4 @@ EOF
     "${AIROOTFS}/etc/mkinitcpio.d/linux-lottus.preset"
 fi
 
-echo "[stage-lottus] KDE Plasma 6 Wayland payload staging completed successfully."
+echo "[stage-lottus] KDE Plasma 6 Wayland (dual-kernel CachyOS + LTS) payload staging completed successfully."

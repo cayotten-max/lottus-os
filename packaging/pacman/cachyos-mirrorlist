@@ -1,0 +1,31 @@
+######################################################
+####                                              ####
+####        CachyOS Repository Mirrorlist         ####
+####   Official upstream global CDN mirrors       ####
+####   Source: CachyOS/CachyOS-PKGBUILDS          ####
+####                                              ####
+######################################################
+## CDN77 (World Wide Datacenters)
+## tier=1 code=GLOBAL
+Server = https://cdn77.cachyos.org/repo/$arch/$repo
+## GEO mirror with fallback to CDNs
+## tier=1 code=GLOBAL
+Server = https://download.cachyos.org/repo/$arch/$repo
+## USA Mirror
+## tier=2 code=US
+Server = https://us.cachyos.org/repo/$arch/$repo
+## Global CDN (Lansing 2600)
+## tier=1 code=GLOBAL
+Server = https://cdn.lansing2600.org/cachyos/repo/$arch/$repo
+## France Mirror
+## tier=1 code=FR
+Server = https://mirror.lesviallon.fr/cachy/repo/$arch/$repo
+## Austria Mirror
+## tier=1 code=AT
+Server = https://at.cachyos.org/repo/$arch/$repo
+## Netherlands Mirror
+## tier=1 code=NL
+Server = https://nl.mirror.cx/cachyos/repo/$arch/$repo
+## Germany Mirror
+## tier=1 code=DE
+Server = https://mirror.mergedcloud.de/cachyos/repo/$arch/$repo

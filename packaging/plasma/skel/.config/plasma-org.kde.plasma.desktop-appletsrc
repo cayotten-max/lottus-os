@@ -66,7 +66,7 @@ plugin=org.kde.plasma.icontasks
 
 [Containments][8][Applets][9][Configuration][General]
 groupingStrategy=1
-launchers=applications:firefox.desktop,applications:org.kde.dolphin.desktop,applications:org.kde.elisa.desktop,applications:steam.desktop,applications:lottus-control.desktop,applications:org.kde.konsole.desktop
+launchers=applications:firefox.desktop,applications:org.kde.dolphin.desktop,applications:org.kde.elisa.desktop,applications:steam.desktop,applications:lottus-store.desktop,applications:lottus-mangohud.desktop,applications:systemsettings.desktop,applications:org.kde.konsole.desktop
 onlyGroupWhenFull=false
 
 [Containments][8][General]

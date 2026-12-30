@@ -1,0 +1,13 @@
+[Unit]
+Description=Initialize Arch & CachyOS Pacman Keyring on Live ISO
+After=local-fs.target
+ConditionPathExists=!/etc/pacman.d/gnupg/pubring.gpg
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/pacman-key --init
+ExecStart=/usr/bin/pacman-key --populate archlinux cachyos
+
+[Install]
+WantedBy=multi-user.target
