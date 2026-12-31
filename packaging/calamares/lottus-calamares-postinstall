@@ -27,7 +27,9 @@ rm -f \
   /etc/tmpfiles.d/lottus-live.conf \
   /etc/skel/Desktop/lottus-install.desktop \
   /etc/skel/Desktop/Instalar-LottusOS.desktop \
-  /etc/mkinitcpio.conf.d/lottus-archiso.conf
+  /etc/mkinitcpio.conf.d/lottus-archiso.conf \
+  /etc/pacman.d/hooks/99-lottus-calamares-config.hook
+rm -rf /usr/share/lottus/calamares
 
 # Unmask systemd-firstboot if it was symlinked to /dev/null for Live ISO; Calamares already set machine-id, localtime & locale.conf
 if [[ -L /etc/systemd/system/systemd-firstboot.service ]] && [[ "$(readlink /etc/systemd/system/systemd-firstboot.service)" == "/dev/null" ]]; then

@@ -17,6 +17,7 @@
 *.pkg.tar.zst.sig
 *.iso
 *.iso.sha256
+out/
 /packaging/kernel/**/pkg/
 /packaging/kernel/**/src/
 /packaging/gpu-unlock/pkg/

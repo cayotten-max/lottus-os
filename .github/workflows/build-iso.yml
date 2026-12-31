@@ -279,8 +279,9 @@ jobs:
                 /tmp/lottus-iso-stage/airootfs/etc/xdg/plasma-workspace/env/lottus-firefox-vaapi.sh \
                 /tmp/lottus-iso-stage/airootfs/etc/skel/.mozilla/firefox/lottus.default-release/chrome/userChrome.css \
                 /tmp/lottus-iso-stage/airootfs/etc/calamares/settings.conf \
-                /tmp/lottus-iso-stage/airootfs/etc/calamares/modules/mount.conf \
-                /tmp/lottus-iso-stage/airootfs/etc/calamares/modules/partition.conf \
+                /tmp/lottus-iso-stage/airootfs/etc/pacman.d/hooks/99-lottus-calamares-config.hook \
+                /tmp/lottus-iso-stage/airootfs/usr/share/lottus/calamares/modules/mount.conf \
+                /tmp/lottus-iso-stage/airootfs/usr/share/lottus/calamares/modules/partition.conf \
                 /tmp/lottus-iso-stage/airootfs/etc/calamares/branding/lottusos/branding.desc \
                 /tmp/lottus-iso-stage/airootfs/etc/calamares/branding/lottusos/logo.png \
                 /tmp/lottus-iso-stage/airootfs/usr/lib/lottus/lottus-calamares-postinstall \
@@ -525,6 +526,21 @@ jobs:
               test -f "${AI}/etc/calamares/settings.conf"
               test -f "${AI}/etc/calamares/branding/lottusos/logo.png"
               test -f "${AI}/etc/skel/Desktop/lottus-install.desktop"
+              for cmod in bootloader.conf displaymanager.conf finished.conf fstab.conf keyboard.conf locale.conf mount.conf partition.conf removeuser.conf services-systemd.conf shellprocess-lottus-postinstall.conf unpackfs.conf users.conf welcome.conf; do
+                cmp -s "/work/packaging/calamares/modules/${cmod}" "${AI}/etc/calamares/modules/${cmod}" || {
+                  echo "FATAL: Calamares module ${cmod} in airootfs does not match LottusOS config!" >&2
+                  exit 1
+                }
+              done
+              for upmod in machineid.conf luksbootkeyfile.conf umount.conf; do
+                test -s "${AI}/etc/calamares/modules/${upmod}" || {
+                  echo "FATAL: Upstream Calamares module ${upmod} missing from airootfs!" >&2
+                  exit 1
+                }
+              done
+              for bsub in /@ /@home /@snapshots /@log /@pkg; do
+                grep -Fq "subvolume: ${bsub}" "${AI}/etc/calamares/modules/mount.conf"
+              done
               test -f "${AI}/usr/lib/firefox/defaults/pref/lottus-autoconfig.js"
               test -f "${AI}/usr/lib/firefox/lottus.cfg"
               test -f "${AI}/etc/profile.d/lottus-firefox-vaapi.sh"

@@ -97,9 +97,10 @@ mkdir -p \
   "${AIROOTFS}/etc/skel/.mozilla/firefox/lottus.default-release/chrome" \
   "${AIROOTFS}/etc/profile.d" \
   "${AIROOTFS}/etc/xdg/plasma-workspace/env" \
-  "${AIROOTFS}/etc/calamares/modules" \
+  "${AIROOTFS}/etc/pacman.d/hooks" \
   "${AIROOTFS}/etc/calamares/branding/lottusos" \
   "${AIROOTFS}/usr/share/calamares/branding/lottusos" \
+  "${AIROOTFS}/usr/share/lottus/calamares/modules" \
   "${AIROOTFS}/usr/share/lottus/autostart" \
   "${AIROOTFS}/usr/lib/firefox/defaults/pref" \
   "${AIROOTFS}/boot/grub/themes/lottus" \
@@ -251,10 +252,17 @@ install -Dm644 "${REPO_ROOT}/packaging/welcome/lottus-welcome-autostart.desktop"
   "${AIROOTFS}/usr/share/lottus/autostart/lottus-welcome-autostart.desktop"
 
 # Calamares Btrfs Purple Obsidian configuration, branding, Wayland Polkit launcher & post-install hook
+# Stage module overrides under /usr/share/lottus/calamares/modules/ and apply them via an ALPM
+# PostTransaction hook after cachyos-calamares-next installs (avoids pacstrap file conflicts while
+# preserving upstream machineid.conf, luksbootkeyfile.conf, and umount.conf).
 install -Dm644 "${REPO_ROOT}/packaging/calamares/settings.conf" \
   "${AIROOTFS}/etc/calamares/settings.conf"
-cp -a "${REPO_ROOT}/packaging/calamares/modules/." \
-  "${AIROOTFS}/etc/calamares/modules/"
+for cmod in "${REPO_ROOT}/packaging/calamares/modules/"*.conf; do
+  [[ -f "${cmod}" ]] || continue
+  install -Dm644 "${cmod}" "${AIROOTFS}/usr/share/lottus/calamares/modules/$(basename "${cmod}")"
+done
+install -Dm644 "${REPO_ROOT}/packaging/calamares/99-lottus-calamares-config.hook" \
+  "${AIROOTFS}/etc/pacman.d/hooks/99-lottus-calamares-config.hook"
 cp -a "${REPO_ROOT}/packaging/calamares/branding/lottusos/." \
   "${AIROOTFS}/etc/calamares/branding/lottusos/"
 install -Dm644 "${REPO_ROOT}/packaging/boot/plymouth/lottus/logo.png" \
