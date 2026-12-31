@@ -1,8 +1,8 @@
 //! Versioned NDJSON request/response protocol and typed snapshots shared by `lottusd` and `lottus`.
 
 use lottus_core::{
-    DisplayInfo, DoctorReport, GpuTelemetry, GpuUnlockAction, GpuUnlockPreflight,
-    GpuUnlockTransactionReport, KernelInfo, SchedulerStatus,
+    DisplayInfo, DoctorReport, GamingProMode, GamingProStatus, GpuTelemetry, GpuUnlockAction,
+    GpuUnlockPreflight, GpuUnlockTransactionReport, KernelInfo, SchedulerStatus,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -126,6 +126,28 @@ impl SchedulerChoiceArg {
     }
 }
 
+/// Named **Lottus Gaming Pro** modes accepted by `lottus gaming mode <auto|gaming|balanced>`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum GamingModeArg {
+    /// Default adaptive desktop + gaming responsiveness (`scx_lavd` Auto + `performance`).
+    Auto,
+    /// Dedicated gaming responsiveness (`scx_lavd` Gaming + `performance`).
+    Gaming,
+    /// Balanced power profile (`scx_lavd` Auto + `balanced`).
+    Balanced,
+}
+
+impl From<GamingModeArg> for GamingProMode {
+    fn from(value: GamingModeArg) -> Self {
+        match value {
+            GamingModeArg::Auto => Self::Auto,
+            GamingModeArg::Gaming => Self::Gaming,
+            GamingModeArg::Balanced => Self::Balanced,
+        }
+    }
+}
+
 /// Operations accepted by `lottusd` over local IPC.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "method", content = "params", rename_all = "snake_case")]
@@ -211,6 +233,13 @@ pub enum IpcRequest {
     },
     /// Lists saved FP16 benchmark runs and current A/B comparison (`Baseline` vs `Unlocked`).
     AiHistory,
+    /// Queries **Lottus Gaming Pro** status (GPU vendor/fallback, `scx_loader`/EEVDF, LZ4 ZRAM, `GameMode`, wrapper).
+    GamingProStatus,
+    /// Sets the active **Lottus Gaming Pro** mode (`auto`, `gaming`, `balanced`).
+    GamingProSetMode {
+        /// Target Gaming Pro mode.
+        mode: GamingModeArg,
+    },
 }
 
 /// Structured remote error returned inside [`IpcResponse::Error`].
@@ -775,6 +804,8 @@ pub enum IpcResponse {
     AiBench(AiBenchSnapshot),
     /// Reply to [`IpcRequest::AiHistory`].
     AiHistory(AiHistorySnapshot),
+    /// Reply to [`IpcRequest::GamingProStatus`] or [`IpcRequest::GamingProSetMode`].
+    GamingPro(GamingProStatus),
     /// Structured domain/protocol error returned by `lottusd`.
     Error(IpcErrorPayload),
 }

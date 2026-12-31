@@ -520,3 +520,56 @@ async fn end_to_end_ipc_daemon_handles_ai_hub_status_bench_and_history() {
     assert!(matches!(stop, IpcResponse::ShuttingDown { .. }));
     daemon.wait().await.expect("clean daemon shutdown");
 }
+
+#[tokio::test]
+async fn ipc_end_to_end_gaming_pro_status_and_mode_switching() {
+    let endpoint = unique_test_endpoint("gaming-pro");
+    let daemon = start_daemon(&DaemonConfig::for_test(&endpoint)).expect("start test daemon");
+    let client = IpcClient::new(&endpoint);
+
+    match client
+        .send(IpcRequest::GamingProStatus)
+        .await
+        .expect("gaming pro status")
+    {
+        IpcResponse::GamingPro(st) => {
+            assert_eq!(st.mode, lottus_core::GamingProMode::Auto);
+            assert_eq!(st.zram.algorithm, "lz4");
+            assert!(!st.ananicy_conflict_detected);
+            assert_eq!(st.launch_command, "lottus-game-run %command%");
+        }
+        other => panic!("unexpected gaming pro status response: {other:?}"),
+    }
+
+    match client
+        .send(IpcRequest::GamingProSetMode {
+            mode: lottus_ipc::GamingModeArg::Gaming,
+        })
+        .await
+        .expect("gaming pro mode gaming")
+    {
+        IpcResponse::GamingPro(st) => {
+            assert_eq!(st.mode, lottus_core::GamingProMode::Gaming);
+            assert_eq!(st.power_profile, "performance");
+        }
+        other => panic!("unexpected gaming pro mode response: {other:?}"),
+    }
+
+    match client
+        .send(IpcRequest::GamingProSetMode {
+            mode: lottus_ipc::GamingModeArg::Balanced,
+        })
+        .await
+        .expect("gaming pro mode balanced")
+    {
+        IpcResponse::GamingPro(st) => {
+            assert_eq!(st.mode, lottus_core::GamingProMode::Balanced);
+            assert_eq!(st.power_profile, "balanced");
+        }
+        other => panic!("unexpected gaming pro balanced response: {other:?}"),
+    }
+
+    let stop = client.send(IpcRequest::DaemonStop).await.expect("stop");
+    assert!(matches!(stop, IpcResponse::ShuttingDown { .. }));
+    daemon.wait().await.expect("clean daemon shutdown");
+}

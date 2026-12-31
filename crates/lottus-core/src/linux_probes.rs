@@ -2243,4 +2243,75 @@ mod tests {
             assert!(!txt.contains('\r'), "CRLF found in {name}");
         }
     }
+
+    #[test]
+    fn shipped_stage35_gaming_pro_zram_scx_loader_and_wrapper_are_valid() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let read = |rel: &str| fs::read_to_string(root.join(rel)).expect(rel);
+
+        let zram_gen = read("iso/profile/airootfs/etc/systemd/zram-generator.conf");
+        let zram_sysctl = read("packaging/system/99-lottus-zram.conf");
+        let scx_cfg = read("packaging/system/scx_loader.toml");
+        let scx_dropin = read("packaging/systemd/scx_loader-sched-ext-fallback.conf");
+        let scx_polkit = read("packaging/system/50-lottus-scx-loader.rules");
+        let game_run = read("packaging/system/lottus-game-run");
+        let preset = read("iso/profile/airootfs/etc/systemd/system-preset/90-lottus.preset");
+        let packages = read("iso/profile/packages.x86_64");
+        let welcome_qml = read("packaging/welcome/qt/qml/Main.qml");
+        let agents_md = read("AGENTS.md");
+
+        assert!(zram_gen.contains("compression-algorithm = lz4"));
+        assert!(zram_gen.contains("zram-size = min(ram / 2, 8192)"));
+        for line in [
+            "vm.page-cluster = 0",
+            "vm.swappiness = 100",
+            "vm.watermark_boost_factor = 0",
+            "vm.watermark_scale_factor = 125",
+        ] {
+            assert!(zram_sysctl.contains(line), "Missing ZRAM sysctl: {line}");
+        }
+
+        assert!(scx_cfg.contains("default_sched = \"scx_lavd\""));
+        assert!(scx_cfg.contains("default_mode = \"Auto\""));
+        assert!(scx_dropin.contains("ConditionPathExists=/sys/kernel/sched_ext"));
+        assert!(scx_polkit.contains("org.scx.loader.manage-schedulers"));
+        assert!(preset.contains("enable scx_loader.service"));
+        assert!(preset.contains("disable scx.service"));
+
+        assert!(packages.lines().any(|l| l.trim() == "scx-scheds"));
+        assert!(packages.lines().any(|l| l.trim() == "scx-tools"));
+        assert!(packages.lines().any(|l| l.trim() == "zram-generator"));
+        assert!(packages.lines().any(|l| l.trim() == "gamemode"));
+        assert!(
+            !packages.to_ascii_lowercase().contains("ananicy-cpp"),
+            "ananicy-cpp is strictly prohibited alongside gamemode!"
+        );
+        assert!(
+            !preset.to_ascii_lowercase().contains("ananicy-cpp"),
+            "ananicy-cpp must never be enabled in systemd presets!"
+        );
+
+        assert!(game_run.contains("gamemoderun"));
+        assert!(game_run.contains("__GL_SHADER_DISK_CACHE"));
+        assert!(game_run.contains("PROTON_ENABLE_NVAPI"));
+        assert!(game_run.contains("LOTTUS_HUD"));
+        assert!(game_run.contains("trap cleanup EXIT INT TERM"));
+        assert!(!game_run.contains("mitigations=off"));
+
+        assert!(welcome_qml.contains("Lottus Gaming Pro"));
+        assert!(welcome_qml.contains("lottus-game-run %command%"));
+        assert!(agents_md.contains("ananicy-cpp"));
+
+        for (name, txt) in [
+            ("zram-generator.conf", &zram_gen),
+            ("99-lottus-zram.conf", &zram_sysctl),
+            ("scx_loader.toml", &scx_cfg),
+            ("scx_loader-sched-ext-fallback.conf", &scx_dropin),
+            ("50-lottus-scx-loader.rules", &scx_polkit),
+            ("lottus-game-run", &game_run),
+            ("AGENTS.md", &agents_md),
+        ] {
+            assert!(!txt.contains('\r'), "CRLF found in {name}");
+        }
+    }
 }

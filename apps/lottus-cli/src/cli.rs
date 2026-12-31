@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use lottus_core::GpuUnlockAction;
-use lottus_ipc::{DisplayProfileArg, IpcRequest, SchedulerChoiceArg};
+use lottus_ipc::{DisplayProfileArg, GamingModeArg, IpcRequest, SchedulerChoiceArg};
 
 /// Unified `LottusOS` command-line interface (`lottus`) talking to `lottusd` over local IPC.
 #[derive(Debug, Parser)]
@@ -58,6 +58,12 @@ pub enum Command {
         /// Ação de jogos.
         #[command(subcommand)]
         action: GameCommand,
+    },
+    /// **Lottus Gaming Pro** (Etapa 3.5) — status e modo de desempenho (`scx_loader`, ZRAM LZ4, `GameMode`, GPU e `lottus-game-run`).
+    Gaming {
+        /// Ação do Lottus Gaming Pro.
+        #[command(subcommand)]
+        action: GamingCommand,
     },
     /// Status e plano de variáveis do overlay `LottusFPS`.
     Fps,
@@ -214,6 +220,43 @@ pub enum GameCommand {
     },
 }
 
+/// Subcommands under `lottus gaming` (**Lottus Gaming Pro** — Stage 3.5).
+#[derive(Debug, Subcommand)]
+pub enum GamingCommand {
+    /// Exibe o resumo de GPU, escalonador (`scx_loader`/EEVDF), ZRAM LZ4, `GameMode` e `lottus-game-run`.
+    Status,
+    /// Define o modo ativo do Lottus Gaming Pro (`auto`, `gaming`, `balanced`).
+    Mode {
+        /// Modo alvo.
+        #[arg(value_enum)]
+        mode: CliGamingMode,
+    },
+}
+
+/// Modes accepted by `lottus gaming mode`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum CliGamingMode {
+    /// Padrão adaptativo desktop + gaming (`scx_lavd` Auto + `performance`).
+    #[value(name = "auto")]
+    Auto,
+    /// Latência mínima em jogos (`scx_lavd` Gaming + `performance`).
+    #[value(name = "gaming")]
+    Gaming,
+    /// Equilibrado para uso leve/bateria (`scx_lavd` Auto + `balanced`).
+    #[value(name = "balanced")]
+    Balanced,
+}
+
+impl From<CliGamingMode> for GamingModeArg {
+    fn from(value: CliGamingMode) -> Self {
+        match value {
+            CliGamingMode::Auto => Self::Auto,
+            CliGamingMode::Gaming => Self::Gaming,
+            CliGamingMode::Balanced => Self::Balanced,
+        }
+    }
+}
+
 /// Subcommands under `lottus shell`.
 #[derive(Debug, Subcommand)]
 pub enum ShellCommand {
@@ -299,6 +342,10 @@ impl Command {
                 GameCommand::Plan { id } => IpcRequest::GamePlan { id },
                 GameCommand::Stack => IpcRequest::GameStack,
                 GameCommand::Launch { id, dry_run } => IpcRequest::GameLaunch { id, dry_run },
+            },
+            Self::Gaming { action } => match action {
+                GamingCommand::Status => IpcRequest::GamingProStatus,
+                GamingCommand::Mode { mode } => IpcRequest::GamingProSetMode { mode: mode.into() },
             },
             Self::Fps => IpcRequest::FpsOverlayStatus,
             Self::Kernel => IpcRequest::KernelInfo,

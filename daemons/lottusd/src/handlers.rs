@@ -8,8 +8,9 @@ use lottus_control_core::{
     compute_vram_budget, probe_host_ai_runtimes_async, profile_label, run_fp16_benchmark_async,
 };
 use lottus_core::{
-    DoctorSeverity, GpuUnlockAction, GpuUnlockState, OS_CODENAME, OS_NAME, probe_host_doctor_base,
-    probe_host_kernel_info,
+    DoctorSeverity, GamingProMode, GpuUnlockAction, GpuUnlockState, OS_CODENAME, OS_NAME,
+    apply_host_gaming_pro_mode, probe_host_doctor_base, probe_host_gaming_pro,
+    probe_host_kernel_info, simulated_gaming_pro_status,
 };
 use lottus_fps_core::build_overlay_env_plan;
 use lottus_games_core::{
@@ -21,8 +22,8 @@ use lottus_ipc::{
     AiRuntimeSnapshot, AiStatusSnapshot, AiVramBudgetSnapshot, AiVramModelTierSnapshot,
     DaemonStatus, DisplayProfileArg, DisplaySnapshot, FpsOverlaySnapshot, GameLaunchPlanSnapshot,
     GameLaunchResultSnapshot, GameStackComponentSnapshot, GameStackSnapshot, GameSummary,
-    GpuSnapshot, IPC_PROTOCOL_VERSION, IpcErrorPayload, IpcRequest, IpcResponse, KernelSnapshot,
-    PackageActionReport, PackageSummary, ProtonRuntimeSnapshot, SchedulerChoiceArg,
+    GamingModeArg, GpuSnapshot, IPC_PROTOCOL_VERSION, IpcErrorPayload, IpcRequest, IpcResponse,
+    KernelSnapshot, PackageActionReport, PackageSummary, ProtonRuntimeSnapshot, SchedulerChoiceArg,
     SchedulerSnapshot, ShellStatusSnapshot,
 };
 use lottus_shell_core::{build_wayland_session_plan, probe_host_wayland_session};
@@ -69,6 +70,8 @@ pub(crate) async fn dispatch(state: Arc<DaemonState>, request: IpcRequest) -> Ip
         IpcRequest::AiStatus => handle_ai_status(&state).await,
         IpcRequest::AiBench { quick } => handle_ai_bench(&state, quick).await,
         IpcRequest::AiHistory => handle_ai_history(&state).await,
+        IpcRequest::GamingProStatus => handle_gaming_pro_status(&state).await,
+        IpcRequest::GamingProSetMode { mode } => handle_gaming_pro_set_mode(&state, mode).await,
     }
 }
 
@@ -690,6 +693,32 @@ async fn handle_ai_history(state: &DaemonState) -> IpcResponse {
         ab_comparison,
         history_path,
     })
+}
+
+async fn handle_gaming_pro_status(state: &DaemonState) -> IpcResponse {
+    let mode = *state.gaming_pro_mode.lock().await;
+    if state.simulated_hardware {
+        return IpcResponse::GamingPro(simulated_gaming_pro_status(mode));
+    }
+    match tokio::task::spawn_blocking(probe_host_gaming_pro).await {
+        Ok(status) => IpcResponse::GamingPro(status),
+        Err(err) => err_response("gaming_pro_error", err.to_string()),
+    }
+}
+
+async fn handle_gaming_pro_set_mode(state: &DaemonState, mode_arg: GamingModeArg) -> IpcResponse {
+    let mode: GamingProMode = mode_arg.into();
+    {
+        let mut guard = state.gaming_pro_mode.lock().await;
+        *guard = mode;
+    }
+    if state.simulated_hardware {
+        return IpcResponse::GamingPro(simulated_gaming_pro_status(mode));
+    }
+    match tokio::task::spawn_blocking(move || apply_host_gaming_pro_mode(mode)).await {
+        Ok(status) => IpcResponse::GamingPro(status),
+        Err(err) => err_response("gaming_pro_error", err.to_string()),
+    }
 }
 
 fn map_ai_runtime(rt: LocalAiRuntimeStatus) -> AiRuntimeSnapshot {

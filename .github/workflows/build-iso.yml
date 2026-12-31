@@ -91,6 +91,7 @@ jobs:
               bash -n /work/packaging/fonts/lottus-install-sf-rounded
               bash -n /work/packaging/system/lottus-enable-x86-64-v3
               bash -n /work/packaging/system/lottus-apply-performance
+              bash -n /work/packaging/system/lottus-game-run
               bash -n /work/packaging/system-templates/ufw-lottus-rules.sh
               bash -n /work/packaging/store/polkit/lottus-store-pkexec-helper
               bash -n /work/packaging/update-center/polkit/lottus-update-pkexec-helper
@@ -135,6 +136,10 @@ jobs:
               echo "=== [2/8] Phase 7 Atomic Safety Contract & CPU Mitigations ==="
               if grep -niE "gpu[-_ ]?unlock" /work/iso/profile/packages.x86_64; then
                 echo "ERROR: Live ISO packages.x86_64 must NOT pre-install gpu-unlock by default!" >&2
+                exit 1
+              fi
+              if grep -niE "ananicy[-_ ]?cpp" /work/iso/profile/packages.x86_64 /work/iso/profile/airootfs/etc/systemd/system-preset/90-lottus.preset; then
+                echo "ERROR: ananicy-cpp is strictly prohibited alongside gamemode!" >&2
                 exit 1
               fi
               if grep -RniE "gpu_unlock=1" /work/iso /work/packaging/boot /work/packaging/plasma /work/packaging/system; then
@@ -210,8 +215,8 @@ jobs:
               fi
               echo "[OK] Every pacman_pkg in catalog.json exists in official [cachyos] + Arch repos!"
 
-              echo "=== Inspecting Plasma 6 / Gaming-Meta / Power / AppStream packages ==="
-              pacman --config /tmp/lottus-iso-stage/pacman.conf -Si cachyos-gaming-meta proton-cachyos-slr wine-cachyos-opt umu-launcher libva-nvidia-driver pacman-contrib archlinux-appstream-data power-profiles-daemon xdg-desktop-portal-gtk dconf linux-cachyos linux-lts nvidia-open-dkms scx-scheds cpupower snapper snap-pac grub-btrfs ufw \
+              echo "=== Inspecting Plasma 6 / Gaming-Meta / Gaming Pro / Power / AppStream packages ==="
+              pacman --config /tmp/lottus-iso-stage/pacman.conf -Si cachyos-gaming-meta proton-cachyos-slr wine-cachyos-opt umu-launcher libva-nvidia-driver pacman-contrib archlinux-appstream-data power-profiles-daemon xdg-desktop-portal-gtk dconf linux-cachyos linux-lts nvidia-open-dkms scx-scheds scx-tools cpupower zram-generator snapper snap-pac grub-btrfs ufw \
                 | grep -E '^(Repository|Name|Version|Depends On)' || true
 
               echo "=== [7/8] REAL Dual-Kernel NVIDIA DKMS Build & modinfo Proof (linux-cachyos + linux-lts) ==="
@@ -267,6 +272,12 @@ jobs:
                 /tmp/lottus-iso-stage/airootfs/usr/local/bin/lottus-install-sf-rounded \
                 /tmp/lottus-iso-stage/airootfs/usr/local/bin/lottus-enable-x86-64-v3 \
                 /tmp/lottus-iso-stage/airootfs/usr/local/bin/lottus-apply-performance \
+                /tmp/lottus-iso-stage/airootfs/usr/bin/lottus-game-run \
+                /tmp/lottus-iso-stage/airootfs/etc/systemd/zram-generator.conf \
+                /tmp/lottus-iso-stage/airootfs/usr/lib/sysctl.d/99-lottus-zram.conf \
+                /tmp/lottus-iso-stage/airootfs/etc/scx_loader/config.toml \
+                /tmp/lottus-iso-stage/airootfs/etc/systemd/system/scx_loader.service.d/10-lottus-sched-ext-fallback.conf \
+                /tmp/lottus-iso-stage/airootfs/etc/polkit-1/rules.d/50-lottus-scx-loader.rules \
                 /tmp/lottus-iso-stage/airootfs/usr/lib/systemd/system/lottus-performance.service \
                 /tmp/lottus-iso-stage/airootfs/usr/share/themes/WhiteSur-Dark-purple/gtk-3.0/gtk.css \
                 /tmp/lottus-iso-stage/airootfs/etc/skel/.config/powerdevilrc \
@@ -345,7 +356,15 @@ jobs:
               test -f /tmp/lottus-iso-stage/airootfs/etc/profile.d/lottus-firefox-vaapi.sh
               test -f /tmp/lottus-iso-stage/airootfs/etc/skel/.mozilla/firefox/lottus.default-release/chrome/userChrome.css
               bash /work/packaging/system/lottus-apply-performance --dry-run
-              for wpkg in cachyos-calamares-next os-prober xdg-utils antigravity claude-code openai-codex vlc strawberry rustup dart python-pip godot github-cli podman docker ollama-cuda; do
+              grep -Fq "compression-algorithm = lz4" /tmp/lottus-iso-stage/airootfs/etc/systemd/zram-generator.conf
+              grep -Fq "zram-size = min(ram / 2, 8192)" /tmp/lottus-iso-stage/airootfs/etc/systemd/zram-generator.conf
+              grep -Fq "vm.swappiness = 100" /tmp/lottus-iso-stage/airootfs/usr/lib/sysctl.d/99-lottus-zram.conf
+              grep -Fq "vm.page-cluster = 0" /tmp/lottus-iso-stage/airootfs/usr/lib/sysctl.d/99-lottus-zram.conf
+              grep -Fq 'default_sched = "scx_lavd"' /tmp/lottus-iso-stage/airootfs/etc/scx_loader/config.toml
+              grep -Fq "ConditionPathExists=/sys/kernel/sched_ext" /tmp/lottus-iso-stage/airootfs/etc/systemd/system/scx_loader.service.d/10-lottus-sched-ext-fallback.conf
+              LOTTUS_FORCE_GPU_VENDOR=nvidia LOTTUS_HUD=1 bash /work/packaging/system/lottus-game-run --dry-run -- true | grep -Fq "PROTON_ENABLE_NVAPI=1"
+              LOTTUS_FORCE_GPU_VENDOR=amd LOTTUS_SCHED_EXT_DIR=/nonexistent bash /work/packaging/system/lottus-game-run --dry-run -- true | grep -Fq "nvidia_env=none"
+              for wpkg in scx-scheds scx-tools cachyos-calamares-next os-prober xdg-utils antigravity claude-code openai-codex vlc strawberry rustup dart python-pip godot github-cli podman docker ollama-cuda; do
                 pacman --config /work/iso/profile/pacman.conf -Si "${wpkg}" >/dev/null
               done
               echo "All Stage 3 Calamares + Welcome pacman packages verified via pacman -Si: OK"
@@ -520,7 +539,16 @@ jobs:
               test -f "${AI}/usr/share/plasma/desktoptheme/WhiteSur-dark/metadata.json"
 
               echo "--- Installed core versions inside airootfs ---"
-              chroot "${AI}" /usr/bin/pacman -Q linux-cachyos linux-cachyos-headers linux-lts linux-lts-headers nvidia-open-dkms nvidia-utils cachyos-calamares-next firefox libva-nvidia-driver cachyos-gaming-meta proton-cachyos-slr wine-cachyos-opt umu-launcher pacman-contrib archlinux-appstream-data power-profiles-daemon xdg-desktop-portal-gtk xdg-utils os-prober dconf plasma-desktop scx-scheds cpupower gwenview snapper snap-pac grub-btrfs ufw
+              chroot "${AI}" /usr/bin/pacman -Q linux-cachyos linux-cachyos-headers linux-lts linux-lts-headers nvidia-open-dkms nvidia-utils cachyos-calamares-next firefox libva-nvidia-driver cachyos-gaming-meta proton-cachyos-slr wine-cachyos-opt umu-launcher pacman-contrib archlinux-appstream-data power-profiles-daemon xdg-desktop-portal-gtk xdg-utils os-prober dconf plasma-desktop scx-scheds scx-tools cpupower zram-generator gwenview snapper snap-pac grub-btrfs ufw
+              if chroot "${AI}" /usr/bin/pacman -Q ananicy-cpp >/dev/null 2>&1; then
+                echo "FATAL: ananicy-cpp leaked into airootfs alongside gamemode!" >&2
+                exit 1
+              fi
+              grep -Fq "compression-algorithm = lz4" "${AI}/etc/systemd/zram-generator.conf"
+              grep -Fq "vm.swappiness = 100" "${AI}/usr/lib/sysctl.d/99-lottus-zram.conf"
+              grep -Fq 'default_sched = "scx_lavd"' "${AI}/etc/scx_loader/config.toml"
+              grep -Fq "ConditionPathExists=/sys/kernel/sched_ext" "${AI}/etc/systemd/system/scx_loader.service.d/10-lottus-sched-ext-fallback.conf"
+              test -f "${AI}/etc/polkit-1/rules.d/50-lottus-scx-loader.rules"
               test -f "${AI}/etc/dconf/db/local"
               test -f "${AI}/usr/share/themes/WhiteSur-Dark-purple/gtk-3.0/gtk.css"
               test -f "${AI}/etc/calamares/settings.conf"
@@ -576,7 +604,7 @@ jobs:
                 exit 1
               }
 
-              for exec_bin in /usr/bin/lottusd /usr/bin/lottus /usr/bin/lottus-store /usr/bin/lottus-store-backend /usr/bin/lottus-welcome /usr/bin/lottus-welcome-autostart /usr/bin/lottus-update-center /usr/bin/lottus-update-pkexec-helper /usr/bin/lottus-gpu-unlock-ctl /usr/lib/lottus/lottus-store-pkexec-helper /usr/lib/lottus/lottus-calamares-postinstall /usr/lib/lottus/lottus-calamares-exec /usr/local/bin/lottus-install /usr/local/bin/lottus-first-boot-check /usr/local/bin/lottus-install-sf-rounded /usr/local/bin/lottus-enable-x86-64-v3 /usr/local/bin/lottus-apply-performance; do
+              for exec_bin in /usr/bin/lottusd /usr/bin/lottus /usr/bin/lottus-game-run /usr/bin/lottus-store /usr/bin/lottus-store-backend /usr/bin/lottus-welcome /usr/bin/lottus-welcome-autostart /usr/bin/lottus-update-center /usr/bin/lottus-update-pkexec-helper /usr/bin/lottus-gpu-unlock-ctl /usr/lib/lottus/lottus-store-pkexec-helper /usr/lib/lottus/lottus-calamares-postinstall /usr/lib/lottus/lottus-calamares-exec /usr/local/bin/lottus-install /usr/local/bin/lottus-first-boot-check /usr/local/bin/lottus-install-sf-rounded /usr/local/bin/lottus-enable-x86-64-v3 /usr/local/bin/lottus-apply-performance; do
                 if [[ ! -x "${AI}${exec_bin}" ]]; then
                   echo "FATAL: ${exec_bin} is missing or NOT executable (+x) in airootfs!" >&2
                   exit 1
@@ -613,6 +641,8 @@ jobs:
               chroot "${AI}" /usr/bin/lottus-store-backend update-center-status | head -c 380 && echo ""
               chroot "${AI}" /usr/bin/lottus-store-backend gaming-status --offline | head -c 360 && echo ""
               chroot "${AI}" /usr/bin/lottus-store-backend updates-check --offline | head -c 260 && echo ""
+              chroot "${AI}" /usr/bin/lottus --json gaming status | head -c 420 && echo ""
+              chroot "${AI}" /usr/bin/lottus-game-run --dry-run -- true
               df -h / /work
               cat "${AI}/usr/share/lottus/STORE_SOURCES_MANIFEST.txt"
 

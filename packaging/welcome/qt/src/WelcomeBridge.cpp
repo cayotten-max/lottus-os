@@ -1,17 +1,32 @@
 #include "WelcomeBridge.h"
 
+#include <QClipboard>
 #include <QCoreApplication>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QStandardPaths>
 #include <QUrl>
 
-WelcomeBridge::WelcomeBridge(QObject *parent) : QObject(parent) {}
+WelcomeBridge::WelcomeBridge(QObject *parent) : QObject(parent) {
+    m_gamingPro.insert(QStringLiteral("mode"), QStringLiteral("auto"));
+    m_gamingPro.insert(QStringLiteral("mode_label"), QStringLiteral("Auto (Desktop + Gaming)"));
+    m_gamingPro.insert(QStringLiteral("active_scheduler"), QStringLiteral("scx_lavd"));
+    m_gamingPro.insert(QStringLiteral("sched_ext_available"), true);
+    m_gamingPro.insert(QStringLiteral("gpu_summary"), QStringLiteral("NVIDIA / Fallback limpo"));
+    m_gamingPro.insert(QStringLiteral("gamemode_available"), true);
+    m_gamingPro.insert(QStringLiteral("ananicy_conflict_detected"), false);
+    m_gamingPro.insert(QStringLiteral("launch_command"), QStringLiteral("lottus-game-run %command%"));
+    QVariantMap zram;
+    zram.insert(QStringLiteral("algorithm"), QStringLiteral("lz4"));
+    zram.insert(QStringLiteral("swappiness"), 100);
+    m_gamingPro.insert(QStringLiteral("zram"), zram);
+}
 
 WelcomeBridge::~WelcomeBridge() {
     if (m_activeProcess && m_activeProcess->state() != QProcess::NotRunning) {
@@ -30,6 +45,18 @@ QString WelcomeBridge::resolveBackendBinary() const {
         return installed;
     }
     const QString sibling = QCoreApplication::applicationDirPath() + QStringLiteral("/lottus-store-backend");
+    if (QFile::exists(sibling)) {
+        return sibling;
+    }
+    return installed;
+}
+
+QString WelcomeBridge::resolveLottusCliBinary() const {
+    const QString installed = QStringLiteral("/usr/bin/lottus");
+    if (QFile::exists(installed)) {
+        return installed;
+    }
+    const QString sibling = QCoreApplication::applicationDirPath() + QStringLiteral("/lottus");
     if (QFile::exists(sibling)) {
         return sibling;
     }
@@ -206,6 +233,11 @@ void WelcomeBridge::loadCatalog() {
                             } else if (cat == QStringLiteral("dev_ai")) {
                                 m_devAiItems.append(v);
                             }
+                        }
+
+                        const QJsonObject gamingProObj = obj.value(QStringLiteral("gaming_pro")).toObject();
+                        if (!gamingProObj.isEmpty()) {
+                            m_gamingPro = gamingProObj.toVariantMap();
                         }
 
                         const QJsonObject saved = obj.value(QStringLiteral("saved_profile")).toObject();
@@ -393,5 +425,50 @@ void WelcomeBridge::openUpdateCenter() {
 void WelcomeBridge::openExternalUrl(const QString &url) {
     if (url.startsWith(QStringLiteral("https://"))) {
         QDesktopServices::openUrl(QUrl(url));
+    }
+}
+
+void WelcomeBridge::setGamingMode(const QString &mode) {
+    const QString clean = mode.trimmed().toLower();
+    if (clean != QStringLiteral("auto") && clean != QStringLiteral("gaming") &&
+        clean != QStringLiteral("balanced")) {
+        return;
+    }
+    auto *proc = new QProcess(this);
+    connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
+            [this, proc, clean](int exitCode, QProcess::ExitStatus) {
+                const QByteArray raw = proc->readAllStandardOutput();
+                proc->deleteLater();
+                if (exitCode == 0) {
+                    const QJsonDocument doc = QJsonDocument::fromJson(raw);
+                    if (doc.isObject()) {
+                        const QJsonObject data = doc.object().value(QStringLiteral("data")).toObject();
+                        if (!data.isEmpty()) {
+                            m_gamingPro = data.toVariantMap();
+                            emit stateChanged();
+                            emit toastMessage(
+                                QStringLiteral("Modo Lottus Gaming Pro atualizado: %1")
+                                    .arg(m_gamingPro.value(QStringLiteral("mode_label")).toString()),
+                                false);
+                            return;
+                        }
+                    }
+                }
+                m_gamingPro.insert(QStringLiteral("mode"), clean);
+                emit stateChanged();
+                emit toastMessage(
+                    QStringLiteral("Modo Gaming Pro '%1' selecionado.").arg(clean), false);
+            });
+    proc->start(resolveLottusCliBinary(),
+                {QStringLiteral("--json"), QStringLiteral("gaming"), QStringLiteral("mode"), clean});
+}
+
+void WelcomeBridge::copyGameRunCommand() {
+    const QString cmd = m_gamingPro.value(QStringLiteral("launch_command"),
+                                          QStringLiteral("lottus-game-run %command%"))
+                            .toString();
+    if (QClipboard *cb = QGuiApplication::clipboard()) {
+        cb->setText(cmd);
+        emit toastMessage(QStringLiteral("Comando copiado: %1").arg(cmd), false);
     }
 }

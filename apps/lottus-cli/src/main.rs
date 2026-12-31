@@ -10,10 +10,13 @@ use std::path::Path;
 use std::process::ExitCode;
 
 use clap::Parser;
-use lottus_core::{DoctorSeverity, probe_host_doctor_base};
+use lottus_core::{
+    DoctorSeverity, GamingProMode, apply_host_gaming_pro_mode, probe_host_doctor_base,
+    probe_host_gaming_pro,
+};
 use lottus_ipc::{IpcClient, IpcResponse, resolve_endpoint};
 
-use crate::cli::{Command, LottusCli};
+use crate::cli::{Command, GamingCommand, LottusCli};
 use crate::format::{format_ipc_error, format_response};
 
 #[tokio::main]
@@ -37,6 +40,18 @@ async fn execute_cli(parsed: LottusCli) -> (String, bool) {
         _ => None,
     };
     let is_doctor = matches!(parsed.command, Command::Doctor { .. });
+    let offline_gaming_action: Option<Option<GamingProMode>> = match &parsed.command {
+        Command::Gaming {
+            action: GamingCommand::Status,
+        } => Some(None),
+        Command::Gaming {
+            action: GamingCommand::Mode { mode },
+        } => {
+            let arg: lottus_ipc::GamingModeArg = (*mode).into();
+            Some(Some(arg.into()))
+        }
+        _ => None,
+    };
     let client = IpcClient::new(endpoint.clone());
     let request = parsed.command.into_ipc_request();
 
@@ -44,6 +59,16 @@ async fn execute_cli(parsed: LottusCli) -> (String, bool) {
         Ok(resp) => {
             let (rendered, is_err) = format_response(&resp, parsed.json);
             (rendered, !is_err)
+        }
+        Err(_) if offline_gaming_action.is_some() => {
+            // Works seamlessly even when lottusd is stopped (e.g. Live shell or headless test).
+            let status = match offline_gaming_action.flatten() {
+                Some(target_mode) => apply_host_gaming_pro_mode(target_mode),
+                None => probe_host_gaming_pro(),
+            };
+            let resp = IpcResponse::GamingPro(status);
+            let (rendered, _) = format_response(&resp, parsed.json);
+            (rendered, true)
         }
         Err(err) if is_doctor => {
             // Even if lottusd is offline during an emergency Live Boot check,
@@ -97,18 +122,18 @@ fn save_report_file(path: &Path, content: &str) -> std::io::Result<()> {
 mod tests {
     use clap::Parser;
     use lottus_core::{
-        AtomicFileOp, ColorSpace, DisplayInfo, DkmsStatus, GPU_UNLOCK_PHASE7_NOTICE, GpuTelemetry,
-        GpuUnlockAction, GpuUnlockConfigState, GpuUnlockPreflight, GpuUnlockState,
-        GpuUnlockTransactionReport, HdrStatus, KernelInfo, KernelPreemptMode, SecureBootState,
-        SyncFeatures,
+        AtomicFileOp, ColorSpace, DisplayInfo, DkmsStatus, GPU_UNLOCK_PHASE7_NOTICE, GamingProMode,
+        GamingProStatus, GpuTelemetry, GpuUnlockAction, GpuUnlockConfigState, GpuUnlockPreflight,
+        GpuUnlockState, GpuUnlockTransactionReport, GpuVendor, HdrStatus, KernelInfo,
+        KernelPreemptMode, SecureBootState, SyncFeatures, ZramStatus,
     };
     use lottus_ipc::{
         AiAbComparisonSnapshot, AiBenchEntrySnapshot, AiBenchSnapshot, AiHistorySnapshot,
         AiRuntimeSnapshot, AiStatusSnapshot, AiVramBudgetSnapshot, AiVramModelTierSnapshot,
         DaemonStatus, DisplayProfileArg, GameLaunchPlanSnapshot, GameLaunchResultSnapshot,
-        GameStackComponentSnapshot, GameStackSnapshot, GpuSnapshot, IPC_PROTOCOL_VERSION, IpcError,
-        IpcRequest, IpcResponse, KernelSnapshot, ProtonRuntimeSnapshot, SchedulerChoiceArg,
-        ShellStatusSnapshot, unique_test_endpoint,
+        GameStackComponentSnapshot, GameStackSnapshot, GamingModeArg, GpuSnapshot,
+        IPC_PROTOCOL_VERSION, IpcError, IpcRequest, IpcResponse, KernelSnapshot,
+        ProtonRuntimeSnapshot, SchedulerChoiceArg, ShellStatusSnapshot, unique_test_endpoint,
     };
 
     use super::*;
@@ -283,6 +308,29 @@ mod tests {
                 IpcRequest::AiBench { quick: false },
             ),
             (&["lottus", "ai", "history"], IpcRequest::AiHistory),
+            (&["lottus", "gaming", "status"], IpcRequest::GamingProStatus),
+            (
+                &["lottus", "--json", "gaming", "status"],
+                IpcRequest::GamingProStatus,
+            ),
+            (
+                &["lottus", "gaming", "mode", "auto"],
+                IpcRequest::GamingProSetMode {
+                    mode: GamingModeArg::Auto,
+                },
+            ),
+            (
+                &["lottus", "gaming", "mode", "gaming"],
+                IpcRequest::GamingProSetMode {
+                    mode: GamingModeArg::Gaming,
+                },
+            ),
+            (
+                &["lottus", "gaming", "mode", "balanced"],
+                IpcRequest::GamingProSetMode {
+                    mode: GamingModeArg::Balanced,
+                },
+            ),
         ];
         for (argv, expected) in cases {
             let parsed = LottusCli::try_parse_from(*argv)
@@ -723,5 +771,80 @@ mod tests {
             false,
         );
         assert!(direct.contains("lottusd"));
+    }
+
+    #[test]
+    fn gaming_pro_formatter_handles_nvidia_and_non_nvidia_lts_fallback() {
+        let fallback_resp = IpcResponse::GamingPro(GamingProStatus {
+            mode: GamingProMode::Balanced,
+            mode_label: GamingProMode::Balanced.label().to_owned(),
+            gpu_vendor: GpuVendor::Amd,
+            nvidia_active: false,
+            gpu_summary: "AMD Radeon (fallback limpo Mesa/RADV sem flags NVIDIA)".to_owned(),
+            sched_ext_available: false,
+            active_scheduler: "EEVDF (fallback nativo do kernel)".to_owned(),
+            scx_loader_available: true,
+            zram: ZramStatus {
+                configured: true,
+                active: true,
+                algorithm: "lz4".to_owned(),
+                configured_size: Some("min(ram / 2, 8192)".to_owned()),
+                active_size_mib: Some(8_192),
+                swappiness: Some(100),
+            },
+            gamemode_available: true,
+            ananicy_conflict_detected: false,
+            mangohud_available: true,
+            wrapper_available: true,
+            power_profile: "balanced".to_owned(),
+            gpu_unlock_opt_in_safe: true,
+            launch_command: "lottus-game-run %command%".to_owned(),
+            summary: "Lottus Gaming Pro [Equilibrado] • EEVDF • ZRAM lz4 • GameMode OK".to_owned(),
+            notes: vec![
+                "sched_ext ausente neste kernel (ex.: linux-lts): fallback silencioso para EEVDF."
+                    .to_owned(),
+            ],
+        });
+
+        let (human, is_err) = format_response(&fallback_resp, false);
+        assert!(!is_err);
+        assert!(human.contains("Lottus Gaming Pro"));
+        assert!(human.contains("AMD"));
+        assert!(human.contains("Fallback EEVDF"));
+        assert!(human.contains("lz4"));
+        assert!(human.contains("Nenhum (0 conflito)"));
+        assert!(human.contains("lottus-game-run %command%"));
+
+        let (json_out, is_json_err) = format_response(&fallback_resp, true);
+        assert!(!is_json_err);
+        let parsed: serde_json::Value =
+            serde_json::from_str(&json_out).expect("gaming status --json must be valid JSON");
+        assert_eq!(parsed["kind"], "gaming_pro");
+        assert_eq!(parsed["data"]["nvidia_active"], false);
+        assert_eq!(parsed["data"]["sched_ext_available"], false);
+        assert_eq!(parsed["data"]["zram"]["algorithm"], "lz4");
+    }
+
+    #[tokio::test]
+    async fn gaming_status_runs_cleanly_even_when_daemon_is_offline() {
+        let dead_endpoint = unique_test_endpoint("cli-gaming-offline");
+        let cli = LottusCli::try_parse_from([
+            "lottus",
+            "--json",
+            "--endpoint",
+            &dead_endpoint,
+            "gaming",
+            "status",
+        ])
+        .expect("parse lottus --json gaming status");
+        let (out, ok) = execute_cli(cli).await;
+        assert!(ok);
+        let parsed: serde_json::Value =
+            serde_json::from_str(&out).expect("offline gaming status --json must be valid JSON");
+        assert_eq!(parsed["kind"], "gaming_pro");
+        assert_eq!(
+            parsed["data"]["launch_command"],
+            "lottus-game-run %command%"
+        );
     }
 }

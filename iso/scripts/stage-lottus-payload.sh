@@ -81,6 +81,9 @@ mkdir -p \
   "${AIROOTFS}/usr/share/lottus/legacy-niri" \
   "${AIROOTFS}/usr/share/lottus/reference" \
   "${AIROOTFS}/etc/systemd/system" \
+  "${AIROOTFS}/etc/systemd/system/scx_loader.service.d" \
+  "${AIROOTFS}/etc/scx_loader" \
+  "${AIROOTFS}/etc/polkit-1/rules.d" \
   "${AIROOTFS}/etc/modprobe.d" \
   "${AIROOTFS}/etc/fonts/conf.d" \
   "${AIROOTFS}/etc/security/limits.d" \
@@ -298,6 +301,16 @@ install -Dm644 "${REPO_ROOT}/packaging/kernel/linux-lottus/99-lottus-performance
   "${AIROOTFS}/usr/lib/sysctl.d/99-lottus-performance.conf"
 install -Dm644 "${REPO_ROOT}/packaging/system/99-lottus-gaming-audio.conf" \
   "${AIROOTFS}/usr/lib/sysctl.d/99-lottus-gaming-audio.conf"
+install -Dm644 "${REPO_ROOT}/packaging/system/99-lottus-zram.conf" \
+  "${AIROOTFS}/usr/lib/sysctl.d/99-lottus-zram.conf"
+install -Dm644 "${REPO_ROOT}/packaging/system/scx_loader.toml" \
+  "${AIROOTFS}/etc/scx_loader/config.toml"
+install -Dm644 "${REPO_ROOT}/packaging/systemd/scx_loader-sched-ext-fallback.conf" \
+  "${AIROOTFS}/etc/systemd/system/scx_loader.service.d/10-lottus-sched-ext-fallback.conf"
+install -Dm644 "${REPO_ROOT}/packaging/system/50-lottus-scx-loader.rules" \
+  "${AIROOTFS}/etc/polkit-1/rules.d/50-lottus-scx-loader.rules"
+install -Dm755 "${REPO_ROOT}/packaging/system/lottus-game-run" \
+  "${AIROOTFS}/usr/bin/lottus-game-run"
 install -Dm644 "${REPO_ROOT}/packaging/system/20-lottus-audio.conf" \
   "${AIROOTFS}/etc/security/limits.d/20-lottus-audio.conf"
 install -Dm644 "${REPO_ROOT}/packaging/system/40-lottus-audio-hpet.rules" \

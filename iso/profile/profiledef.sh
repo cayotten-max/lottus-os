@@ -29,6 +29,7 @@ file_permissions=(
   ["/usr/bin/lottus-update-center"]="0:0:755"
   ["/usr/bin/lottus-update-pkexec-helper"]="0:0:755"
   ["/usr/bin/lottus-gpu-unlock-ctl"]="0:0:755"
+  ["/usr/bin/lottus-game-run"]="0:0:755"
   ["/usr/lib/lottus/lottus-store-pkexec-helper"]="0:0:755"
   ["/usr/lib/lottus/lottus-calamares-postinstall"]="0:0:755"
   ["/usr/lib/lottus/lottus-calamares-exec"]="0:0:755"

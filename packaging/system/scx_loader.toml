@@ -1,0 +1,9 @@
+# LottusOS 1.0 Obsidian — scx_loader Configuration (Stage 3.5: Lottus Gaming Pro)
+# Uses scx_lavd in Auto mode by default for low-latency desktop & gaming responsiveness.
+# Gaming sessions (`lottus-game-run %command%` or `lottus gaming mode gaming`) switch to Gaming mode
+# on demand and restore the prior state on exit.
+# Fallback: systemd skips scx_loader.service cleanly via ConditionPathExists=/sys/kernel/sched_ext
+# when booting kernels without sched_ext (e.g., linux-lts), falling back to native EEVDF.
+
+default_sched = "scx_lavd"
+default_mode = "Auto"

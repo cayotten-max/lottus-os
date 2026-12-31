@@ -23,7 +23,7 @@ use lottus_control_core::{
     AiExecutionProfile, BenchmarkHistoryStore, DisplayController, GpuUnlockController,
     SchedulerController, TelemetryCollector,
 };
-use lottus_core::active_platform_boxed;
+use lottus_core::{GamingProMode, active_platform_boxed};
 use lottus_fps_core::{OverlayConfig, OverlayHostBackend, default_overlay_host};
 use lottus_games_core::GamesDatabase;
 use lottus_ipc::{IpcError, IpcListener, IpcResult, resolve_endpoint};
@@ -68,9 +68,11 @@ pub(crate) struct DaemonState {
     pub in_memory_db: bool,
     pub started_at: Instant,
     pub platform_backend: String,
+    pub simulated_hardware: bool,
     pub telemetry: TelemetryCollector,
     pub displays: Mutex<DisplayController>,
     pub scheduler: Mutex<SchedulerController>,
+    pub gaming_pro_mode: Mutex<GamingProMode>,
     pub gpu_unlock: Mutex<GpuUnlockController>,
     pub ai_profile: Mutex<AiExecutionProfile>,
     pub bench_store: Mutex<BenchmarkHistoryStore>,
@@ -146,9 +148,11 @@ impl DaemonState {
             in_memory_db: config.in_memory_db,
             started_at: Instant::now(),
             platform_backend,
+            simulated_hardware: config.simulated_hardware,
             telemetry,
             displays: Mutex::new(displays),
             scheduler: Mutex::new(scheduler),
+            gaming_pro_mode: Mutex::new(GamingProMode::Auto),
             gpu_unlock: Mutex::new(gpu_unlock),
             ai_profile: Mutex::new(AiExecutionProfile::Balanced),
             bench_store: Mutex::new(bench_store),

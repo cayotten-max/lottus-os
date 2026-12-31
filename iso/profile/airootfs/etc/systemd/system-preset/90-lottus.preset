@@ -11,7 +11,8 @@ enable lottusd.service
 enable rtkit-daemon.service
 enable systemd-timesyncd.service
 enable ufw.service
-# Keep interactive firstboot TTY prompt and aggressive sched_ext daemons disabled by default
+# Enable modern scx_loader D-Bus scheduler manager (safe ConditionPathExists=/sys/kernel/sched_ext drop-in falls back to EEVDF on linux-lts)
+enable scx_loader.service
+# Keep interactive firstboot TTY prompt and legacy single-scheduler scx.service disabled by default
 disable systemd-firstboot.service
 disable scx.service
-disable scx_loader.service

@@ -29,6 +29,7 @@ class WelcomeBridge : public QObject {
     Q_PROPERTY(QVariantList presets READ presets NOTIFY stateChanged)
     Q_PROPERTY(QStringList selectedIds READ selectedIds NOTIFY stateChanged)
     Q_PROPERTY(QVariantMap plan READ plan NOTIFY stateChanged)
+    Q_PROPERTY(QVariantMap gamingPro READ gamingPro NOTIFY stateChanged)
 
 public:
     explicit WelcomeBridge(QObject *parent = nullptr);
@@ -53,6 +54,7 @@ public:
     QVariantList presets() const { return m_presets; }
     QStringList selectedIds() const { return m_selectedIds; }
     QVariantMap plan() const { return m_plan; }
+    QVariantMap gamingPro() const { return m_gamingPro; }
 
     void setTimezone(const QString &tz);
     void setDefaultVideoPlayer(const QString &id);
@@ -71,6 +73,8 @@ public:
     Q_INVOKABLE void openKScreen();
     Q_INVOKABLE void openUpdateCenter();
     Q_INVOKABLE void openExternalUrl(const QString &url);
+    Q_INVOKABLE void setGamingMode(const QString &mode);
+    Q_INVOKABLE void copyGameRunCommand();
 
 signals:
     void stateChanged();
@@ -78,6 +82,7 @@ signals:
 
 private:
     QString resolveBackendBinary() const;
+    QString resolveLottusCliBinary() const;
     QString writeTempProfileJson() const;
     void normalizeMediaDefaults();
     QVariantMap buildProfileMap() const;
@@ -99,5 +104,6 @@ private:
     QVariantList m_presets;
     QStringList m_selectedIds = {QStringLiteral("haruna"), QStringLiteral("elisa")};
     QVariantMap m_plan;
+    QVariantMap m_gamingPro;
     QProcess *m_activeProcess = nullptr;
 };

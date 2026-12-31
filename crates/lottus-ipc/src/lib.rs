@@ -24,9 +24,9 @@ pub use protocol::{
     AiRuntimeSnapshot, AiStatusSnapshot, AiVramBudgetSnapshot, AiVramModelTierSnapshot,
     DaemonStatus, DisplayProfileArg, DisplaySnapshot, FpsOverlaySnapshot, GameLaunchPlanSnapshot,
     GameLaunchResultSnapshot, GameStackComponentSnapshot, GameStackSnapshot, GameSummary,
-    GpuSnapshot, IPC_PROTOCOL_VERSION, IpcErrorPayload, IpcRequest, IpcRequestEnvelope,
-    IpcResponse, IpcResponseEnvelope, KernelSnapshot, MAX_NDJSON_LINE_BYTES, PackageActionReport,
-    PackageSummary, ProtonRuntimeSnapshot, SchedulerChoiceArg, SchedulerSnapshot,
-    ShellStatusSnapshot, decode_ndjson_line, encode_ndjson_line,
+    GamingModeArg, GpuSnapshot, IPC_PROTOCOL_VERSION, IpcErrorPayload, IpcRequest,
+    IpcRequestEnvelope, IpcResponse, IpcResponseEnvelope, KernelSnapshot, MAX_NDJSON_LINE_BYTES,
+    PackageActionReport, PackageSummary, ProtonRuntimeSnapshot, SchedulerChoiceArg,
+    SchedulerSnapshot, ShellStatusSnapshot, decode_ndjson_line, encode_ndjson_line,
 };
 pub use transport::{DEFAULT_CLIENT_TIMEOUT, IpcClient, IpcListener};

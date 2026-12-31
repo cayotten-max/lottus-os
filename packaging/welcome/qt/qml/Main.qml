@@ -570,10 +570,206 @@ ApplicationWindow {
                             }
                             Text {
                                 Layout.fillWidth: true
-                                text: "Steam • Proton-CachyOS SLR • Wine-CachyOS • umu-launcher • GameMode • MangoHud • GOverlay • Gamescope • Plano Máximo Desempenho"
+                                text: "Steam • Proton-CachyOS SLR • Wine-CachyOS • umu-launcher • GameMode • MangoHud • GOverlay • Gamescope • ZRAM LZ4 • scx_loader (scx_lavd / fallback EEVDF)"
                                 color: "#D1FAE5"
                                 font.pixelSize: 12
                                 wrapMode: Text.WordWrap
+                            }
+                        }
+                    }
+
+                    // Stage 3.5: Lottus Gaming Pro Card (Purple Obsidian, native KWin chrome, zero bloat)
+                    Rectangle {
+                        Layout.fillWidth: true
+                        radius: 14
+                        color: "#130D21"
+                        border.color: "#8B5CF6"
+                        implicitHeight: gamingProCol.implicitHeight + 28
+
+                        ColumnLayout {
+                            id: gamingProCol
+                            anchors.fill: parent
+                            anchors.margins: 14
+                            spacing: 10
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 10
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 2
+                                    Text {
+                                        text: "Lottus Gaming Pro (Etapa 3.5)"
+                                        color: "#F5F0FF"
+                                        font.pixelSize: 15
+                                        font.bold: true
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: "Desempenho real sem placebos: ZRAM LZ4, escalonador scx_loader (com fallback silencioso para EEVDF no linux-lts) e GameMode sem ananicy-cpp."
+                                        color: "#B9A8DC"
+                                        font.pixelSize: 12
+                                        wrapMode: Text.WordWrap
+                                    }
+                                }
+                                Rectangle {
+                                    radius: 8
+                                    color: "#1B1233"
+                                    border.color: "#8B5CF6"
+                                    implicitWidth: modeBadgeLbl.implicitWidth + 16
+                                    implicitHeight: 26
+                                    Text {
+                                        id: modeBadgeLbl
+                                        anchors.centerIn: parent
+                                        text: "Modo: " + (welcomeBridge.gamingPro.mode_label || "Auto")
+                                        color: "#E9D5FF"
+                                        font.pixelSize: 11
+                                        font.bold: true
+                                    }
+                                }
+                            }
+
+                            Flow {
+                                Layout.fillWidth: true
+                                spacing: 8
+
+                                Rectangle {
+                                    radius: 8
+                                    color: "#1B1330"
+                                    border.color: "#3A2866"
+                                    implicitWidth: schedPill.implicitWidth + 14
+                                    implicitHeight: 26
+                                    Text {
+                                        id: schedPill
+                                        anchors.centerIn: parent
+                                        text: "Escalonador: " + (welcomeBridge.gamingPro.active_scheduler || "scx_lavd")
+                                        color: "#E9D5FF"
+                                        font.pixelSize: 11
+                                    }
+                                }
+                                Rectangle {
+                                    radius: 8
+                                    color: "#1B1330"
+                                    border.color: "#3A2866"
+                                    implicitWidth: zramPill.implicitWidth + 14
+                                    implicitHeight: 26
+                                    Text {
+                                        id: zramPill
+                                        anchors.centerIn: parent
+                                        text: "ZRAM: " + ((welcomeBridge.gamingPro.zram && welcomeBridge.gamingPro.zram.algorithm) ? welcomeBridge.gamingPro.zram.algorithm.toUpperCase() : "LZ4")
+                                        color: "#E9D5FF"
+                                        font.pixelSize: 11
+                                    }
+                                }
+                                Rectangle {
+                                    radius: 8
+                                    color: "#1B1330"
+                                    border.color: "#3A2866"
+                                    implicitWidth: gpuPill.implicitWidth + 14
+                                    implicitHeight: 26
+                                    Text {
+                                        id: gpuPill
+                                        anchors.centerIn: parent
+                                        text: "GPU: " + (welcomeBridge.gamingPro.gpu_summary || "NVIDIA / Fallback limpo")
+                                        color: "#E9D5FF"
+                                        font.pixelSize: 11
+                                    }
+                                }
+                            }
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 8
+                                Text {
+                                    text: "Perfil ativo:"
+                                    color: "#C4B5FD"
+                                    font.pixelSize: 12
+                                    font.bold: true
+                                }
+                                Repeater {
+                                    model: [
+                                        { slug: "auto", label: "Auto" },
+                                        { slug: "gaming", label: "Gaming" },
+                                        { slug: "balanced", label: "Equilibrado" }
+                                    ]
+                                    delegate: Button {
+                                        id: gmBtn
+                                        required property var modelData
+                                        property bool isCurrent: (welcomeBridge.gamingPro.mode || "auto") === gmBtn.modelData.slug
+                                        text: gmBtn.modelData.label
+                                        implicitHeight: 30
+                                        leftPadding: 14
+                                        rightPadding: 14
+                                        onClicked: welcomeBridge.setGamingMode(gmBtn.modelData.slug)
+                                        background: Rectangle {
+                                            radius: 8
+                                            color: gmBtn.isCurrent ? "#8B5CF6" : (gmBtn.hovered ? "#2A1E4A" : "#1B1330")
+                                            border.color: gmBtn.isCurrent ? "#C4B5FD" : "#3A2866"
+                                        }
+                                        contentItem: Text {
+                                            text: gmBtn.text
+                                            color: gmBtn.isCurrent ? "#FFFFFF" : "#E9D5FF"
+                                            font.pixelSize: 11
+                                            font.bold: gmBtn.isCurrent
+                                            horizontalAlignment: Text.AlignHCenter
+                                            verticalAlignment: Text.AlignVCenter
+                                        }
+                                    }
+                                }
+                                Item { Layout.fillWidth: true }
+                            }
+
+                            Rectangle {
+                                Layout.fillWidth: true
+                                radius: 10
+                                color: "#0B0714"
+                                border.color: "#2D204C"
+                                implicitHeight: cmdRow.implicitHeight + 18
+
+                                RowLayout {
+                                    id: cmdRow
+                                    anchors.fill: parent
+                                    anchors.margins: 9
+                                    spacing: 12
+
+                                    ColumnLayout {
+                                        Layout.fillWidth: true
+                                        spacing: 2
+                                        Text {
+                                            text: "Opções de inicialização (Steam / Heroic / Lutris):"
+                                            color: "#A998CF"
+                                            font.pixelSize: 11
+                                        }
+                                        Text {
+                                            text: "lottus-game-run %command%    (ou LOTTUS_HUD=1 lottus-game-run %command%)"
+                                            color: "#C4B5FD"
+                                            font.pixelSize: 12
+                                            font.bold: true
+                                            wrapMode: Text.WordWrap
+                                            Layout.fillWidth: true
+                                        }
+                                    }
+                                    Button {
+                                        id: copyGameCmdBtn
+                                        text: "Copiar comando"
+                                        implicitHeight: 32
+                                        leftPadding: 12
+                                        rightPadding: 12
+                                        onClicked: welcomeBridge.copyGameRunCommand()
+                                        background: Rectangle {
+                                            radius: 8
+                                            color: copyGameCmdBtn.hovered ? "#A855F7" : "#8B5CF6"
+                                        }
+                                        contentItem: Text {
+                                            text: copyGameCmdBtn.text
+                                            color: "#FFFFFF"
+                                            font.pixelSize: 11
+                                            font.bold: true
+                                            horizontalAlignment: Text.AlignHCenter
+                                            verticalAlignment: Text.AlignVCenter
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

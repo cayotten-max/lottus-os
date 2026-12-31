@@ -1,0 +1,11 @@
+// LottusOS 1.0 Obsidian — Scoped Polkit rule for scx_loader (Stage 3.5: Lottus Gaming Pro)
+// Allows active local wheel users to switch sched_ext modes seamlessly via `lottus-game-run`
+// and `lottus gaming mode` without interrupting fullscreen gaming sessions.
+polkit.addRule(function(action, subject) {
+    if (action.id === "org.scx.loader.manage-schedulers" &&
+        subject.active &&
+        subject.local &&
+        subject.isInGroup("wheel")) {
+        return polkit.Result.YES;
+    }
+});

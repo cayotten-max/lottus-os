@@ -2,7 +2,9 @@
 
 use std::fmt::Write as _;
 
-use lottus_core::{DoctorReport, GpuUnlockPreflight, GpuUnlockTransactionReport, HdrStatus};
+use lottus_core::{
+    DoctorReport, GamingProStatus, GpuUnlockPreflight, GpuUnlockTransactionReport, HdrStatus,
+};
 use lottus_ipc::{
     AiBenchSnapshot, AiHistorySnapshot, AiStatusSnapshot, DaemonStatus, DisplaySnapshot,
     FpsOverlaySnapshot, GameLaunchPlanSnapshot, GameLaunchResultSnapshot, GameStackSnapshot,
@@ -69,6 +71,7 @@ pub fn format_response(response: &IpcResponse, as_json: bool) -> (String, bool) 
         IpcResponse::AiStatus(status) => format_ai_status(status),
         IpcResponse::AiBench(bench) => format_ai_bench(bench),
         IpcResponse::AiHistory(history) => format_ai_history(history),
+        IpcResponse::GamingPro(gaming) => format_gaming_pro(gaming),
         IpcResponse::Error(err) => format!("Erro [{}]: {}", err.code, err.message),
     };
 
@@ -758,6 +761,102 @@ fn format_ai_history(h: &AiHistorySnapshot) -> String {
                 e.mode
             );
         }
+    }
+    out.trim_end().to_owned()
+}
+
+fn format_gaming_pro(g: &GamingProStatus) -> String {
+    let mut out = String::new();
+    let _ = writeln!(out, "Lottus Gaming Pro — Modo: {}", g.mode_label);
+    let _ = writeln!(
+        out,
+        "  GPU:          {} ({})",
+        g.gpu_vendor.label(),
+        g.gpu_summary
+    );
+    let _ = writeln!(
+        out,
+        "  Escalonador:  {} (sched_ext: {} • scx_loader: {})",
+        g.active_scheduler,
+        if g.sched_ext_available {
+            "Disponível"
+        } else {
+            "Ausente — Fallback EEVDF"
+        },
+        if g.scx_loader_available {
+            "Pronto"
+        } else {
+            "Ausente"
+        }
+    );
+    let zram_size = g.zram.active_size_mib.map_or_else(
+        || {
+            g.zram
+                .configured_size
+                .clone()
+                .unwrap_or_else(|| "N/D".to_owned())
+        },
+        |mib| format!("{mib} MiB ativos"),
+    );
+    let swappiness = g
+        .zram
+        .swappiness
+        .map_or_else(|| "N/D".to_owned(), |v| v.to_string());
+    let _ = writeln!(
+        out,
+        "  ZRAM:         {} ({}) • swappiness={} • Estado: {}",
+        g.zram.algorithm,
+        zram_size,
+        swappiness,
+        if g.zram.active {
+            "Ativo"
+        } else if g.zram.configured {
+            "Configurado"
+        } else {
+            "Inativo"
+        }
+    );
+    let _ = writeln!(
+        out,
+        "  GameMode:     {} • Conflito ananicy-cpp: {} • MangoHud: {}",
+        if g.gamemode_available {
+            "Pronto"
+        } else {
+            "Ausente"
+        },
+        if g.ananicy_conflict_detected {
+            "DETECTADO (desative ananicy-cpp)"
+        } else {
+            "Nenhum (0 conflito)"
+        },
+        if g.mangohud_available {
+            "Pronto (LOTTUS_HUD=1)"
+        } else {
+            "Ausente"
+        }
+    );
+    let _ = writeln!(
+        out,
+        "  Energia/Boot: perfil '{}' • gpu-unlock opt-in: {}",
+        g.power_profile,
+        if g.gpu_unlock_opt_in_safe {
+            "Seguro (lottus.gpu_unlock=0)"
+        } else {
+            "Ativo no cmdline"
+        }
+    );
+    let _ = writeln!(
+        out,
+        "  Wrapper:      {} ({})",
+        g.launch_command,
+        if g.wrapper_available {
+            "/usr/bin/lottus-game-run pronto"
+        } else {
+            "wrapper ausente no PATH"
+        }
+    );
+    for note in &g.notes {
+        let _ = writeln!(out, "  [Nota] {note}");
     }
     out.trim_end().to_owned()
 }

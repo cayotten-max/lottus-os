@@ -6,6 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+use lottus_core::{GamingProStatus, probe_host_gaming_pro};
 use lottus_store_core::{
     DefaultAppAssignment, FEATURED_TIMEZONES, ReconciliationPlan, StoreError, StoreResult,
     TimezonePreset, UpdateHelperAction, WelcomeCatalogItem, WelcomeInstallKind, WelcomePreset,
@@ -62,6 +63,8 @@ pub struct WelcomeCatalogResponse {
     pub presets: Vec<WelcomePresetView>,
     /// Enriched Welcome items with live installed flags.
     pub items: Vec<WelcomeItemView>,
+    /// Live **Lottus Gaming Pro** (Stage 3.5) status for Step 3 UI card.
+    pub gaming_pro: GamingProStatus,
 }
 
 /// Path to `~/.config/lottus/first-boot-pending`.
@@ -189,6 +192,7 @@ pub fn run_welcome_catalog() -> WelcomeCatalogResponse {
         saved_profile,
         presets,
         items,
+        gaming_pro: probe_host_gaming_pro(),
     }
 }
 

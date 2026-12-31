@@ -160,6 +160,7 @@ systemctl enable \
   sddm.service \
   power-profiles-daemon.service \
   lottus-performance.service \
+  scx_loader.service \
   lottus-font-cache.service \
   lottusd.service \
   ufw.service || true

@@ -24,6 +24,7 @@ mkinitcpio-archiso
 intel-ucode
 amd-ucode
 scx-scheds
+scx-tools
 cpupower
 power-profiles-daemon
 sudo

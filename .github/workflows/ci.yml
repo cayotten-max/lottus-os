@@ -341,7 +341,17 @@ jobs:
           bash -n packaging/fonts/lottus-install-sf-rounded
           bash -n packaging/system/lottus-enable-x86-64-v3
           bash -n packaging/system/lottus-apply-performance
+          bash -n packaging/system/lottus-game-run
           bash -n packaging/system-templates/ufw-lottus-rules.sh
+          # Stage 3.5 Lottus Gaming Pro dry-run verification (NVIDIA mode + AMD fallback + HUD)
+          NV_DRY="$(LOTTUS_FORCE_GPU_VENDOR=nvidia LOTTUS_HUD=1 bash packaging/system/lottus-game-run --dry-run -- true)"
+          grep -Fq "gpu_mode=nvidia" <<< "${NV_DRY}"
+          grep -Fq "__GL_SHADER_DISK_CACHE=1" <<< "${NV_DRY}"
+          grep -Fq "PROTON_ENABLE_NVAPI=1" <<< "${NV_DRY}"
+          AMD_DRY="$(LOTTUS_FORCE_GPU_VENDOR=amd LOTTUS_SCHED_EXT_DIR=/nonexistent bash packaging/system/lottus-game-run --dry-run -- true)"
+          grep -Fq "gpu_mode=amd" <<< "${AMD_DRY}"
+          grep -Fq "nvidia_env=none" <<< "${AMD_DRY}"
+          grep -Fq "sched_ext_available=0" <<< "${AMD_DRY}"
           if grep -niE "gpu[-_ ]?unlock" iso/profile/packages.x86_64; then
             echo "ERROR: Live ISO packages.x86_64 must NOT pre-install gpu-unlock by default!" >&2
             exit 1
@@ -394,8 +404,13 @@ jobs:
           grep -Fq "enable lottus-performance.service" "${TMP_ISO}/airootfs/etc/systemd/system-preset/90-lottus.preset"
           grep -Fq "enable power-profiles-daemon.service" "${TMP_ISO}/airootfs/etc/systemd/system-preset/90-lottus.preset"
           grep -Fq "enable ufw.service" "${TMP_ISO}/airootfs/etc/systemd/system-preset/90-lottus.preset"
+          grep -Fq "enable scx_loader.service" "${TMP_ISO}/airootfs/etc/systemd/system-preset/90-lottus.preset"
           grep -Fq "disable systemd-firstboot.service" "${TMP_ISO}/airootfs/etc/systemd/system-preset/90-lottus.preset"
           grep -Fq "disable scx.service" "${TMP_ISO}/airootfs/etc/systemd/system-preset/90-lottus.preset"
+          if grep -qi "ananicy-cpp" "${TMP_ISO}/airootfs/etc/systemd/system-preset/90-lottus.preset" "${TMP_ISO}/packages.x86_64"; then
+            echo "ERROR: ananicy-cpp is strictly prohibited alongside gamemode!" >&2
+            exit 1
+          fi
           test -L "${TMP_ISO}/airootfs/etc/localtime"
           test "$(readlink "${TMP_ISO}/airootfs/etc/localtime")" = "/usr/share/zoneinfo/UTC"
           test -L "${TMP_ISO}/airootfs/etc/systemd/system/systemd-firstboot.service"
@@ -419,8 +434,23 @@ jobs:
           grep -Fq "gtk-decoration-layout=:close,minimize,maximize" "${TMP_ISO}/airootfs/etc/skel/.config/gtk-4.0/settings.ini"
           grep -Fq "gtk-theme-name=WhiteSur-Dark-purple" "${TMP_ISO}/airootfs/etc/skel/.config/gtk-3.0/settings.ini"
           test -f "${TMP_ISO}/airootfs/etc/dconf/db/local.d/00-lottus-gtk"
-          test -f "${TMP_ISO}/airootfs/usr/lib/firefox/browser/defaults/preferences/lottus-firefox.js"
+          test -f "${TMP_ISO}/airootfs/usr/lib/firefox/defaults/pref/lottus-autoconfig.js"
+          test -f "${TMP_ISO}/airootfs/usr/lib/firefox/lottus.cfg"
           test -f "${TMP_ISO}/airootfs/etc/skel/.mozilla/firefox/lottus.default-release/chrome/userChrome.css"
+          test -f "${TMP_ISO}/airootfs/etc/systemd/zram-generator.conf"
+          grep -Fq "compression-algorithm = lz4" "${TMP_ISO}/airootfs/etc/systemd/zram-generator.conf"
+          grep -Fq "zram-size = min(ram / 2, 8192)" "${TMP_ISO}/airootfs/etc/systemd/zram-generator.conf"
+          test -f "${TMP_ISO}/airootfs/usr/lib/sysctl.d/99-lottus-zram.conf"
+          grep -Fq "vm.page-cluster = 0" "${TMP_ISO}/airootfs/usr/lib/sysctl.d/99-lottus-zram.conf"
+          grep -Fq "vm.swappiness = 100" "${TMP_ISO}/airootfs/usr/lib/sysctl.d/99-lottus-zram.conf"
+          grep -Fq "vm.watermark_boost_factor = 0" "${TMP_ISO}/airootfs/usr/lib/sysctl.d/99-lottus-zram.conf"
+          grep -Fq "vm.watermark_scale_factor = 125" "${TMP_ISO}/airootfs/usr/lib/sysctl.d/99-lottus-zram.conf"
+          test -f "${TMP_ISO}/airootfs/etc/scx_loader/config.toml"
+          grep -Fq 'default_sched = "scx_lavd"' "${TMP_ISO}/airootfs/etc/scx_loader/config.toml"
+          test -f "${TMP_ISO}/airootfs/etc/systemd/system/scx_loader.service.d/10-lottus-sched-ext-fallback.conf"
+          grep -Fq "ConditionPathExists=/sys/kernel/sched_ext" "${TMP_ISO}/airootfs/etc/systemd/system/scx_loader.service.d/10-lottus-sched-ext-fallback.conf"
+          test -f "${TMP_ISO}/airootfs/etc/polkit-1/rules.d/50-lottus-scx-loader.rules"
+          test -x "${TMP_ISO}/airootfs/usr/bin/lottus-game-run"
           test -f "${TMP_ISO}/airootfs/usr/share/lottus/system-templates/snapper-root.conf"
           test -f "${TMP_ISO}/airootfs/usr/share/lottus/system-templates/grub-btrfs.conf"
           test -x "${TMP_ISO}/airootfs/usr/share/lottus/system-templates/ufw-lottus-rules.sh"
@@ -454,13 +484,13 @@ jobs:
           test -f "${TMP_ISO}/airootfs/etc/shadow"
           grep -Eq '^root::' "${TMP_ISO}/airootfs/etc/shadow"
           grep -Fq '["/etc/shadow"]="0:0:400"' "${TMP_ISO}/profiledef.sh"
-          for exec_bin in /usr/bin/lottusd /usr/bin/lottus /usr/bin/lottus-store /usr/bin/lottus-store-backend /usr/bin/lottus-gpu-unlock-ctl /usr/lib/lottus/lottus-store-pkexec-helper /usr/local/bin/lottus-first-boot-check /usr/local/bin/lottus-install-sf-rounded /usr/local/bin/lottus-enable-x86-64-v3 /usr/local/bin/lottus-apply-performance; do
+          for exec_bin in /usr/bin/lottusd /usr/bin/lottus /usr/bin/lottus-store /usr/bin/lottus-store-backend /usr/bin/lottus-gpu-unlock-ctl /usr/bin/lottus-game-run /usr/lib/lottus/lottus-store-pkexec-helper /usr/local/bin/lottus-first-boot-check /usr/local/bin/lottus-install-sf-rounded /usr/local/bin/lottus-enable-x86-64-v3 /usr/local/bin/lottus-apply-performance; do
             grep -Fq "[\"${exec_bin}\"]=\"0:0:755\"" "${TMP_ISO}/profiledef.sh"
           done
-          for pkg in base systemd-sysvcompat cachyos-keyring cachyos-mirrorlist cachyos-gaming-meta linux-cachyos linux-cachyos-headers linux-lts linux-lts-headers scx-scheds cpupower power-profiles-daemon clang llvm lld nvidia-open-dkms mkinitcpio mkinitcpio-archiso plasma-desktop kscreen plasma-nm plasma-pa sddm dolphin gwenview elisa haruna firefox xdg-desktop-portal-gtk dconf pipewire mangohud goverlay libva-nvidia-driver pacman-contrib archlinux-appstream-data btrfs-progs snapper snap-pac grub-btrfs inotify-tools ufw noto-fonts noto-fonts-emoji ttf-dejavu ttf-liberation ttf-jetbrains-mono-nerd; do
+          for pkg in base systemd-sysvcompat cachyos-keyring cachyos-mirrorlist cachyos-gaming-meta linux-cachyos linux-cachyos-headers linux-lts linux-lts-headers scx-scheds scx-tools cpupower power-profiles-daemon clang llvm lld nvidia-open-dkms mkinitcpio mkinitcpio-archiso plasma-desktop kscreen plasma-nm plasma-pa sddm dolphin gwenview elisa haruna firefox xdg-desktop-portal-gtk dconf pipewire mangohud goverlay libva-nvidia-driver pacman-contrib archlinux-appstream-data btrfs-progs snapper snap-pac grub-btrfs inotify-tools ufw zram-generator noto-fonts noto-fonts-emoji ttf-dejavu ttf-liberation ttf-jetbrains-mono-nerd; do
             grep -Fxq "${pkg}" "${TMP_ISO}/packages.x86_64"
           done
-          for forbidden in gnome-shell gdm niri hyprland greetd linux tuned-ppd; do
+          for forbidden in gnome-shell gdm niri hyprland greetd linux tuned-ppd ananicy-cpp; do
             if grep -Fxq "${forbidden}" "${TMP_ISO}/packages.x86_64"; then
               echo "ERROR: Prohibited default package '${forbidden}' in packages.x86_64!" >&2
               exit 1

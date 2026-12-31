@@ -9,6 +9,7 @@
 #![forbid(unsafe_code)]
 
 pub mod error;
+pub mod gaming_pro;
 pub mod gpu_unlock;
 pub mod identity;
 pub mod linux_probes;
@@ -17,6 +18,13 @@ pub mod platform;
 pub mod traits;
 
 pub use error::{CoreResult, PlatformError};
+pub use gaming_pro::{
+    GamingProMode, GamingProProbePaths, GamingProStatus, GpuVendor, ZramStatus,
+    apply_host_gaming_pro_mode, default_mode_state_path, parse_sysctl_swappiness,
+    parse_zram_comp_algorithm, parse_zram_generator_conf, probe_gaming_pro_with_paths,
+    probe_host_gaming_pro, read_persisted_gaming_mode, simulated_gaming_pro_status,
+    write_persisted_gaming_mode,
+};
 pub use gpu_unlock::{
     AtomicFileOp, DEFAULT_BLACKLIST_CONF, DEFAULT_MODULES_LOAD_CONF, DkmsStatus,
     GPU_UNLOCK_BACKUP_REL, GPU_UNLOCK_BLACKLIST_REL, GPU_UNLOCK_MODULES_LOAD_REL, GpuUnlockAction,

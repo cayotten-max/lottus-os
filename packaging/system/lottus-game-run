@@ -1,0 +1,210 @@
+#!/usr/bin/env bash
+# LottusOS 1.0 Obsidian — Lottus Gaming Pro Session Wrapper (/usr/bin/lottus-game-run)
+# Usage (Steam / Heroic / Lutris):
+#   lottus-game-run %command%
+#   LOTTUS_HUD=1 lottus-game-run %command%
+#
+# Guardrails (Zero Bloat / Zero Placebo):
+#   - Uses Feral GameMode (`gamemoderun`) and NEVER installs or pairs `ananicy-cpp`.
+#   - Dynamically detects NVIDIA (`/sys/module/nvidia`, respecting `nomodeset`) to apply safe
+#     shader disk cache & NVAPI flags while falling back cleanly on AMD/Intel GPUs.
+#   - Strictly respects opt-in `lottus.gpu_unlock=0` (never alters kernel or modprobe configs).
+#   - Optional MangoHud overlay when `LOTTUS_HUD=1` and `mangohud` is installed.
+#   - Activates `scx_loader` (`scx_lavd` Gaming mode, only when `/sys/kernel/sched_ext` exists)
+#     and `power-profiles-daemon` (`performance`) during the session, restoring previous states
+#     reliably via `trap` when the game exits.
+
+set -euo pipefail
+
+DRY_RUN=0
+
+usage() {
+  cat <<'EOF'
+Uso: lottus-game-run [--dry-run] [--] <comando> [argumentos...]
+
+Exemplos:
+  Steam / Heroic / Lutris:  lottus-game-run %command%
+  Com overlay MangoHud:     LOTTUS_HUD=1 lottus-game-run %command%
+  Simulação segura:         lottus-game-run --dry-run -- true
+EOF
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    -h|--help)
+      usage
+      exit 0
+      ;;
+    --dry-run)
+      DRY_RUN=1
+      shift
+      ;;
+    --)
+      shift
+      break
+      ;;
+    -*)
+      echo "[lottus-game-run] Opção desconhecida: $1" >&2
+      usage >&2
+      exit 2
+      ;;
+    *)
+      break
+      ;;
+  esac
+done
+
+if [[ $# -eq 0 ]]; then
+  echo "[lottus-game-run] Erro: informe o comando do jogo (ex.: lottus-game-run %command%)." >&2
+  usage >&2
+  exit 2
+fi
+
+GAME_CMD=("$@")
+
+# Guardrail: warn if conflicting ananicy-cpp daemon is unexpectedly running alongside GameMode
+if [[ -d /run/systemd/system ]] && command -v systemctl >/dev/null 2>&1 \
+  && [[ "$(systemctl is-active ananicy-cpp.service 2>/dev/null || true)" == "active" ]]; then
+  echo "[lottus-game-run] AVISO: ananicy-cpp.service detectado ativo; o LottusOS recomenda desativá-lo para evitar conflito com gamemode." >&2
+fi
+
+# Detect GPU vendor cleanly (NVIDIA vs clean AMD/Intel/generic fallback)
+detect_gpu_mode() {
+  if [[ -n "${LOTTUS_FORCE_GPU_VENDOR:-}" ]]; then
+    printf '%s' "${LOTTUS_FORCE_GPU_VENDOR}"
+    return 0
+  fi
+
+  local cmdline=""
+  if [[ -r /proc/cmdline ]]; then
+    cmdline="$(cat /proc/cmdline 2>/dev/null || true)"
+  fi
+  if [[ "${cmdline}" == *nomodeset* ]]; then
+    printf 'safe-graphics'
+    return 0
+  fi
+
+  if [[ -d /sys/module/nvidia ]]; then
+    printf 'nvidia'
+    return 0
+  fi
+
+  local vendor_file vendor_id
+  for vendor_file in /sys/class/drm/card*/device/vendor; do
+    [[ -r "${vendor_file}" ]] || continue
+    vendor_id="$(tr '[:upper:]' '[:lower:]' < "${vendor_file}" 2>/dev/null | tr -d '[:space:]')"
+    case "${vendor_id}" in
+      0x10de) printf 'nvidia'; return 0 ;;
+      0x1002) printf 'amd'; return 0 ;;
+      0x8086) printf 'intel'; return 0 ;;
+    esac
+  done
+
+  printf 'generic'
+}
+
+GPU_MODE="$(detect_gpu_mode)"
+NVIDIA_ENV_PREVIEW=()
+
+if [[ "${GPU_MODE}" == "nvidia" ]]; then
+  export __GL_SHADER_DISK_CACHE="${__GL_SHADER_DISK_CACHE:-1}"
+  export __GL_SHADER_DISK_CACHE_SKIP_CLEANUP="${__GL_SHADER_DISK_CACHE_SKIP_CLEANUP:-1}"
+  export PROTON_ENABLE_NVAPI="${PROTON_ENABLE_NVAPI:-1}"
+  export DXVK_NVAPI_ALLOW_OTHER_DRIVERS="${DXVK_NVAPI_ALLOW_OTHER_DRIVERS:-0}"
+  NVIDIA_ENV_PREVIEW=(
+    "__GL_SHADER_DISK_CACHE=${__GL_SHADER_DISK_CACHE}"
+    "__GL_SHADER_DISK_CACHE_SKIP_CLEANUP=${__GL_SHADER_DISK_CACHE_SKIP_CLEANUP}"
+    "PROTON_ENABLE_NVAPI=${PROTON_ENABLE_NVAPI}"
+    "DXVK_NVAPI_ALLOW_OTHER_DRIVERS=${DXVK_NVAPI_ALLOW_OTHER_DRIVERS}"
+  )
+fi
+
+# Build launch wrapper chain cleanly (gamemoderun -> optional mangohud -> game command)
+LAUNCH_CHAIN=()
+if command -v gamemoderun >/dev/null 2>&1; then
+  LAUNCH_CHAIN+=(gamemoderun)
+fi
+if [[ "${LOTTUS_HUD:-0}" == "1" ]] && command -v mangohud >/dev/null 2>&1; then
+  LAUNCH_CHAIN+=(mangohud)
+fi
+LAUNCH_CHAIN+=("${GAME_CMD[@]}")
+
+SCHED_EXT_DIR="${LOTTUS_SCHED_EXT_DIR:-/sys/kernel/sched_ext}"
+SCHED_EXT_AVAILABLE=0
+if [[ -d "${SCHED_EXT_DIR}" ]]; then
+  SCHED_EXT_AVAILABLE=1
+fi
+
+if [[ "${DRY_RUN}" -eq 1 ]]; then
+  echo "gpu_mode=${GPU_MODE}"
+  echo "sched_ext_available=${SCHED_EXT_AVAILABLE}"
+  echo "hud_enabled=${LOTTUS_HUD:-0}"
+  if [[ "${#NVIDIA_ENV_PREVIEW[@]}" -gt 0 ]]; then
+    echo "nvidia_env=${NVIDIA_ENV_PREVIEW[*]}"
+  else
+    echo "nvidia_env=none"
+  fi
+  printf 'command='
+  printf '%q ' "${LAUNCH_CHAIN[@]}"
+  printf '\n'
+  exit 0
+fi
+
+# Capture previous power profile & scx_loader state so trap restores cleanly on exit
+PREV_POWER_PROFILE=""
+POWER_CHANGED=0
+PREV_SCX_STATE=""
+SCX_CHANGED=0
+
+cleanup() {
+  local rc=$?
+  trap - EXIT INT TERM
+
+  if [[ "${SCX_CHANGED}" -eq 1 ]] && command -v scxctl >/dev/null 2>&1; then
+    if [[ "${PREV_SCX_STATE}" == "stopped" ]]; then
+      scxctl stop >/dev/null 2>&1 || true
+    else
+      scxctl restore >/dev/null 2>&1 || scxctl switch -s scx_lavd -m auto >/dev/null 2>&1 || true
+    fi
+  fi
+
+  if [[ "${POWER_CHANGED}" -eq 1 ]] && [[ -n "${PREV_POWER_PROFILE}" ]] && command -v powerprofilesctl >/dev/null 2>&1; then
+    powerprofilesctl set "${PREV_POWER_PROFILE}" >/dev/null 2>&1 || true
+  fi
+
+  exit "${rc}"
+}
+trap cleanup EXIT INT TERM
+
+if command -v powerprofilesctl >/dev/null 2>&1; then
+  PREV_POWER_PROFILE="$(powerprofilesctl get 2>/dev/null || true)"
+  if [[ -n "${PREV_POWER_PROFILE}" && "${PREV_POWER_PROFILE}" != "performance" ]]; then
+    if powerprofilesctl set performance >/dev/null 2>&1; then
+      POWER_CHANGED=1
+    fi
+  fi
+fi
+
+if [[ "${SCHED_EXT_AVAILABLE}" -eq 1 ]] && command -v scxctl >/dev/null 2>&1; then
+  SCX_GET_OUT="$(scxctl get 2>/dev/null || true)"
+  if [[ -n "${SCX_GET_OUT}" ]]; then
+    if grep -qiE 'no scx scheduler|stopped|none' <<< "${SCX_GET_OUT}"; then
+      PREV_SCX_STATE="stopped"
+      if scxctl start -s scx_lavd -m gaming >/dev/null 2>&1; then
+        SCX_CHANGED=1
+      fi
+    else
+      PREV_SCX_STATE="running"
+      if scxctl switch -s scx_lavd -m gaming >/dev/null 2>&1; then
+        SCX_CHANGED=1
+      fi
+    fi
+  fi
+fi
+
+set +e
+"${LAUNCH_CHAIN[@]}"
+GAME_RC=$?
+set -e
+
+exit "${GAME_RC}"
