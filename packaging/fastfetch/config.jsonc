@@ -4,79 +4,89 @@
         "type": "file",
         "source": "/usr/share/lottus/fastfetch/logo.txt",
         "color": {
-            "1": "38;2;139;92;246",
+            "1": "38;2;245;243;255",
             "2": "38;2;192;132;252",
-            "3": "38;2;233;213;255"
+            "3": "38;2;139;92;246",
+            "4": "38;2;91;33;182"
         },
         "padding": {
-            "top": 1,
+            "top": 0,
             "left": 2,
-            "right": 3
+            "right": 4
         }
     },
     "display": {
         "separator": "  ",
         "color": {
             "keys": "38;2;192;132;252",
-            "title": "38;2;139;92;246"
+            "title": "38;2;139;92;246",
+            "separator": "38;2;91;33;182"
         },
         "key": {
-            "width": 14
+            "width": 13
         }
     },
     "modules": [
         {
             "type": "title",
-            "format": "{user-name-colored}@{host-name-colored}"
+            "format": "{#38;2;245;243;255}{#1}LottusOS 1.0 Obsidian{#}  {#38;2;91;33;182}│{#}  {user-name-colored}@{host-name-colored}"
         },
         {
-            "type": "separator",
-            "string": "─"
+            "type": "custom",
+            "format": "{#38;2;91;33;182}──────────────────────────────────────────{#}"
         },
         {
             "type": "os",
-            "key": "OS"
+            "key": "  OS"
         },
         {
             "type": "kernel",
-            "key": "Kernel"
+            "key": "  Kernel"
         },
         {
             "type": "de",
-            "key": "DE"
+            "key": "  DE"
         },
         {
             "type": "wm",
-            "key": "WM"
+            "key": "  WM"
+        },
+        {
+            "type": "shell",
+            "key": "  Shell"
+        },
+        {
+            "type": "custom",
+            "format": "{#38;2;91;33;182}──────────────────────────────────────────{#}"
         },
         {
             "type": "cpu",
-            "key": "CPU"
+            "key": "  CPU"
         },
         {
             "type": "gpu",
-            "key": "GPU"
+            "key": "󰢮  GPU"
         },
         {
             "type": "memory",
-            "key": "Memória"
+            "key": "  Memória"
         },
         {
             "type": "swap",
-            "key": "ZRAM / Swap"
+            "key": "󰾴  ZRAM"
         },
         {
             "type": "disk",
-            "key": "Disco /",
+            "key": "󰋊  Disco /",
             "folders": "/"
         },
         {
             "type": "packages",
-            "key": "Pacotes"
+            "key": "󰏖  Pacotes"
         },
         {
             "type": "theme",
-            "key": "Tema"
+            "key": "󰉼  Tema"
         },
         "break",
         {

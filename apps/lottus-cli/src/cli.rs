@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand, ValueEnum};
+use lottus_core::{AppAppearanceMode, AppScaleFactor, HarmonizerProfile, RenderBackend};
 use lottus_ipc::{DisplayProfileArg, GamingModeArg, IpcRequest, SchedulerChoiceArg};
 
 /// Unified `LottusOS` command-line interface (`lottus`) talking to `lottusd` over local IPC.
@@ -63,6 +64,12 @@ pub enum Command {
         /// Ação do Lottus Gaming Pro.
         #[command(subcommand)]
         action: GamingCommand,
+    },
+    /// **Lottus App Harmonizer** (Etapa 5) — compatibilidade visual reversível por aplicativo (renderização, escala e aparência).
+    Harmonize {
+        /// Ação do Lottus App Harmonizer.
+        #[command(subcommand)]
+        action: HarmonizeCommand,
     },
     /// Status e plano de variáveis do overlay `LottusFPS`.
     Fps,
@@ -249,6 +256,117 @@ impl From<CliGamingMode> for GamingModeArg {
     }
 }
 
+/// Subcommands under `lottus harmonize` (**Lottus App Harmonizer** — Stage 5).
+#[derive(Debug, Clone, Subcommand)]
+pub enum HarmonizeCommand {
+    /// Lista os aplicativos instalados (`.desktop` e `Flatpak`) e indica perfis harmonizados ou recomendados.
+    List,
+    /// Exibe o perfil ativo de compatibilidade visual de um aplicativo.
+    Status {
+        /// ID ou nome do aplicativo (ex.: `discord`, `code`, `com.discordapp.Discord`).
+        app: String,
+    },
+    /// Aplica um perfil reversível em espaço do usuário (renderização, escala e aparência).
+    Apply {
+        /// ID ou nome do aplicativo.
+        app: String,
+        /// Modo de renderização (`auto`, `wayland`, `x11`).
+        #[arg(long, value_enum, default_value_t = CliRenderBackend::Auto)]
+        backend: CliRenderBackend,
+        /// Escala individual (`auto`, `100`, `125`, `150`, `175`, `200`).
+        #[arg(long, value_enum, default_value_t = CliAppScale::Auto)]
+        scale: CliAppScale,
+        /// Aparência visual (`auto`, `purple-obsidian`).
+        #[arg(long, value_enum, default_value_t = CliAppAppearance::Auto)]
+        appearance: CliAppAppearance,
+    },
+    /// Remove o override gerenciado pelo `LottusOS` e restaura o aplicativo ao padrão original.
+    Reset {
+        /// ID ou nome do aplicativo.
+        app: String,
+    },
+}
+
+/// Render backend choices accepted by `lottus harmonize apply --backend`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum CliRenderBackend {
+    /// Padrão do sistema/aplicativo.
+    #[value(name = "auto")]
+    Auto,
+    /// Wayland nativo (mais nítido em telas `HiDPI`/4K).
+    #[value(name = "wayland")]
+    Wayland,
+    /// Compatibilidade X11 / `XWayland` (para apps antigos que piscam ou redimensionam mal).
+    #[value(name = "x11")]
+    X11,
+}
+
+impl From<CliRenderBackend> for RenderBackend {
+    fn from(value: CliRenderBackend) -> Self {
+        match value {
+            CliRenderBackend::Auto => Self::Auto,
+            CliRenderBackend::Wayland => Self::Wayland,
+            CliRenderBackend::X11 => Self::X11,
+        }
+    }
+}
+
+/// Per-app scaling choices accepted by `lottus harmonize apply --scale`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum CliAppScale {
+    /// Escala automática do sistema.
+    #[value(name = "auto")]
+    Auto,
+    /// 100%.
+    #[value(name = "100")]
+    Scale100,
+    /// 125%.
+    #[value(name = "125")]
+    Scale125,
+    /// 150%.
+    #[value(name = "150")]
+    Scale150,
+    /// 175%.
+    #[value(name = "175")]
+    Scale175,
+    /// 200%.
+    #[value(name = "200")]
+    Scale200,
+}
+
+impl From<CliAppScale> for AppScaleFactor {
+    fn from(value: CliAppScale) -> Self {
+        match value {
+            CliAppScale::Auto => Self::Auto,
+            CliAppScale::Scale100 => Self::Scale100,
+            CliAppScale::Scale125 => Self::Scale125,
+            CliAppScale::Scale150 => Self::Scale150,
+            CliAppScale::Scale175 => Self::Scale175,
+            CliAppScale::Scale200 => Self::Scale200,
+        }
+    }
+}
+
+/// Appearance choices accepted by `lottus harmonize apply --appearance`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum CliAppAppearance {
+    /// Padrão do sistema.
+    #[value(name = "auto")]
+    Auto,
+    /// Reforça tema escuro Purple Obsidian e portais KDE.
+    #[value(name = "purple-obsidian", alias = "purple_obsidian")]
+    PurpleObsidian,
+}
+
+impl From<CliAppAppearance> for AppAppearanceMode {
+    fn from(value: CliAppAppearance) -> Self {
+        match value {
+            CliAppAppearance::Auto => Self::Auto,
+            CliAppAppearance::PurpleObsidian => Self::PurpleObsidian,
+        }
+    }
+}
+
 /// Subcommands under `lottus shell`.
 #[derive(Debug, Subcommand)]
 pub enum ShellCommand {
@@ -313,6 +431,24 @@ impl Command {
             Self::Gaming { action } => match action {
                 GamingCommand::Status => IpcRequest::GamingProStatus,
                 GamingCommand::Mode { mode } => IpcRequest::GamingProSetMode { mode: mode.into() },
+            },
+            Self::Harmonize { action } => match action {
+                HarmonizeCommand::List => IpcRequest::HarmonizeList,
+                HarmonizeCommand::Status { app } => IpcRequest::HarmonizeStatus { app },
+                HarmonizeCommand::Apply {
+                    app,
+                    backend,
+                    scale,
+                    appearance,
+                } => IpcRequest::HarmonizeApply {
+                    app,
+                    profile: HarmonizerProfile {
+                        backend: backend.into(),
+                        scale: scale.into(),
+                        appearance: appearance.into(),
+                    },
+                },
+                HarmonizeCommand::Reset { app } => IpcRequest::HarmonizeReset { app },
             },
             Self::Fps => IpcRequest::FpsOverlayStatus,
             Self::Kernel => IpcRequest::KernelInfo,

@@ -108,7 +108,7 @@ ApplicationWindow {
                     }
                 }
 
-                // 6 Objective Tabs
+                // 7 Objective Tabs
                 Repeater {
                     model: [
                         { idx: 0, label: "Descobrir", badge: "" },
@@ -116,7 +116,8 @@ ApplicationWindow {
                         { idx: 2, label: "Gaming & Proton", badge: "" },
                         { idx: 3, label: "Buscar", badge: "" },
                         { idx: 4, label: "Instalados", badge: store.installedApps.length > 0 ? String(store.installedApps.length) : "" },
-                        { idx: 5, label: "Atualizações", badge: store.totalUpdates > 0 ? String(store.totalUpdates) : "" }
+                        { idx: 5, label: "Atualizações", badge: store.totalUpdates > 0 ? String(store.totalUpdates) : "" },
+                        { idx: 6, label: "Compatibilidade Visual", badge: store.harmonizerManagedCount > 0 ? String(store.harmonizerManagedCount) : "" }
                     ]
 
                     delegate: Button {
@@ -137,6 +138,7 @@ ApplicationWindow {
                             }
                             if (modelData.idx === 4) store.loadInstalled()
                             if (modelData.idx === 5) store.loadHistory()
+                            if (modelData.idx === 6) store.loadHarmonizerApps()
                         }
 
                         background: Rectangle {
@@ -910,6 +912,11 @@ ApplicationWindow {
 
                 // TAB 5: ATUALIZAÇÕES
                 UpdatesTab {
+                    storeBridge: store
+                }
+
+                // TAB 6: COMPATIBILIDADE VISUAL (Lottus App Harmonizer)
+                HarmonizerTab {
                     storeBridge: store
                 }
             }

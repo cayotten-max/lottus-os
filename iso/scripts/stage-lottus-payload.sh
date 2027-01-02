@@ -93,6 +93,7 @@ mkdir -p \
   "${AIROOTFS}/etc/fonts/conf.d" \
   "${AIROOTFS}/etc/security/limits.d" \
   "${AIROOTFS}/etc/environment.d" \
+  "${AIROOTFS}/var/lib/flatpak/overrides" \
   "${AIROOTFS}/etc/plymouth" \
   "${AIROOTFS}/etc/default" \
   "${AIROOTFS}/etc/sddm.conf.d" \
@@ -335,8 +336,12 @@ install -Dm644 "${REPO_ROOT}/packaging/system/99-lottus-cpu-dma-latency.rules" \
   "${AIROOTFS}/usr/lib/udev/rules.d/99-lottus-cpu-dma-latency.rules"
 install -Dm644 "${REPO_ROOT}/packaging/system/90-lottus-gaming.conf" \
   "${AIROOTFS}/etc/environment.d/90-lottus-gaming.conf"
+install -Dm644 "${REPO_ROOT}/packaging/system/90-lottus-wayland-apps.conf" \
+  "${AIROOTFS}/etc/environment.d/90-lottus-wayland-apps.conf"
 install -Dm644 "${REPO_ROOT}/packaging/system/90-lottus-nvidia-shaders.conf" \
   "${AIROOTFS}/etc/environment.d/90-lottus-nvidia-shaders.conf"
+install -Dm644 "${REPO_ROOT}/packaging/system/flatpak-global-overrides" \
+  "${AIROOTFS}/var/lib/flatpak/overrides/global"
 install -Dm644 "${REPO_ROOT}/packaging/system/10-lottus-pipewire-quantum.conf" \
   "${AIROOTFS}/etc/pipewire/pipewire.conf.d/10-lottus-quantum.conf"
 install -Dm755 "${REPO_ROOT}/packaging/system/lottus-enable-x86-64-v3" \

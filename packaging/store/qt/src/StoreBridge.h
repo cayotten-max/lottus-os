@@ -66,6 +66,12 @@ class StoreBridge : public QObject {
     Q_PROPERTY(bool updatesLoading READ updatesLoading NOTIFY updatesChanged)
     Q_PROPERTY(QVariantList updateHistory READ updateHistory NOTIFY historyChanged)
 
+    Q_PROPERTY(QVariantList harmonizerApps READ harmonizerApps NOTIFY harmonizerChanged)
+    Q_PROPERTY(int harmonizerManagedCount READ harmonizerManagedCount NOTIFY harmonizerChanged)
+    Q_PROPERTY(int harmonizerCuratedCount READ harmonizerCuratedCount NOTIFY harmonizerChanged)
+    Q_PROPERTY(bool harmonizerLoading READ harmonizerLoading NOTIFY harmonizerChanged)
+    Q_PROPERTY(QString harmonizerNotice READ harmonizerNotice NOTIFY harmonizerChanged)
+
     Q_PROPERTY(bool busy READ busy NOTIFY taskChanged)
     Q_PROPERTY(int taskProgress READ taskProgress NOTIFY taskChanged)
     Q_PROPERTY(QString taskMessage READ taskMessage NOTIFY taskChanged)
@@ -129,6 +135,12 @@ public:
     bool updatesLoading() const { return m_updatesLoading; }
     QVariantList updateHistory() const { return m_updateHistory; }
 
+    QVariantList harmonizerApps() const { return m_harmonizerApps; }
+    int harmonizerManagedCount() const { return m_harmonizerManagedCount; }
+    int harmonizerCuratedCount() const { return m_harmonizerCuratedCount; }
+    bool harmonizerLoading() const { return m_harmonizerLoading; }
+    QString harmonizerNotice() const { return m_harmonizerNotice; }
+
     bool busy() const { return m_busy; }
     int taskProgress() const { return m_taskProgress; }
     QString taskMessage() const { return m_taskMessage; }
@@ -147,6 +159,13 @@ public:
     Q_INVOKABLE void loadGamingStatus(bool online = true);
     Q_INVOKABLE void loadUpdates(bool online = true);
     Q_INVOKABLE void loadHistory();
+    Q_INVOKABLE void loadHarmonizerApps();
+    Q_INVOKABLE void applyHarmonizerProfile(
+        const QString &appId,
+        const QString &backend,
+        const QString &scale,
+        const QString &appearance);
+    Q_INVOKABLE void resetHarmonizerProfile(const QString &appId);
 
     Q_INVOKABLE void installApp(const QString &source, const QString &id);
     Q_INVOKABLE void removeApp(const QString &source, const QString &id);
@@ -167,6 +186,7 @@ signals:
     void gamingChanged();
     void updatesChanged();
     void historyChanged();
+    void harmonizerChanged();
     void taskChanged();
 
 private:
@@ -228,6 +248,12 @@ private:
     QString m_updateNotice = QStringLiteral("Verificando atualizações em todas as 4 camadas...");
     bool m_updatesLoading = false;
     QVariantList m_updateHistory;
+
+    QVariantList m_harmonizerApps;
+    int m_harmonizerManagedCount = 0;
+    int m_harmonizerCuratedCount = 0;
+    bool m_harmonizerLoading = false;
+    QString m_harmonizerNotice = QStringLiteral("Carregando aplicativos instalados para o Lottus App Harmonizer...");
 
     QProcess *m_activeTask = nullptr;
     QByteArray m_streamBuffer;

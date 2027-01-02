@@ -21,6 +21,10 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
+use lottus_core::{
+    AppAppearanceMode, AppScaleFactor, HarmonizerProfile, RenderBackend, apply_host_app_profile,
+    list_host_installed_apps, reset_host_app_profile,
+};
 
 use crate::browse::{run_app_detail, run_browse, run_refresh_catalog};
 use crate::ops::{
@@ -239,6 +243,29 @@ enum Commands {
     },
     /// Enable opt-in `[cachyos-v3]` after AVX2 dry-run check and automatic Btrfs snapshot.
     UpdateCenterEnableV3,
+    /// List installed applications and their **Lottus App Harmonizer** visual compatibility profiles.
+    HarmonizeList,
+    /// Apply a reversible user-space compatibility profile via **Lottus App Harmonizer**.
+    HarmonizeApply {
+        /// Application ID or display name.
+        #[arg(long)]
+        app: String,
+        /// Render backend (`auto`, `wayland`, `x11`).
+        #[arg(long, default_value = "auto")]
+        backend: String,
+        /// Scale factor (`auto`, `100`, `125`, `150`, `175`, `200`).
+        #[arg(long, default_value = "auto")]
+        scale: String,
+        /// Appearance mode (`auto`, `purple-obsidian`).
+        #[arg(long, default_value = "auto")]
+        appearance: String,
+    },
+    /// Remove a Lottus-managed override and restore the application to default behavior.
+    HarmonizeReset {
+        /// Application ID or display name.
+        #[arg(long)]
+        app: String,
+    },
 }
 
 #[tokio::main]
@@ -381,6 +408,43 @@ async fn dispatch(cmd: Commands) -> Result<(), String> {
             run_update_center_snapshot_rollback(id).map_err(|e| e.to_string())
         }
         Commands::UpdateCenterEnableV3 => run_update_center_enable_v3().map_err(|e| e.to_string()),
+        Commands::HarmonizeList => {
+            let apps = list_host_installed_apps();
+            let managed_count = apps.iter().filter(|a| a.managed_by_lottus).count();
+            let curated_count = apps.iter().filter(|a| a.curated_profile.is_some()).count();
+            print_json(&serde_json::json!({
+                "apps": apps,
+                "managed_count": managed_count,
+                "curated_count": curated_count,
+            }))
+        }
+        Commands::HarmonizeApply {
+            app,
+            backend,
+            scale,
+            appearance,
+        } => {
+            let parsed_backend = RenderBackend::from_slug(&backend)
+                .ok_or_else(|| format!("modo de renderização inválido: '{backend}'"))?;
+            let parsed_scale = AppScaleFactor::from_slug(&scale)
+                .ok_or_else(|| format!("escala inválida: '{scale}'"))?;
+            let parsed_appearance = AppAppearanceMode::from_slug(&appearance)
+                .ok_or_else(|| format!("modo de aparência inválido: '{appearance}'"))?;
+            let report = apply_host_app_profile(
+                &app,
+                HarmonizerProfile {
+                    backend: parsed_backend,
+                    scale: parsed_scale,
+                    appearance: parsed_appearance,
+                },
+            )
+            .map_err(|e| e.to_string())?;
+            print_json(&report)
+        }
+        Commands::HarmonizeReset { app } => {
+            let report = reset_host_app_profile(&app).map_err(|e| e.to_string())?;
+            print_json(&report)
+        }
     }
 }
 
@@ -494,6 +558,26 @@ mod tests {
             .is_ok()
         );
         assert!(Cli::try_parse_from(["lottus-store-backend", "update-center-enable-v3"]).is_ok());
+        assert!(Cli::try_parse_from(["lottus-store-backend", "harmonize-list"]).is_ok());
+        assert!(
+            Cli::try_parse_from([
+                "lottus-store-backend",
+                "harmonize-apply",
+                "--app",
+                "code",
+                "--backend",
+                "wayland",
+                "--scale",
+                "125",
+                "--appearance",
+                "purple-obsidian"
+            ])
+            .is_ok()
+        );
+        assert!(
+            Cli::try_parse_from(["lottus-store-backend", "harmonize-reset", "--app", "code"])
+                .is_ok()
+        );
     }
 
     #[test]

@@ -2367,4 +2367,157 @@ mod tests {
             }
         }
     }
+
+    #[test]
+    #[allow(clippy::too_many_lines)]
+    fn shipped_stage5_app_harmonizer_and_fastfetch_are_valid() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let read = |rel: &str| fs::read_to_string(root.join(rel)).expect(rel);
+
+        let wayland_env = read("packaging/system/90-lottus-wayland-apps.conf");
+        let gaming_env = read("packaging/system/90-lottus-gaming.conf");
+        let gtk4_css = read("packaging/plasma/skel/.config/gtk-4.0/gtk.css");
+        let flatpak_global = read("packaging/system/flatpak-global-overrides");
+        let kwinrules = read("packaging/plasma/skel/.config/kwinrulesrc");
+        let packages = read("iso/profile/packages.x86_64");
+        let ff_logo = read("packaging/fastfetch/logo.txt");
+        let ff_cfg = read("packaging/fastfetch/config.jsonc");
+        let harm_qml = read("packaging/store/qt/qml/HarmonizerTab.qml");
+        let store_main = read("packaging/store/qt/qml/Main.qml");
+        let stage_sh = read("iso/scripts/stage-lottus-payload.sh");
+
+        // 1. Layer 1 — Electron Wayland env + zero global QT/GDK Wayland forcing
+        assert!(wayland_env.contains("ELECTRON_OZONE_PLATFORM_HINT=auto"));
+        for (name, env_txt) in [
+            ("90-lottus-wayland-apps.conf", &wayland_env),
+            ("90-lottus-gaming.conf", &gaming_env),
+        ] {
+            assert!(
+                !env_txt.contains("QT_QPA_PLATFORM=wayland")
+                    && !env_txt.contains("GDK_BACKEND=wayland"),
+                "Global Wayland forcing is prohibited in {name}!"
+            );
+        }
+
+        // 2. Layer 1 — Safe Libadwaita GTK 4 @define-color variables ONLY (zero widget geometry rules)
+        for token in [
+            "@define-color accent_bg_color #8B5CF6;",
+            "@define-color accent_color #C084FC;",
+            "@define-color window_bg_color #0B0714;",
+            "@define-color view_bg_color #120D1F;",
+            "@define-color headerbar_bg_color #100B1C;",
+            "@define-color card_bg_color #171126;",
+        ] {
+            assert!(
+                gtk4_css.contains(token),
+                "Missing safe Libadwaita variable `{token}` in gtk-4.0/gtk.css"
+            );
+        }
+        for unsafe_css in ["padding:", "margin:", "min-height:", "min-width:"] {
+            assert!(
+                !gtk4_css.contains(unsafe_css),
+                "Widget-deforming CSS rule `{unsafe_css}` prohibited in gtk-4.0/gtk.css!"
+            );
+        }
+
+        // 3. Layer 1 — Read-only Flatpak global overrides + official Plasma/Qt5/GTK bridges
+        for ro in [
+            "xdg-config/gtk-3.0:ro",
+            "xdg-config/gtk-4.0:ro",
+            "xdg-data/icons:ro",
+            "xdg-data/themes:ro",
+            "/usr/share/fonts:ro",
+            "ELECTRON_OZONE_PLATFORM_HINT=auto",
+            "XCURSOR_THEME=WhiteSur-cursors",
+            "XCURSOR_SIZE=24",
+        ] {
+            assert!(
+                flatpak_global.contains(ro),
+                "Missing `{ro}` in flatpak-global-overrides"
+            );
+        }
+        assert!(
+            !flatpak_global.contains(":rw"),
+            "Flatpak global override must stay strictly read-only (:ro)!"
+        );
+        for pkg in [
+            "plasma5-integration",
+            "breeze5",
+            "kvantum-qt5",
+            "qt5-wayland",
+            "kde-gtk-config",
+            "xdg-desktop-portal-kde",
+            "xdg-desktop-portal-gtk",
+            "ttf-jetbrains-mono-nerd",
+        ] {
+            assert!(
+                packages.lines().any(|l| l.trim() == pkg),
+                "Missing Plasma/GTK/Qt5 bridge package `{pkg}` in packages.x86_64"
+            );
+        }
+        for banned_pkg in ["qt5ct", "qt6ct"] {
+            assert!(
+                !packages.lines().any(|l| l.trim() == banned_pkg),
+                "Conflicting Qt theme override `{banned_pkg}` must NOT be in packages.x86_64"
+            );
+        }
+
+        // 4. Layer 2 — Curated KWin 6 rules
+        for rule in [
+            "count=4",
+            "lottus-steam-dialogs",
+            "lottus-heroic-dialogs",
+            "lottus-wine-dialogs",
+            "lottus-java-swing",
+            "ignoregeometry=true",
+        ] {
+            assert!(
+                kwinrules.contains(rule),
+                "Missing KWin 6 rule marker `{rule}` in kwinrulesrc"
+            );
+        }
+
+        // 5. Upgraded Fastfetch art ($1..$4 Purple Obsidian gradient) & Stage 5 QML UI
+        for stop in ["$1", "$2", "$3", "$4", "LOTTUS", "OBSIDIAN"] {
+            assert!(
+                ff_logo.contains(stop),
+                "Missing `{stop}` in upgraded fastfetch/logo.txt"
+            );
+        }
+        for rgb in [
+            "38;2;245;243;255",
+            "38;2;192;132;252",
+            "38;2;139;92;246",
+            "38;2;91;33;182",
+            "LottusOS 1.0 Obsidian",
+        ] {
+            assert!(
+                ff_cfg.contains(rgb),
+                "Missing `{rgb}` in upgraded fastfetch/config.jsonc"
+            );
+        }
+        assert!(
+            harm_qml.contains("Compatibilidade Visual")
+                && harm_qml.contains("Restaurar padrão")
+                && !harm_qml.contains("FramelessWindowHint")
+                && !harm_qml.contains("window_traffic_lights")
+        );
+        assert!(
+            store_main.contains("Compatibilidade Visual") && store_main.contains("HarmonizerTab")
+        );
+        assert!(stage_sh.contains("/var/lib/flatpak/overrides/global"));
+        assert!(stage_sh.contains("90-lottus-wayland-apps.conf"));
+
+        for (name, txt) in [
+            ("90-lottus-wayland-apps.conf", &wayland_env),
+            ("gtk-4.0/gtk.css", &gtk4_css),
+            ("flatpak-global-overrides", &flatpak_global),
+            ("kwinrulesrc", &kwinrules),
+            ("fastfetch/logo.txt", &ff_logo),
+            ("fastfetch/config.jsonc", &ff_cfg),
+            ("HarmonizerTab.qml", &harm_qml),
+        ] {
+            assert!(!txt.contains('\r'), "CRLF found in {name}");
+        }
+    }
 }

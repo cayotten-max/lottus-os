@@ -68,9 +68,12 @@ sddm
 sddm-kcm
 powerdevil
 breeze
+breeze5
 breeze-gtk
 kde-gtk-config
+plasma5-integration
 kvantum
+kvantum-qt5
 polkit-kde-agent
 kwallet-pam
 kio-extras

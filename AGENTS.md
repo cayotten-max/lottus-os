@@ -15,7 +15,10 @@ Este documento define as regras imutáveis, a política anti-placebo e o roadmap
   - **Proibido `ananicy-cpp`** instalado ou ativado junto com `gamemode`/`scx_loader`.
   - **Proibido `vm.unprivileged_userfaultfd=1`** em qualquer sysctl.
   - **Proibido `intel_idle.max_cstate=1`**, **`pcie_aspm.policy=performance`**, **`__GL_VRR_ALLOWED=0`** e **`__GL_SYNC_TO_VBLANK=0`** globais.
-  - **Proibido forçar `QT_QPA_PLATFORM=wayland`** globalmente (evita quebrar apps Qt/XWayland).
+  - **Proibido forçar `QT_QPA_PLATFORM=wayland` ou `GDK_BACKEND=wayland` globalmente** (quebra Wine, Java e apps legados; overrides por app ficam estritamente no espaço do usuário via **Lottus App Harmonizer**).
+  - **Proibido injetar temas GTK 4 / Libadwaita pesados** que deformam geometria/padding de botões (use apenas `@define-color` seguros em `~/.config/gtk-4.0/gtk.css`).
+  - **Proibido instalar `qt5ct` ou `qt6ct`** (conflitam com a integração nativa `plasma5-integration` / `kde-gtk-config` do KDE Plasma 6).
+  - **Proibido modificar binários em `/usr/bin/`** para compatibilidade individual por app (somente overrides reversíveis em `~/.local/share/applications/` ou `~/.local/share/flatpak/overrides/`).
   - **Proibido `tuned-ppd`** em conflito com `power-profiles-daemon`, e **proibido `neofetch`** (use `fastfetch`).
   - **Zero conflito de `pacstrap`:** nunca sobrescrever diretamente no `airootfs/` arquivos rastreados por pacotes `pacman` (ex.: `/etc/calamares/modules/*.conf`, `/etc/skel/.bashrc`, `/etc/systemd/system.conf`); usar sempre drop-ins `.d/`, `/etc/skel/` não rastreados ou hooks ALPM `PostTransaction`.
   - **Zero serviço degradado no `linux-lts`:** `scx_loader.service` usa `ConditionPathExists=/sys/kernel/sched_ext`, e módulos opcionais (`ntsync`, `tcp_bbr`) são carregados por `lottus-optional-modules.service` (`/usr/lib/lottus/lottus-load-optional-modules`) antes de `systemd-sysctl.service` para que `systemd-modules-load.service` nunca falhe.
@@ -31,18 +34,22 @@ Este documento define as regras imutáveis, a política anti-placebo e o roadmap
   - Botões macOS **à direita** (`ButtonsOnLeft=` vazio, `ButtonsOnRight=XIA`: vermelha → amarela → verde) consistentes em KWin/Aurorae (`WhiteSur-dark`), GTK3/GTK4 (`WhiteSur-Dark-purple` + `dconf`: `:close,minimize,maximize`) e Firefox (`userChrome.css`).
   - **KWin 6 Wayland:** `AllowTearing=true`, `LatencyPolicy=Low` (preservando *Direct Scanout*) e `AdaptiveSync=Automatic`.
   - **Proibido** `window_traffic_lights` ou `FramelessWindowHint` nos apps nativos Qt 6/QML (`lottus-store`, `lottus-welcome`, `lottus-update-center`).
-- **Identidade no Terminal (`Fastfetch` oficial):**
-  - `fastfetch` pré-instalado com tema Purple Obsidian (`/etc/skel/.config/fastfetch/config.jsonc` + `/usr/share/lottus/fastfetch/logo.txt`), alias `neofetch='fastfetch'` e execução automática estritamente protegida em terminais interativos (`/usr/share/lottus/shell/lottus-fastfetch.sh` + hook ALPM `98-lottus-shell-fastfetch.hook` + `/etc/skel/.zshrc`).
+- **Identidade no Terminal (`Fastfetch` oficial — arte aprimorada na Etapa 5):**
+  - `fastfetch` pré-instalado com flor de lótus Unicode simétrica em degradê **Purple Obsidian** 4 tons (`#F5F3FF` → `#C084FC` → `#8B5CF6` → `#5B21B6`, `/usr/share/lottus/fastfetch/logo.txt`), ícones Nerd Font validados em `ttf-jetbrains-mono-nerd` (zero `□`), alias `neofetch='fastfetch'` e guarda interativa (`/usr/share/lottus/shell/lottus-fastfetch.sh` + hook ALPM `98-lottus-shell-fastfetch.hook` + `/etc/skel/.zshrc`).
 - **Boot limpo:** `nowatchdog` nos parâmetros de boot, `ksplashrc` (`Engine=none`), `systemd-firstboot` mascarado no Live e Plymouth 100% PNG RGBA8 (zero `Image.Text`).
 
 ---
 
-## 3. Arquitetura & Contratos Preservados (Etapas 1 → 3.6)
+## 3. Arquitetura & Contratos Preservados (Etapas 1 → 3.6 + Etapa 5)
 
 - **Core em Safe Rust (`#![forbid(unsafe_code)]`, `argv` puro):**
-  - Binários ativos na ISO: `lottusd`, `lottus` (`lottus gaming status/mode`, resumo **Hardware Tuning**) e `lottus-store-backend`.
+  - Binários ativos na ISO: `lottusd`, `lottus` (`lottus gaming status/mode`, `lottus harmonize list|status|apply|reset`, resumo **Hardware Tuning**) e `lottus-store-backend`.
 - **Interfaces nativas em Qt 6 / QML (não-root + Polkit escopado):**
-  - **`lottus-store`**, **`lottus-welcome`** (incluindo card **Lottus Gaming Pro & Hardware Tuning** com selo compacto da máquina) e **`lottus-update-center`** (4 camadas, Snapper/`grub-btrfs`, gate dual-kernel DKMS/`mkinitcpio`).
+  - **`lottus-store`** (incluindo aba **Compatibilidade Visual / App Harmonizer** reversível em 1 clique), **`lottus-welcome`** (incluindo card **Lottus Gaming Pro & Hardware Tuning** com selo compacto da máquina) e **`lottus-update-center`** (4 camadas, Snapper/`grub-btrfs`, gate dual-kernel DKMS/`mkinitcpio`).
+- **Lottus App Harmonizer em 3 Camadas (Etapa 5):**
+  - **Camada 1 (Fábrica):** `/etc/environment.d/90-lottus-wayland-apps.conf` (`ELECTRON_OZONE_PLATFORM_HINT=auto`), pontes oficiais `plasma5-integration` + `breeze5` + `kvantum-qt5` + `qt5-wayland` + `kde-gtk-config` + portais KDE/GTK, variáveis seguras `@define-color` Purple Obsidian em `/etc/skel/.config/gtk-4.0/gtk.css` e bridge Flatpak somente leitura (`:ro`) em `/var/lib/flatpak/overrides/global`.
+  - **Camada 2 (KWin 6 Nativo):** regras cirúrgicas em `/etc/skel/.config/kwinrulesrc` para diálogos/janelas problemáticas de Steam, Heroic, Wine/Proton e Java/Swing (zero daemons extras).
+  - **Camada 3 (Por App em Safe Rust + UI):** `crates/lottus-core/src/app_harmonizer.rs`, CLI `lottus harmonize` e aba **Compatibilidade Visual** no `lottus-store`, operando exclusivamente em `~/.local/share/applications/` e `~/.local/share/flatpak/overrides/` com restauração em 1 clique.
 - **Dual Kernel + `nvidia-open-dkms` + Dual `initramfs`:**
   - `linux-cachyos` (padrão) + `linux-lts` (recuperação), ambos com `nvidia-open-dkms` e `ntsync`/`tcp_bbr` validados.
 - **Instalador Calamares Btrfs (`cachyos-calamares-next`) + Limpeza Pós-Install:**
@@ -65,8 +72,8 @@ Este documento define as regras imutáveis, a política anti-placebo e o roadmap
 
 - ✅ **Base → Etapa 3.5:** KDE Plasma 6 Wayland, Big Sur Purple Obsidian, Dual Kernel + NVIDIA Open DKMS, `lottus-store`, Calamares Btrfs, Lottus Welcome, Lottus Update Center, Firefox NVDEC AutoConfig e Lottus Gaming Pro.
 - ✅ **Etapa 3.6 (Concluída):** Faxina completa do `gpu-unlock` da base, **Lottus Post-Install Hardware Tuning** (`x86-64-v3`/`v4`/`znver4` automático, `NTSYNC` seguro, `split_lock_mitigate=0`, `max_map_count`, BBR, `NOFILE`, Shader Cache 10 GB, I/O dinâmico por disco, PipeWire anti-estalo, KWin Direct Scanout/VRR, Desktop vs. Notebook), remoção 100% do `"Instalar LottusOS"`/Calamares pós-instalação e **Fastfetch oficial LottusOS**.
-- 🔜 **Etapa 4:** Repositório próprio **`[lottus-repo]`** assinado com GPG + `publish-repo.yml` / `release-feed.json` + rebuild mensal automatizado.
-- 📋 **Etapa 5 — Lottus App Harmonizer:** integração visual em 3 camadas (GTK/Electron/Flatpak/KWin + compatibilidade por app reversível em 1 clique) & polimento fino + testes de estresse 4K HDR, Proton e PipeWire.
+- ✅ **Etapa 5 — Lottus App Harmonizer & Upgrade do Fastfetch (Concluída):** integração visual em **3 camadas** (Camada 1: Electron Wayland `ELECTRON_OZONE_PLATFORM_HINT=auto`, pontes `plasma5-integration`/`breeze5`/`kvantum-qt5`, Libadwaita `@define-color` seguros em `gtk-4.0/gtk.css` e `/var/lib/flatpak/overrides/global` `:ro`; Camada 2: regras cirúrgicas KWin 6 em `kwinrulesrc`; Camada 3: motor Safe Rust `app_harmonizer.rs` + CLI `lottus harmonize` + aba **Compatibilidade Visual** no `lottus-store` com restauração em 1 clique) e **nova arte simétrica Purple Obsidian do Fastfetch** (4 tons, zero `□`).
+- ⏸️ **Etapa 4 (Pendente / Adiada para depois):** Repositório próprio **`[lottus-repo]`** assinado com GPG + `publish-repo.yml` / `release-feed.json` + rebuild mensal automatizado.
 - 📋 **Etapa 6:** Validação em uso diário contínuo instalado em disco, testes reais de rollback Btrfs via `grub-btrfs` e fallback completo no `linux-lts`.
 - 📋 **Etapa 6.1 — Lottus Liquid Glass & macOS Motion:** tema Liquid Glass + Purple Obsidian, Dock e barra superior 100% nativas do Plasma 6 (sem Latte Dock nem plugins C++ frágeis no KWin), animações fluidas estilo macOS e seletor Liquid Glass / Obsidian Solid.
 - 📋 **Etapa 6.2 — Pente Fino & Auditoria Profunda:** varredura completa anti-bugs (código morto, scripts órfãos, dependências sobrando, erros no `journalctl`/`systemd`, permissões e remoção de gargalos para recursos futuros).

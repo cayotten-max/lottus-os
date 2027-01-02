@@ -8,6 +8,7 @@
 
 #![forbid(unsafe_code)]
 
+pub mod app_harmonizer;
 pub mod error;
 pub mod gaming_pro;
 pub mod identity;
@@ -16,6 +17,14 @@ pub mod paths;
 pub mod platform;
 pub mod traits;
 
+pub use app_harmonizer::{
+    AppAppearanceMode, AppKind, AppScaleFactor, AppToolkit, CuratedAppRecommendation,
+    HARMONIZER_MANAGED_MARKER, HarmonizedAppEntry, HarmonizerMutationReport, HarmonizerPaths,
+    HarmonizerProfile, RenderBackend, apply_app_profile, apply_host_app_profile,
+    build_flatpak_override_content, curated_recommendations, get_app_status, get_host_app_status,
+    list_host_installed_apps, list_installed_apps, reset_app_profile, reset_host_app_profile,
+    rewrite_desktop_content, rewrite_exec_line,
+};
 pub use error::{CoreResult, PlatformError};
 pub use gaming_pro::{
     CpuMicroarchTier, DEFAULT_NVIDIA_SHADER_CACHE_BYTES, GamingProMode, GamingProProbePaths,

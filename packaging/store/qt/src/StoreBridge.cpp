@@ -42,6 +42,7 @@ void StoreBridge::initialize() {
     loadGamingStatus(true);
     loadUpdates(true);
     loadHistory();
+    loadHarmonizerApps();
 }
 
 void StoreBridge::runJsonQuery(
@@ -406,6 +407,92 @@ void StoreBridge::loadHistory() {
         }
         m_updateHistory = QJsonDocument::fromJson(out).array().toVariantList();
         emit historyChanged();
+    });
+}
+
+void StoreBridge::loadHarmonizerApps() {
+    m_harmonizerLoading = true;
+    emit harmonizerChanged();
+
+    runJsonQuery({QStringLiteral("harmonize-list")}, [this](const QByteArray &out, bool ok) {
+        m_harmonizerLoading = false;
+        if (!ok) {
+            m_harmonizerNotice = QStringLiteral("Não foi possível carregar os aplicativos instalados.");
+            emit harmonizerChanged();
+            return;
+        }
+        const QJsonObject root = QJsonDocument::fromJson(out).object();
+        m_harmonizerApps = root.value(QStringLiteral("apps")).toArray().toVariantList();
+        m_harmonizerManagedCount = root.value(QStringLiteral("managed_count")).toInt(0);
+        m_harmonizerCuratedCount = root.value(QStringLiteral("curated_count")).toInt(0);
+        m_harmonizerNotice = QStringLiteral("%1 aplicativo(s) detectado(s) • %2 harmonizado(s)")
+            .arg(m_harmonizerApps.size())
+            .arg(m_harmonizerManagedCount);
+        emit harmonizerChanged();
+    });
+}
+
+void StoreBridge::applyHarmonizerProfile(
+    const QString &appId,
+    const QString &backend,
+    const QString &scale,
+    const QString &appearance) {
+    m_harmonizerLoading = true;
+    emit harmonizerChanged();
+
+    const QStringList args{
+        QStringLiteral("harmonize-apply"),
+        QStringLiteral("--app"),
+        appId,
+        QStringLiteral("--backend"),
+        backend,
+        QStringLiteral("--scale"),
+        scale,
+        QStringLiteral("--appearance"),
+        appearance,
+    };
+    runJsonQuery(args, [this, appId](const QByteArray &out, bool ok) {
+        m_harmonizerLoading = false;
+        if (ok) {
+            const QJsonObject root = QJsonDocument::fromJson(out).object();
+            const QString msg = root.value(QStringLiteral("message")).toString();
+            m_statusBanner = msg.isEmpty()
+                ? QStringLiteral("Perfil visual aplicado para %1.").arg(appId)
+                : msg;
+            m_statusError = false;
+        } else {
+            m_statusBanner = QStringLiteral("Não foi possível aplicar perfil visual para %1.").arg(appId);
+            m_statusError = true;
+        }
+        emit taskChanged();
+        loadHarmonizerApps();
+    });
+}
+
+void StoreBridge::resetHarmonizerProfile(const QString &appId) {
+    m_harmonizerLoading = true;
+    emit harmonizerChanged();
+
+    const QStringList args{
+        QStringLiteral("harmonize-reset"),
+        QStringLiteral("--app"),
+        appId,
+    };
+    runJsonQuery(args, [this, appId](const QByteArray &out, bool ok) {
+        m_harmonizerLoading = false;
+        if (ok) {
+            const QJsonObject root = QJsonDocument::fromJson(out).object();
+            const QString msg = root.value(QStringLiteral("message")).toString();
+            m_statusBanner = msg.isEmpty()
+                ? QStringLiteral("Padrão restaurado para %1.").arg(appId)
+                : msg;
+            m_statusError = false;
+        } else {
+            m_statusBanner = QStringLiteral("Não foi possível restaurar o padrão de %1.").arg(appId);
+            m_statusError = true;
+        }
+        emit taskChanged();
+        loadHarmonizerApps();
     });
 }
 

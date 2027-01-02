@@ -1,0 +1,53 @@
+# LottusOS 1.0 Obsidian — App Harmonizer Layer 2 (Curated Native KWin 6 Window Rules)
+# Surgical KWin 6 rules for window classes known to open off-screen, collapsed,
+# or with broken geometry hints on Wayland/XWayland. Zero background daemons.
+
+[General]
+count=4
+rules=lottus-steam-dialogs,lottus-heroic-dialogs,lottus-wine-dialogs,lottus-java-swing
+
+[lottus-steam-dialogs]
+Description=Lottus Harmonizer — Steam Dialogs & Popups (Keep On-Screen)
+ignoregeometry=true
+ignoregeometryrule=3
+placement=4
+placementrule=2
+types=32
+wmclass=steam
+wmclassmatch=2
+
+[lottus-heroic-dialogs]
+Description=Lottus Harmonizer — Heroic Games Launcher Dialogs (Centered)
+ignoregeometry=true
+ignoregeometryrule=3
+placement=5
+placementrule=2
+types=32
+wmclass=heroic
+wmclassmatch=2
+
+[lottus-wine-dialogs]
+Description=Lottus Harmonizer — Wine / Proton Setup & Dialogs (Keep Usable)
+ignoregeometry=true
+ignoregeometryrule=3
+placement=4
+placementrule=2
+strictgeometry=false
+strictgeometryrule=2
+types=32
+wmclass=\\.exe$
+wmclassmatch=3
+
+[lottus-java-swing]
+Description=Lottus Harmonizer — Java / Swing AWT Windows (Min Size & Geometry)
+ignoregeometry=true
+ignoregeometryrule=3
+minsize=420,280
+minsizerule=2
+placement=4
+placementrule=2
+strictgeometry=false
+strictgeometryrule=2
+types=33
+wmclass=sun-awt-X11
+wmclassmatch=2

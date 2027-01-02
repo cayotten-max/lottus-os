@@ -1,8 +1,8 @@
 //! Versioned NDJSON request/response protocol and typed snapshots shared by `lottusd` and `lottus`.
 
 use lottus_core::{
-    DisplayInfo, DoctorReport, GamingProMode, GamingProStatus, GpuTelemetry, KernelInfo,
-    SchedulerStatus,
+    DisplayInfo, DoctorReport, GamingProMode, GamingProStatus, GpuTelemetry, HarmonizedAppEntry,
+    HarmonizerMutationReport, HarmonizerProfile, KernelInfo, SchedulerStatus,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -230,6 +230,25 @@ pub enum IpcRequest {
     GamingProSetMode {
         /// Target Gaming Pro mode.
         mode: GamingModeArg,
+    },
+    /// Lists installed desktop/`Flatpak` applications and their **Lottus App Harmonizer** state.
+    HarmonizeList,
+    /// Inspects the **Lottus App Harmonizer** state for a single application.
+    HarmonizeStatus {
+        /// Application ID or display name.
+        app: String,
+    },
+    /// Applies a reversible user-space compatibility profile via **Lottus App Harmonizer**.
+    HarmonizeApply {
+        /// Application ID or display name.
+        app: String,
+        /// Compatibility profile (`backend`, `scale`, `appearance`).
+        profile: HarmonizerProfile,
+    },
+    /// Resets a Lottus-managed user-space override back to default behavior.
+    HarmonizeReset {
+        /// Application ID or display name.
+        app: String,
     },
 }
 
@@ -787,6 +806,15 @@ pub enum IpcResponse {
     AiHistory(AiHistorySnapshot),
     /// Reply to [`IpcRequest::GamingProStatus`] or [`IpcRequest::GamingProSetMode`].
     GamingPro(GamingProStatus),
+    /// Reply to [`IpcRequest::HarmonizeList`].
+    HarmonizeApps {
+        /// Discovered installed applications with active/recommended compatibility profiles.
+        items: Vec<HarmonizedAppEntry>,
+    },
+    /// Reply to [`IpcRequest::HarmonizeStatus`].
+    HarmonizeApp(HarmonizedAppEntry),
+    /// Reply to [`IpcRequest::HarmonizeApply`] or [`IpcRequest::HarmonizeReset`].
+    HarmonizeMutation(HarmonizerMutationReport),
     /// Structured domain/protocol error returned by `lottusd`.
     Error(IpcErrorPayload),
 }

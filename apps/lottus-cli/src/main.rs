@@ -11,12 +11,13 @@ use std::process::ExitCode;
 
 use clap::Parser;
 use lottus_core::{
-    DoctorSeverity, GamingProMode, apply_host_gaming_pro_mode, probe_host_doctor_base,
-    probe_host_gaming_pro,
+    DoctorSeverity, GamingProMode, HarmonizerProfile, apply_host_app_profile,
+    apply_host_gaming_pro_mode, get_host_app_status, list_host_installed_apps,
+    probe_host_doctor_base, probe_host_gaming_pro, reset_host_app_profile,
 };
-use lottus_ipc::{IpcClient, IpcResponse, resolve_endpoint};
+use lottus_ipc::{IpcClient, IpcErrorPayload, IpcResponse, resolve_endpoint};
 
-use crate::cli::{Command, GamingCommand, LottusCli};
+use crate::cli::{Command, GamingCommand, HarmonizeCommand, LottusCli};
 use crate::format::{format_ipc_error, format_response};
 
 #[tokio::main]
@@ -52,11 +53,23 @@ async fn execute_cli(parsed: LottusCli) -> (String, bool) {
         }
         _ => None,
     };
+    let offline_harmonize_action: Option<HarmonizeCommand> = match &parsed.command {
+        Command::Harmonize { action } => Some(action.clone()),
+        _ => None,
+    };
     let client = IpcClient::new(endpoint.clone());
     let request = parsed.command.into_ipc_request();
 
     let (mut output, ok) = match client.send(request).await {
         Ok(resp) => {
+            let (rendered, is_err) = format_response(&resp, parsed.json);
+            (rendered, !is_err)
+        }
+        Err(_) if offline_harmonize_action.is_some() => {
+            let resp = offline_harmonize_action.map_or_else(
+                || IpcResponse::HarmonizeApps { items: Vec::new() },
+                execute_offline_harmonize,
+            );
             let (rendered, is_err) = format_response(&resp, parsed.json);
             (rendered, !is_err)
         }
@@ -103,6 +116,47 @@ async fn execute_cli(parsed: LottusCli) -> (String, bool) {
     }
 
     (output, ok)
+}
+
+fn execute_offline_harmonize(action: HarmonizeCommand) -> IpcResponse {
+    match action {
+        HarmonizeCommand::List => IpcResponse::HarmonizeApps {
+            items: list_host_installed_apps(),
+        },
+        HarmonizeCommand::Status { app } => match get_host_app_status(&app) {
+            Some(entry) => IpcResponse::HarmonizeApp(entry),
+            None => IpcResponse::Error(IpcErrorPayload {
+                code: "not_found".to_owned(),
+                message: format!("aplicativo '{app}' não encontrado no Lottus App Harmonizer"),
+            }),
+        },
+        HarmonizeCommand::Apply {
+            app,
+            backend,
+            scale,
+            appearance,
+        } => {
+            let profile = HarmonizerProfile {
+                backend: backend.into(),
+                scale: scale.into(),
+                appearance: appearance.into(),
+            };
+            match apply_host_app_profile(&app, profile) {
+                Ok(report) => IpcResponse::HarmonizeMutation(report),
+                Err(err) => IpcResponse::Error(IpcErrorPayload {
+                    code: "harmonizer_error".to_owned(),
+                    message: err.to_string(),
+                }),
+            }
+        }
+        HarmonizeCommand::Reset { app } => match reset_host_app_profile(&app) {
+            Ok(report) => IpcResponse::HarmonizeMutation(report),
+            Err(err) => IpcResponse::Error(IpcErrorPayload {
+                code: "harmonizer_error".to_owned(),
+                message: err.to_string(),
+            }),
+        },
+    }
 }
 
 fn save_report_file(path: &Path, content: &str) -> std::io::Result<()> {
@@ -770,5 +824,68 @@ mod tests {
             parsed["data"]["launch_command"],
             "lottus-game-run %command%"
         );
+    }
+
+    #[tokio::test]
+    async fn harmonize_cli_parses_all_subcommands_and_lists_offline_as_valid_json() {
+        let cases: &[(&[&str], IpcRequest)] = &[
+            (&["lottus", "harmonize", "list"], IpcRequest::HarmonizeList),
+            (
+                &["lottus", "harmonize", "status", "discord"],
+                IpcRequest::HarmonizeStatus {
+                    app: "discord".to_owned(),
+                },
+            ),
+            (
+                &[
+                    "lottus",
+                    "harmonize",
+                    "apply",
+                    "code",
+                    "--backend",
+                    "wayland",
+                    "--scale",
+                    "125",
+                    "--appearance",
+                    "purple-obsidian",
+                ],
+                IpcRequest::HarmonizeApply {
+                    app: "code".to_owned(),
+                    profile: HarmonizerProfile {
+                        backend: lottus_core::RenderBackend::Wayland,
+                        scale: lottus_core::AppScaleFactor::Scale125,
+                        appearance: lottus_core::AppAppearanceMode::PurpleObsidian,
+                    },
+                },
+            ),
+            (
+                &["lottus", "harmonize", "reset", "code"],
+                IpcRequest::HarmonizeReset {
+                    app: "code".to_owned(),
+                },
+            ),
+        ];
+        for (argv, expected) in cases {
+            let parsed = LottusCli::try_parse_from(*argv)
+                .unwrap_or_else(|e| panic!("failed to parse {argv:?}: {e}"));
+            assert_eq!(parsed.command.into_ipc_request(), *expected);
+        }
+
+        let dead_endpoint = unique_test_endpoint("cli-harmonize-offline");
+        let cli = LottusCli::try_parse_from([
+            "lottus",
+            "--json",
+            "--endpoint",
+            &dead_endpoint,
+            "harmonize",
+            "list",
+        ])
+        .expect("parse offline harmonize list");
+        let (out, ok) = execute_cli(cli).await;
+        assert!(ok);
+        let parsed: serde_json::Value =
+            serde_json::from_str(&out).expect("offline harmonize list --json must be valid JSON");
+        assert_eq!(parsed["kind"], "harmonize_apps");
+        assert!(parsed["data"]["items"].is_array());
     }
 }

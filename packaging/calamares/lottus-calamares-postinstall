@@ -415,7 +415,7 @@ if [[ -n "${TARGET_USER}" && -d "/home/${TARGET_USER}" ]]; then
     "${TARGET_HOME}/.config/gtk-4.0" \
     "${TARGET_HOME}/.mozilla/firefox/lottus.default-release/chrome"
 
-  for cfg in kdeglobals kwinrc powerdevilrc plasmarc kcminputrc kscreenlockerrc ksplashrc; do
+  for cfg in kdeglobals kwinrc kwinrulesrc powerdevilrc plasmarc kcminputrc kscreenlockerrc ksplashrc; do
     if [[ -f "/etc/skel/.config/${cfg}" && ! -f "${TARGET_HOME}/.config/${cfg}" ]]; then
       cp -a "/etc/skel/.config/${cfg}" "${TARGET_HOME}/.config/${cfg}"
     fi
@@ -428,6 +428,7 @@ if [[ -n "${TARGET_USER}" && -d "/home/${TARGET_USER}" ]]; then
     ".config/Kvantum/kvantum.kvconfig" \
     ".config/gtk-3.0/settings.ini" \
     ".config/gtk-4.0/settings.ini" \
+    ".config/gtk-4.0/gtk.css" \
     ".mozilla/firefox/profiles.ini" \
     ".mozilla/firefox/lottus.default-release/chrome/userChrome.css" \
     ".zshrc"; do

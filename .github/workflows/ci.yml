@@ -246,6 +246,7 @@ jobs:
             packaging/store/qt/qml/AppDetailView.qml \
             packaging/store/qt/qml/GamingTab.qml \
             packaging/store/qt/qml/UpdatesTab.qml \
+            packaging/store/qt/qml/HarmonizerTab.qml \
             packaging/store/qt/qml/Main.qml \
             packaging/welcome/qt/qml/Main.qml \
             packaging/update-center/qt/qml/Main.qml || true
@@ -319,6 +320,20 @@ jobs:
           for needle in cachyos-znver4 cachyos-v4 cachyos-v3 /etc/lottus/hardware-tuning.env cachyos-calamares-next lottus-install.desktop "usermod -aG gamemode"; do
             grep -Fq "${needle}" packaging/calamares/lottus-calamares-postinstall
           done
+          # Stage 5 App Harmonizer guardrails (zero global QT/GDK Wayland forcing, safe Libadwaita CSS, :ro Flatpak, kwinrulesrc)
+          grep -Fq "ELECTRON_OZONE_PLATFORM_HINT=auto" packaging/system/90-lottus-wayland-apps.conf
+          if grep -RnE --exclude-dir=sddm.conf.d "QT_QPA_PLATFORM=wayland|GDK_BACKEND=wayland" packaging/system packaging/plasma iso/profile/airootfs/etc; then
+            echo "ERROR: Prohibited global QT_QPA_PLATFORM=wayland or GDK_BACKEND=wayland detected!" >&2
+            exit 1
+          fi
+          grep -Fq "@define-color accent_bg_color #8B5CF6;" packaging/plasma/skel/.config/gtk-4.0/gtk.css
+          grep -Fq "@define-color window_bg_color #0B0714;" packaging/plasma/skel/.config/gtk-4.0/gtk.css
+          grep -Fq "xdg-config/gtk-4.0:ro" packaging/system/flatpak-global-overrides
+          if grep -Fq ":rw" packaging/system/flatpak-global-overrides; then
+            echo "ERROR: flatpak-global-overrides must remain strictly read-only (:ro)!" >&2
+            exit 1
+          fi
+          grep -Fq "count=4" packaging/plasma/skel/.config/kwinrulesrc
           # Validate Fastfetch JSONC syntax & live execution
           python3 -c 'import json, pathlib; json.loads(pathlib.Path("packaging/fastfetch/config.jsonc").read_text(encoding="utf-8"))'
           install -Dm644 packaging/fastfetch/logo.txt /usr/share/lottus/fastfetch/logo.txt
@@ -381,6 +396,13 @@ jobs:
           grep -Fq "PowerProfile=performance" "${TMP_ISO}/airootfs/etc/skel/.config/powerdevilrc"
           test -f "${TMP_ISO}/airootfs/etc/skel/.config/gtk-3.0/settings.ini"
           test -f "${TMP_ISO}/airootfs/etc/skel/.config/gtk-4.0/settings.ini"
+          test -f "${TMP_ISO}/airootfs/etc/skel/.config/gtk-4.0/gtk.css"
+          test -f "${TMP_ISO}/airootfs/etc/skel/.config/kwinrulesrc"
+          test -f "${TMP_ISO}/airootfs/etc/environment.d/90-lottus-wayland-apps.conf"
+          test -f "${TMP_ISO}/airootfs/var/lib/flatpak/overrides/global"
+          grep -Fq "ELECTRON_OZONE_PLATFORM_HINT=auto" "${TMP_ISO}/airootfs/etc/environment.d/90-lottus-wayland-apps.conf"
+          grep -Fq "@define-color accent_bg_color #8B5CF6;" "${TMP_ISO}/airootfs/etc/skel/.config/gtk-4.0/gtk.css"
+          grep -Fq "xdg-config/gtk-4.0:ro" "${TMP_ISO}/airootfs/var/lib/flatpak/overrides/global"
           grep -Fq "gtk-decoration-layout=:close,minimize,maximize" "${TMP_ISO}/airootfs/etc/skel/.config/gtk-3.0/settings.ini"
           grep -Fq "gtk-decoration-layout=:close,minimize,maximize" "${TMP_ISO}/airootfs/etc/skel/.config/gtk-4.0/settings.ini"
           grep -Fq "gtk-theme-name=WhiteSur-Dark-purple" "${TMP_ISO}/airootfs/etc/skel/.config/gtk-3.0/settings.ini"
@@ -460,10 +482,10 @@ jobs:
           for exec_bin in /usr/bin/lottusd /usr/bin/lottus /usr/bin/lottus-store /usr/bin/lottus-store-backend /usr/bin/lottus-game-run /usr/lib/lottus/lottus-store-pkexec-helper /usr/lib/lottus/lottus-load-optional-modules /usr/lib/lottus/lottus-configure-shells /usr/local/bin/lottus-first-boot-check /usr/local/bin/lottus-install-sf-rounded /usr/local/bin/lottus-enable-x86-64-v3 /usr/local/bin/lottus-apply-performance; do
             grep -Fq "[\"${exec_bin}\"]=\"0:0:755\"" "${TMP_ISO}/profiledef.sh"
           done
-          for pkg in base systemd-sysvcompat cachyos-keyring cachyos-mirrorlist cachyos-v3-mirrorlist cachyos-v4-mirrorlist cachyos-gaming-meta fastfetch linux-cachyos linux-cachyos-headers linux-lts linux-lts-headers scx-scheds scx-tools cpupower power-profiles-daemon clang llvm lld nvidia-open-dkms mkinitcpio mkinitcpio-archiso plasma-desktop kscreen plasma-nm plasma-pa sddm dolphin gwenview elisa haruna firefox xdg-desktop-portal-gtk dconf pipewire mangohud goverlay libva-nvidia-driver pacman-contrib archlinux-appstream-data btrfs-progs snapper snap-pac grub-btrfs inotify-tools ufw zram-generator noto-fonts noto-fonts-emoji ttf-dejavu ttf-liberation ttf-jetbrains-mono-nerd; do
+          for pkg in base systemd-sysvcompat cachyos-keyring cachyos-mirrorlist cachyos-v3-mirrorlist cachyos-v4-mirrorlist cachyos-gaming-meta fastfetch linux-cachyos linux-cachyos-headers linux-lts linux-lts-headers scx-scheds scx-tools cpupower power-profiles-daemon clang llvm lld nvidia-open-dkms mkinitcpio mkinitcpio-archiso plasma-desktop plasma5-integration breeze5 kvantum-qt5 kscreen plasma-nm plasma-pa sddm dolphin gwenview elisa haruna firefox xdg-desktop-portal-gtk dconf pipewire mangohud goverlay libva-nvidia-driver pacman-contrib archlinux-appstream-data btrfs-progs snapper snap-pac grub-btrfs inotify-tools ufw zram-generator noto-fonts noto-fonts-emoji ttf-dejavu ttf-liberation ttf-jetbrains-mono-nerd; do
             grep -Fxq "${pkg}" "${TMP_ISO}/packages.x86_64"
           done
-          for forbidden in gnome-shell gdm niri hyprland greetd linux tuned-ppd ananicy-cpp neofetch; do
+          for forbidden in gnome-shell gdm niri hyprland greetd linux tuned-ppd ananicy-cpp neofetch qt5ct qt6ct; do
             if grep -Fxq "${forbidden}" "${TMP_ISO}/packages.x86_64"; then
               echo "ERROR: Prohibited default package '${forbidden}' in packages.x86_64!" >&2
               exit 1

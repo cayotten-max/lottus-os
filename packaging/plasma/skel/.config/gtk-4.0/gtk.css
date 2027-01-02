@@ -1,0 +1,22 @@
+/* LottusOS 1.0 Obsidian — App Harmonizer Layer 1 (Safe Libadwaita / GTK 4 Palette)
+ * Defines official Libadwaita named color variables ONLY (zero widget geometry,
+ * border, or padding overrides so GNOME/Libadwaita updates never deform layouts).
+ */
+@define-color accent_bg_color #8B5CF6;
+@define-color accent_color #C084FC;
+@define-color accent_fg_color #FFFFFF;
+@define-color window_bg_color #0B0714;
+@define-color window_fg_color #F5F0FF;
+@define-color view_bg_color #120D1F;
+@define-color view_fg_color #F5F0FF;
+@define-color headerbar_bg_color #100B1C;
+@define-color headerbar_fg_color #F5F0FF;
+@define-color headerbar_border_color #24193E;
+@define-color card_bg_color #171126;
+@define-color card_fg_color #F5F0FF;
+@define-color dialog_bg_color #120D1F;
+@define-color dialog_fg_color #F5F0FF;
+@define-color popover_bg_color #171126;
+@define-color popover_fg_color #F5F0FF;
+@define-color sidebar_bg_color #0E091A;
+@define-color sidebar_fg_color #F5F0FF;

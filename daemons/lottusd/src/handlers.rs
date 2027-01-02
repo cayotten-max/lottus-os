@@ -8,8 +8,9 @@ use lottus_control_core::{
     compute_vram_budget, probe_host_ai_runtimes_async, profile_label, run_fp16_benchmark_async,
 };
 use lottus_core::{
-    DoctorSeverity, GamingProMode, OS_CODENAME, OS_NAME, apply_host_gaming_pro_mode,
-    probe_host_doctor_base, probe_host_gaming_pro, probe_host_kernel_info,
+    DoctorSeverity, GamingProMode, HarmonizerProfile, OS_CODENAME, OS_NAME, apply_host_app_profile,
+    apply_host_gaming_pro_mode, get_host_app_status, list_host_installed_apps,
+    probe_host_doctor_base, probe_host_gaming_pro, probe_host_kernel_info, reset_host_app_profile,
     simulated_gaming_pro_status,
 };
 use lottus_fps_core::build_overlay_env_plan;
@@ -68,6 +69,10 @@ pub(crate) async fn dispatch(state: Arc<DaemonState>, request: IpcRequest) -> Ip
         IpcRequest::AiHistory => handle_ai_history(&state).await,
         IpcRequest::GamingProStatus => handle_gaming_pro_status(&state).await,
         IpcRequest::GamingProSetMode { mode } => handle_gaming_pro_set_mode(&state, mode).await,
+        IpcRequest::HarmonizeList => handle_harmonize_list().await,
+        IpcRequest::HarmonizeStatus { app } => handle_harmonize_status(app).await,
+        IpcRequest::HarmonizeApply { app, profile } => handle_harmonize_apply(app, profile).await,
+        IpcRequest::HarmonizeReset { app } => handle_harmonize_reset(app).await,
     }
 }
 
@@ -652,6 +657,41 @@ async fn handle_gaming_pro_set_mode(state: &DaemonState, mode_arg: GamingModeArg
     match tokio::task::spawn_blocking(move || apply_host_gaming_pro_mode(mode)).await {
         Ok(status) => IpcResponse::GamingPro(status),
         Err(err) => err_response("gaming_pro_error", err.to_string()),
+    }
+}
+
+async fn handle_harmonize_list() -> IpcResponse {
+    match tokio::task::spawn_blocking(list_host_installed_apps).await {
+        Ok(items) => IpcResponse::HarmonizeApps { items },
+        Err(err) => err_response("harmonizer_error", err.to_string()),
+    }
+}
+
+async fn handle_harmonize_status(app: String) -> IpcResponse {
+    let query = app.clone();
+    match tokio::task::spawn_blocking(move || get_host_app_status(&query)).await {
+        Ok(Some(entry)) => IpcResponse::HarmonizeApp(entry),
+        Ok(None) => err_response(
+            "not_found",
+            format!("aplicativo '{app}' não encontrado no Lottus App Harmonizer"),
+        ),
+        Err(err) => err_response("harmonizer_error", err.to_string()),
+    }
+}
+
+async fn handle_harmonize_apply(app: String, profile: HarmonizerProfile) -> IpcResponse {
+    match tokio::task::spawn_blocking(move || apply_host_app_profile(&app, profile)).await {
+        Ok(Ok(report)) => IpcResponse::HarmonizeMutation(report),
+        Ok(Err(err)) => err_response("harmonizer_error", err.to_string()),
+        Err(err) => err_response("harmonizer_error", err.to_string()),
+    }
+}
+
+async fn handle_harmonize_reset(app: String) -> IpcResponse {
+    match tokio::task::spawn_blocking(move || reset_host_app_profile(&app)).await {
+        Ok(Ok(report)) => IpcResponse::HarmonizeMutation(report),
+        Ok(Err(err)) => err_response("harmonizer_error", err.to_string()),
+        Err(err) => err_response("harmonizer_error", err.to_string()),
     }
 }
 

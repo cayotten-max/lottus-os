@@ -2,7 +2,9 @@
 
 use std::fmt::Write as _;
 
-use lottus_core::{DoctorReport, GamingProStatus, HdrStatus};
+use lottus_core::{
+    DoctorReport, GamingProStatus, HarmonizedAppEntry, HarmonizerMutationReport, HdrStatus,
+};
 use lottus_ipc::{
     AiBenchSnapshot, AiHistorySnapshot, AiStatusSnapshot, DaemonStatus, DisplaySnapshot,
     FpsOverlaySnapshot, GameLaunchPlanSnapshot, GameLaunchResultSnapshot, GameStackSnapshot,
@@ -68,6 +70,9 @@ pub fn format_response(response: &IpcResponse, as_json: bool) -> (String, bool) 
         IpcResponse::AiBench(bench) => format_ai_bench(bench),
         IpcResponse::AiHistory(history) => format_ai_history(history),
         IpcResponse::GamingPro(gaming) => format_gaming_pro(gaming),
+        IpcResponse::HarmonizeApps { items } => format_harmonize_list(items),
+        IpcResponse::HarmonizeApp(app) => format_harmonize_app(app),
+        IpcResponse::HarmonizeMutation(report) => format_harmonize_mutation(report),
         IpcResponse::Error(err) => format!("Erro [{}]: {}", err.code, err.message),
     };
 
@@ -762,6 +767,90 @@ fn format_gaming_pro(g: &GamingProStatus) -> String {
     );
     for note in &g.notes {
         let _ = writeln!(out, "  [Nota] {note}");
+    }
+    out.trim_end().to_owned()
+}
+
+fn format_harmonize_list(items: &[HarmonizedAppEntry]) -> String {
+    let mut out = String::new();
+    let managed = items.iter().filter(|a| a.managed_by_lottus).count();
+    let _ = writeln!(
+        out,
+        "Lottus App Harmonizer — {} aplicativo(s) detectado(s) ({managed} harmonizado(s))",
+        items.len()
+    );
+    if items.is_empty() {
+        out.push_str("  Nenhum aplicativo .desktop ou Flatpak encontrado.");
+        return out;
+    }
+    for app in items {
+        let status_tag = if app.managed_by_lottus {
+            "[Harmonizado]"
+        } else if app.curated_profile.is_some() {
+            "[Recomendado]"
+        } else {
+            "[Padrão]"
+        };
+        let _ = writeln!(
+            out,
+            "  • {} ({}) [{} • {}] {} — {}",
+            app.name, app.id, app.kind_label, app.toolkit_label, status_tag, app.summary
+        );
+    }
+    out.trim_end().to_owned()
+}
+
+fn format_harmonize_app(app: &HarmonizedAppEntry) -> String {
+    let mut out = String::new();
+    let _ = writeln!(out, "Lottus App Harmonizer — {} ({})", app.name, app.id);
+    let _ = writeln!(
+        out,
+        "  Origem:       {} • Toolkit: {}",
+        app.kind_label, app.toolkit_label
+    );
+    let _ = writeln!(
+        out,
+        "  Estado:       {}",
+        if app.managed_by_lottus {
+            "Harmonizado pelo LottusOS"
+        } else {
+            "Padrão do sistema"
+        }
+    );
+    let _ = writeln!(
+        out,
+        "  Perfil ativo: {} | Escala {} | {}",
+        app.active_profile.backend.label(),
+        app.active_profile.scale.label(),
+        app.active_profile.appearance.label()
+    );
+    if let Some(path) = &app.override_path {
+        let _ = writeln!(out, "  Override:     {path}");
+    }
+    if let Some(rec) = app.curated_profile {
+        let _ = writeln!(
+            out,
+            "  Recomendado:  {} ({})",
+            rec.summary_label(),
+            app.curated_reason
+                .as_deref()
+                .unwrap_or("Perfil curado LottusOS")
+        );
+    }
+    out.trim_end().to_owned()
+}
+
+fn format_harmonize_mutation(report: &HarmonizerMutationReport) -> String {
+    let mut out = String::new();
+    let _ = writeln!(out, "{}", report.message);
+    let _ = writeln!(
+        out,
+        "  Aplicativo:   {} ({}) [{}]",
+        report.app.name, report.app.id, report.app.kind_label
+    );
+    let _ = writeln!(out, "  Perfil:       {}", report.app.summary);
+    if let Some(path) = &report.override_path {
+        let _ = writeln!(out, "  Arquivo:      {path}");
     }
     out.trim_end().to_owned()
 }

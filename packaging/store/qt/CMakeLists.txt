@@ -21,6 +21,7 @@ qt_add_resources(lottus-store "lottus_store_qml"
         qml/AppDetailView.qml
         qml/GamingTab.qml
         qml/UpdatesTab.qml
+        qml/HarmonizerTab.qml
 )
 
 target_link_libraries(lottus-store PRIVATE

@@ -114,6 +114,7 @@ jobs:
                 /work/packaging/store/qt/qml/AppDetailView.qml \
                 /work/packaging/store/qt/qml/GamingTab.qml \
                 /work/packaging/store/qt/qml/UpdatesTab.qml \
+                /work/packaging/store/qt/qml/HarmonizerTab.qml \
                 /work/packaging/store/qt/qml/Main.qml \
                 /work/packaging/welcome/qt/qml/Main.qml \
                 /work/packaging/update-center/qt/qml/Main.qml || true
@@ -142,10 +143,22 @@ jobs:
                 echo "ERROR: Prohibited gpu-unlock reference found in base distro!" >&2
                 exit 1
               fi
-              if grep -niE "ananicy[-_ ]?cpp|^neofetch$" /work/iso/profile/packages.x86_64 /work/iso/profile/airootfs/etc/systemd/system-preset/90-lottus.preset; then
-                echo "ERROR: ananicy-cpp or neofetch is strictly prohibited!" >&2
+              if grep -niE "ananicy[-_ ]?cpp|^neofetch$|^qt5ct$|^qt6ct$" /work/iso/profile/packages.x86_64 /work/iso/profile/airootfs/etc/systemd/system-preset/90-lottus.preset; then
+                echo "ERROR: ananicy-cpp, neofetch, qt5ct or qt6ct is strictly prohibited!" >&2
                 exit 1
               fi
+              grep -Fq "ELECTRON_OZONE_PLATFORM_HINT=auto" /work/packaging/system/90-lottus-wayland-apps.conf
+              if grep -RnE --exclude-dir=sddm.conf.d "QT_QPA_PLATFORM=wayland|GDK_BACKEND=wayland" /work/packaging/system /work/packaging/plasma /work/iso/profile/airootfs/etc; then
+                echo "ERROR: Prohibited global QT_QPA_PLATFORM=wayland or GDK_BACKEND=wayland detected!" >&2
+                exit 1
+              fi
+              grep -Fq "@define-color accent_bg_color #8B5CF6;" /work/packaging/plasma/skel/.config/gtk-4.0/gtk.css
+              grep -Fq "xdg-config/gtk-4.0:ro" /work/packaging/system/flatpak-global-overrides
+              if grep -Fq ":rw" /work/packaging/system/flatpak-global-overrides; then
+                echo "ERROR: flatpak-global-overrides must remain strictly read-only (:ro)!" >&2
+                exit 1
+              fi
+              grep -Fq "count=4" /work/packaging/plasma/skel/.config/kwinrulesrc
               if grep -RniE "mitigations=off|vm\.unprivileged_userfaultfd=1|intel_idle\.max_cstate=1|pcie_aspm\.policy=performance|__GL_VRR_ALLOWED=0|__GL_SYNC_TO_VBLANK=0" /work/iso /work/packaging/boot /work/packaging/plasma /work/packaging/system /work/packaging/calamares /work/packaging/systemd /work/packaging/fastfetch; then
                 echo "ERROR: Prohibited placebo or unsafe security flag detected!" >&2
                 exit 1
@@ -283,6 +296,10 @@ jobs:
                 /tmp/lottus-iso-stage/airootfs/etc/systemd/user.conf.d/90-lottus-limits.conf \
                 /tmp/lottus-iso-stage/airootfs/usr/lib/udev/rules.d/60-ioschedulers.rules \
                 /tmp/lottus-iso-stage/airootfs/etc/environment.d/90-lottus-nvidia-shaders.conf \
+                /tmp/lottus-iso-stage/airootfs/etc/environment.d/90-lottus-wayland-apps.conf \
+                /tmp/lottus-iso-stage/airootfs/var/lib/flatpak/overrides/global \
+                /tmp/lottus-iso-stage/airootfs/etc/skel/.config/gtk-4.0/gtk.css \
+                /tmp/lottus-iso-stage/airootfs/etc/skel/.config/kwinrulesrc \
                 /tmp/lottus-iso-stage/airootfs/etc/pipewire/pipewire.conf.d/10-lottus-quantum.conf \
                 /tmp/lottus-iso-stage/airootfs/usr/lib/lottus/lottus-load-optional-modules \
                 /tmp/lottus-iso-stage/airootfs/usr/lib/systemd/system/lottus-optional-modules.service \
@@ -560,11 +577,15 @@ jobs:
               test -f "${AI}/usr/share/plasma/desktoptheme/WhiteSur-dark/metadata.json"
 
               echo "--- Installed core versions inside airootfs ---"
-              chroot "${AI}" /usr/bin/pacman -Q linux-cachyos linux-cachyos-headers linux-lts linux-lts-headers nvidia-open-dkms nvidia-utils cachyos-calamares-next cachyos-v3-mirrorlist cachyos-v4-mirrorlist fastfetch firefox libva-nvidia-driver cachyos-gaming-meta proton-cachyos-slr wine-cachyos-opt umu-launcher pacman-contrib archlinux-appstream-data power-profiles-daemon xdg-desktop-portal-gtk xdg-utils os-prober dconf plasma-desktop scx-scheds scx-tools cpupower zram-generator gwenview snapper snap-pac grub-btrfs ufw
-              if chroot "${AI}" /usr/bin/pacman -Q ananicy-cpp >/dev/null 2>&1 || chroot "${AI}" /usr/bin/pacman -Q neofetch >/dev/null 2>&1; then
-                echo "FATAL: ananicy-cpp or neofetch leaked into airootfs!" >&2
+              chroot "${AI}" /usr/bin/pacman -Q linux-cachyos linux-cachyos-headers linux-lts linux-lts-headers nvidia-open-dkms nvidia-utils cachyos-calamares-next cachyos-v3-mirrorlist cachyos-v4-mirrorlist fastfetch firefox libva-nvidia-driver cachyos-gaming-meta proton-cachyos-slr wine-cachyos-opt umu-launcher pacman-contrib archlinux-appstream-data power-profiles-daemon plasma5-integration breeze5 kvantum-qt5 xdg-desktop-portal-gtk xdg-utils os-prober dconf plasma-desktop scx-scheds scx-tools cpupower zram-generator gwenview snapper snap-pac grub-btrfs ufw
+              if chroot "${AI}" /usr/bin/pacman -Q ananicy-cpp >/dev/null 2>&1 || chroot "${AI}" /usr/bin/pacman -Q neofetch >/dev/null 2>&1 || chroot "${AI}" /usr/bin/pacman -Q qt5ct >/dev/null 2>&1 || chroot "${AI}" /usr/bin/pacman -Q qt6ct >/dev/null 2>&1; then
+                echo "FATAL: ananicy-cpp, neofetch, qt5ct or qt6ct leaked into airootfs!" >&2
                 exit 1
               fi
+              grep -Fq "ELECTRON_OZONE_PLATFORM_HINT=auto" "${AI}/etc/environment.d/90-lottus-wayland-apps.conf"
+              grep -Fq "@define-color accent_bg_color #8B5CF6;" "${AI}/etc/skel/.config/gtk-4.0/gtk.css"
+              grep -Fq "xdg-config/gtk-4.0:ro" "${AI}/var/lib/flatpak/overrides/global"
+              grep -Fq "count=4" "${AI}/etc/skel/.config/kwinrulesrc"
               grep -Fq "compression-algorithm = lz4" "${AI}/etc/systemd/zram-generator.conf"
               grep -Fq "vm.swappiness = 100" "${AI}/usr/lib/sysctl.d/99-lottus-zram.conf"
               grep -Fq "kernel.split_lock_mitigate = 0" "${AI}/usr/lib/sysctl.d/99-lottus-tuning.conf"
@@ -674,6 +695,8 @@ jobs:
               chroot "${AI}" /usr/bin/lottus-store-backend gaming-status --offline | head -c 360 && echo ""
               chroot "${AI}" /usr/bin/lottus-store-backend updates-check --offline | head -c 260 && echo ""
               chroot "${AI}" /usr/bin/lottus --json gaming status | head -c 520 && echo ""
+              chroot "${AI}" /usr/bin/lottus --json harmonize list | head -c 520 && echo ""
+              chroot "${AI}" /usr/bin/lottus-store-backend harmonize-list | head -c 380 && echo ""
               chroot "${AI}" /usr/bin/lottus-game-run --dry-run -- true
               chroot "${AI}" /usr/bin/fastfetch -c /etc/skel/.config/fastfetch/config.jsonc --pipe true
               df -h / /work
