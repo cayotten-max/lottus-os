@@ -136,6 +136,11 @@ pacman-contrib
 archlinux-appstream-data
 flatpak
 
+# --- Native AppImage Support (Lottus AppBox — rootless user-space manager) ---
+fuse2
+squashfs-tools
+desktop-file-utils
+
 # --- Boot, Splash, Networking, Bluetooth, Firewall & ZRAM ---
 plymouth
 grub

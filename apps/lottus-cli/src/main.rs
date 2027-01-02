@@ -11,13 +11,14 @@ use std::process::ExitCode;
 
 use clap::Parser;
 use lottus_core::{
-    DoctorSeverity, GamingProMode, HarmonizerProfile, apply_host_app_profile,
-    apply_host_gaming_pro_mode, get_host_app_status, list_host_installed_apps,
-    probe_host_doctor_base, probe_host_gaming_pro, reset_host_app_profile,
+    AppBoxInstallOptions, DoctorSeverity, GamingProMode, HarmonizerProfile, apply_host_app_profile,
+    apply_host_gaming_pro_mode, get_host_app_status, inspect_host_appimage, install_host_appimage,
+    list_host_installed_appimages, list_host_installed_apps, probe_host_doctor_base,
+    probe_host_gaming_pro, remove_host_appimage, reset_host_app_profile,
 };
 use lottus_ipc::{IpcClient, IpcErrorPayload, IpcResponse, resolve_endpoint};
 
-use crate::cli::{Command, GamingCommand, HarmonizeCommand, LottusCli};
+use crate::cli::{AppBoxCommand, Command, GamingCommand, HarmonizeCommand, LottusCli};
 use crate::format::{format_ipc_error, format_response};
 
 #[tokio::main]
@@ -57,11 +58,23 @@ async fn execute_cli(parsed: LottusCli) -> (String, bool) {
         Command::Harmonize { action } => Some(action.clone()),
         _ => None,
     };
+    let offline_appbox_action: Option<AppBoxCommand> = match &parsed.command {
+        Command::Appbox { action } => Some(action.clone()),
+        _ => None,
+    };
     let client = IpcClient::new(endpoint.clone());
     let request = parsed.command.into_ipc_request();
 
     let (mut output, ok) = match client.send(request).await {
         Ok(resp) => {
+            let (rendered, is_err) = format_response(&resp, parsed.json);
+            (rendered, !is_err)
+        }
+        Err(_) if offline_appbox_action.is_some() => {
+            let resp = offline_appbox_action.map_or_else(
+                || IpcResponse::AppBoxApps { items: Vec::new() },
+                execute_offline_appbox,
+            );
             let (rendered, is_err) = format_response(&resp, parsed.json);
             (rendered, !is_err)
         }
@@ -153,6 +166,46 @@ fn execute_offline_harmonize(action: HarmonizeCommand) -> IpcResponse {
             Ok(report) => IpcResponse::HarmonizeMutation(report),
             Err(err) => IpcResponse::Error(IpcErrorPayload {
                 code: "harmonizer_error".to_owned(),
+                message: err.to_string(),
+            }),
+        },
+    }
+}
+
+fn execute_offline_appbox(action: AppBoxCommand) -> IpcResponse {
+    match action {
+        AppBoxCommand::List => IpcResponse::AppBoxApps {
+            items: list_host_installed_appimages(),
+        },
+        AppBoxCommand::Inspect { file } => match inspect_host_appimage(&file) {
+            Ok(info) => IpcResponse::AppBoxInspection(info),
+            Err(err) => IpcResponse::Error(IpcErrorPayload {
+                code: "appbox_error".to_owned(),
+                message: err.to_string(),
+            }),
+        },
+        AppBoxCommand::Install {
+            file,
+            move_file,
+            extract_and_run,
+        } => {
+            let opts = AppBoxInstallOptions {
+                move_file,
+                extract_and_run,
+                custom_name: None,
+            };
+            match install_host_appimage(&file, &opts) {
+                Ok(report) => IpcResponse::AppBoxMutation(report),
+                Err(err) => IpcResponse::Error(IpcErrorPayload {
+                    code: "appbox_error".to_owned(),
+                    message: err.to_string(),
+                }),
+            }
+        }
+        AppBoxCommand::Remove { id } => match remove_host_appimage(&id) {
+            Ok(report) => IpcResponse::AppBoxMutation(report),
+            Err(err) => IpcResponse::Error(IpcErrorPayload {
+                code: "appbox_error".to_owned(),
                 message: err.to_string(),
             }),
         },
@@ -886,6 +939,65 @@ mod tests {
         let parsed: serde_json::Value =
             serde_json::from_str(&out).expect("offline harmonize list --json must be valid JSON");
         assert_eq!(parsed["kind"], "harmonize_apps");
+        assert!(parsed["data"]["items"].is_array());
+    }
+
+    #[tokio::test]
+    async fn appbox_cli_parses_all_subcommands_and_lists_offline_as_valid_json() {
+        let cases: &[(&[&str], IpcRequest)] = &[
+            (&["lottus", "appbox", "list"], IpcRequest::AppBoxList),
+            (
+                &["lottus", "appbox", "inspect", "/tmp/demo.AppImage"],
+                IpcRequest::AppBoxInspect {
+                    file: "/tmp/demo.AppImage".to_owned(),
+                },
+            ),
+            (
+                &[
+                    "lottus",
+                    "appbox",
+                    "install",
+                    "/tmp/demo.AppImage",
+                    "--move",
+                    "--extract-and-run",
+                ],
+                IpcRequest::AppBoxInstall {
+                    file: "/tmp/demo.AppImage".to_owned(),
+                    options: AppBoxInstallOptions {
+                        move_file: true,
+                        extract_and_run: true,
+                        custom_name: None,
+                    },
+                },
+            ),
+            (
+                &["lottus", "appbox", "remove", "demo"],
+                IpcRequest::AppBoxRemove {
+                    id: "demo".to_owned(),
+                },
+            ),
+        ];
+        for (argv, expected) in cases {
+            let parsed = LottusCli::try_parse_from(*argv)
+                .unwrap_or_else(|e| panic!("failed to parse {argv:?}: {e}"));
+            assert_eq!(parsed.command.into_ipc_request(), *expected);
+        }
+
+        let dead_endpoint = unique_test_endpoint("cli-appbox-offline");
+        let cli = LottusCli::try_parse_from([
+            "lottus",
+            "--json",
+            "--endpoint",
+            &dead_endpoint,
+            "appbox",
+            "list",
+        ])
+        .expect("parse offline appbox list");
+        let (out, ok) = execute_cli(cli).await;
+        assert!(ok);
+        let parsed: serde_json::Value =
+            serde_json::from_str(&out).expect("offline appbox list --json must be valid JSON");
+        assert_eq!(parsed["kind"], "app_box_apps");
         assert!(parsed["data"]["items"].is_array());
     }
 }

@@ -1,0 +1,7 @@
+[Default Applications]
+application/vnd.appimage=lottus-appbox.desktop
+application/x-iso9660-appimage=lottus-appbox.desktop
+
+[Added Associations]
+application/vnd.appimage=lottus-appbox.desktop;
+application/x-iso9660-appimage=lottus-appbox.desktop;

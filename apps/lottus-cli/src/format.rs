@@ -3,7 +3,8 @@
 use std::fmt::Write as _;
 
 use lottus_core::{
-    DoctorReport, GamingProStatus, HarmonizedAppEntry, HarmonizerMutationReport, HdrStatus,
+    AppBoxEntry, AppBoxMutationReport, AppImageInspection, DoctorReport, GamingProStatus,
+    HarmonizedAppEntry, HarmonizerMutationReport, HdrStatus,
 };
 use lottus_ipc::{
     AiBenchSnapshot, AiHistorySnapshot, AiStatusSnapshot, DaemonStatus, DisplaySnapshot,
@@ -73,6 +74,9 @@ pub fn format_response(response: &IpcResponse, as_json: bool) -> (String, bool) 
         IpcResponse::HarmonizeApps { items } => format_harmonize_list(items),
         IpcResponse::HarmonizeApp(app) => format_harmonize_app(app),
         IpcResponse::HarmonizeMutation(report) => format_harmonize_mutation(report),
+        IpcResponse::AppBoxApps { items } => format_appbox_list(items),
+        IpcResponse::AppBoxInspection(info) => format_appbox_inspection(info),
+        IpcResponse::AppBoxMutation(report) => format_appbox_mutation(report),
         IpcResponse::Error(err) => format!("Erro [{}]: {}", err.code, err.message),
     };
 
@@ -852,5 +856,91 @@ fn format_harmonize_mutation(report: &HarmonizerMutationReport) -> String {
     if let Some(path) = &report.override_path {
         let _ = writeln!(out, "  Arquivo:      {path}");
     }
+    out.trim_end().to_owned()
+}
+
+fn format_appbox_list(items: &[AppBoxEntry]) -> String {
+    let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "Lottus AppBox — {} AppImage(s) instalado(s)",
+        items.len()
+    );
+    if items.is_empty() {
+        out.push_str(
+            "  Nenhum AppImage instalado ainda. Use `lottus appbox install <arquivo.AppImage>` ou abra o Lottus AppBox.",
+        );
+        return out;
+    }
+    for app in items {
+        let ver = app
+            .version
+            .as_deref()
+            .map_or_else(String::new, |v| format!(" v{v}"));
+        let harm = if app.harmonized { " [Harmonizado]" } else { "" };
+        let _ = writeln!(
+            out,
+            "  • {}{ver} (id: {} • desktop: {}){harm}",
+            app.name, app.id, app.desktop_id
+        );
+        let _ = writeln!(
+            out,
+            "    Binário: {} (SHA-256: {})",
+            app.installed_path, app.sha256_short
+        );
+    }
+    out.trim_end().to_owned()
+}
+
+fn format_appbox_inspection(info: &AppImageInspection) -> String {
+    let mut out = String::new();
+    let _ = writeln!(out, "Lottus AppBox — Inspeção Segura: {}", info.name);
+    let _ = writeln!(
+        out,
+        "  Slug / ID:    {} (Harmonizer: {})",
+        info.slug, info.desktop_id
+    );
+    if let Some(ver) = &info.version {
+        let _ = writeln!(out, "  Versão:       {ver}");
+    }
+    let _ = writeln!(
+        out,
+        "  Formato:      {} (offset SquashFS: {})",
+        info.format_label,
+        info.squashfs_offset
+            .map_or_else(|| "N/D".to_owned(), |o| o.to_string())
+    );
+    let _ = writeln!(
+        out,
+        "  Tamanho:      {} bytes • SHA-256: {}",
+        info.size_bytes, info.sha256_short
+    );
+    let _ = writeln!(
+        out,
+        "  Estado:       {} • FUSE: {}",
+        if info.already_installed {
+            "Já instalado (reinstalação atualizará o app)"
+        } else {
+            "Pronto para instalar"
+        },
+        if info.fuse_available {
+            "Disponível"
+        } else {
+            "Indisponível (recomendado --extract-and-run)"
+        }
+    );
+    out.trim_end().to_owned()
+}
+
+fn format_appbox_mutation(report: &AppBoxMutationReport) -> String {
+    let mut out = String::new();
+    let _ = writeln!(out, "{}", report.message);
+    let _ = writeln!(
+        out,
+        "  Aplicativo:   {} (id: {} • desktop: {})",
+        report.entry.name, report.entry.id, report.entry.desktop_id
+    );
+    let _ = writeln!(out, "  AppImage:     {}", report.entry.installed_path);
+    let _ = writeln!(out, "  Atalho:       {}", report.entry.desktop_path);
     out.trim_end().to_owned()
 }

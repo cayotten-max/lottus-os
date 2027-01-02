@@ -1,5 +1,6 @@
 //! Request dispatcher connecting `lottus-ipc` operations to real `LottusOS` workspace engines.
 
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use lottus_control_core::{
@@ -8,10 +9,11 @@ use lottus_control_core::{
     compute_vram_budget, probe_host_ai_runtimes_async, profile_label, run_fp16_benchmark_async,
 };
 use lottus_core::{
-    DoctorSeverity, GamingProMode, HarmonizerProfile, OS_CODENAME, OS_NAME, apply_host_app_profile,
-    apply_host_gaming_pro_mode, get_host_app_status, list_host_installed_apps,
-    probe_host_doctor_base, probe_host_gaming_pro, probe_host_kernel_info, reset_host_app_profile,
-    simulated_gaming_pro_status,
+    AppBoxInstallOptions, DoctorSeverity, GamingProMode, HarmonizerProfile, OS_CODENAME, OS_NAME,
+    apply_host_app_profile, apply_host_gaming_pro_mode, get_host_app_status, inspect_host_appimage,
+    install_host_appimage, list_host_installed_appimages, list_host_installed_apps,
+    probe_host_doctor_base, probe_host_gaming_pro, probe_host_kernel_info, remove_host_appimage,
+    reset_host_app_profile, simulated_gaming_pro_status,
 };
 use lottus_fps_core::build_overlay_env_plan;
 use lottus_games_core::{
@@ -73,6 +75,10 @@ pub(crate) async fn dispatch(state: Arc<DaemonState>, request: IpcRequest) -> Ip
         IpcRequest::HarmonizeStatus { app } => handle_harmonize_status(app).await,
         IpcRequest::HarmonizeApply { app, profile } => handle_harmonize_apply(app, profile).await,
         IpcRequest::HarmonizeReset { app } => handle_harmonize_reset(app).await,
+        IpcRequest::AppBoxList => handle_appbox_list().await,
+        IpcRequest::AppBoxInspect { file } => handle_appbox_inspect(file).await,
+        IpcRequest::AppBoxInstall { file, options } => handle_appbox_install(file, options).await,
+        IpcRequest::AppBoxRemove { id } => handle_appbox_remove(id).await,
     }
 }
 
@@ -692,6 +698,39 @@ async fn handle_harmonize_reset(app: String) -> IpcResponse {
         Ok(Ok(report)) => IpcResponse::HarmonizeMutation(report),
         Ok(Err(err)) => err_response("harmonizer_error", err.to_string()),
         Err(err) => err_response("harmonizer_error", err.to_string()),
+    }
+}
+
+async fn handle_appbox_list() -> IpcResponse {
+    match tokio::task::spawn_blocking(list_host_installed_appimages).await {
+        Ok(items) => IpcResponse::AppBoxApps { items },
+        Err(err) => err_response("appbox_error", err.to_string()),
+    }
+}
+
+async fn handle_appbox_inspect(file: String) -> IpcResponse {
+    let path = PathBuf::from(file);
+    match tokio::task::spawn_blocking(move || inspect_host_appimage(&path)).await {
+        Ok(Ok(info)) => IpcResponse::AppBoxInspection(info),
+        Ok(Err(err)) => err_response("appbox_error", err.to_string()),
+        Err(err) => err_response("appbox_error", err.to_string()),
+    }
+}
+
+async fn handle_appbox_install(file: String, options: AppBoxInstallOptions) -> IpcResponse {
+    let path = PathBuf::from(file);
+    match tokio::task::spawn_blocking(move || install_host_appimage(&path, &options)).await {
+        Ok(Ok(report)) => IpcResponse::AppBoxMutation(report),
+        Ok(Err(err)) => err_response("appbox_error", err.to_string()),
+        Err(err) => err_response("appbox_error", err.to_string()),
+    }
+}
+
+async fn handle_appbox_remove(id: String) -> IpcResponse {
+    match tokio::task::spawn_blocking(move || remove_host_appimage(&id)).await {
+        Ok(Ok(report)) => IpcResponse::AppBoxMutation(report),
+        Ok(Err(err)) => err_response("appbox_error", err.to_string()),
+        Err(err) => err_response("appbox_error", err.to_string()),
     }
 }
 

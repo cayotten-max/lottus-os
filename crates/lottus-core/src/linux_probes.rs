@@ -2520,4 +2520,63 @@ mod tests {
             assert!(!txt.contains('\r'), "CRLF found in {name}");
         }
     }
+
+    #[test]
+    fn shipped_stage51_lottus_appbox_and_mime_are_valid() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let read = |rel: &str| fs::read_to_string(root.join(rel)).expect(rel);
+
+        let packages = read("iso/profile/packages.x86_64");
+        let mimeapps = read("packaging/plasma/skel/.config/mimeapps.list");
+        let desktop = read("packaging/desktop/lottus-appbox.desktop");
+        let icon_svg = read("packaging/appbox/icons/lottus-appbox.svg");
+        let appbox_qml = read("packaging/appbox/qt/qml/Main.qml");
+        let appbox_cmake = read("packaging/appbox/qt/CMakeLists.txt");
+        let store_qml = read("packaging/store/qt/qml/Main.qml");
+        let stage_sh = read("iso/scripts/stage-lottus-payload.sh");
+        let profiledef = read("iso/profile/profiledef.sh");
+
+        for pkg in ["fuse2", "squashfs-tools", "desktop-file-utils"] {
+            assert!(
+                packages.lines().any(|l| l.trim() == pkg),
+                "Missing AppBox package `{pkg}` in packages.x86_64"
+            );
+        }
+        assert!(
+            !packages.to_ascii_lowercase().contains("appimagelauncher"),
+            "AppImageLauncher is strictly prohibited!"
+        );
+
+        assert!(mimeapps.contains("application/vnd.appimage=lottus-appbox.desktop"));
+        assert!(mimeapps.contains("application/x-iso9660-appimage=lottus-appbox.desktop"));
+        assert!(desktop.contains("Exec=/usr/bin/lottus-appbox %U"));
+        assert!(
+            desktop.contains("MimeType=application/vnd.appimage;application/x-iso9660-appimage;")
+        );
+        assert!(desktop.contains("Icon=lottus-appbox"));
+        assert!(icon_svg.contains("<svg"));
+
+        assert!(appbox_cmake.contains("lottus-appbox"));
+        assert!(
+            appbox_qml.contains("DropArea")
+                && appbox_qml.contains("FileDialog")
+                && appbox_qml.contains("Instalar no Sistema")
+                && appbox_qml.contains("Compatibilidade Visual")
+                && !appbox_qml.contains("FramelessWindowHint")
+                && !appbox_qml.contains("window_traffic_lights")
+        );
+        assert!(store_qml.contains("Instalar AppImage (AppBox)"));
+        assert!(stage_sh.contains("lottus-appbox.svg") && stage_sh.contains("lottus-appbox"));
+        assert!(profiledef.contains("[\"/usr/bin/lottus-appbox\"]=\"0:0:755\""));
+
+        for (name, txt) in [
+            ("mimeapps.list", &mimeapps),
+            ("lottus-appbox.desktop", &desktop),
+            ("lottus-appbox.svg", &icon_svg),
+            ("appbox/Main.qml", &appbox_qml),
+            ("appbox/CMakeLists.txt", &appbox_cmake),
+        ] {
+            assert!(!txt.contains('\r'), "CRLF found in {name}");
+        }
+    }
 }

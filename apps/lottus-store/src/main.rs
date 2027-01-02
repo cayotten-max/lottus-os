@@ -22,8 +22,10 @@ use std::process::ExitCode;
 
 use clap::{Parser, Subcommand};
 use lottus_core::{
-    AppAppearanceMode, AppScaleFactor, HarmonizerProfile, RenderBackend, apply_host_app_profile,
-    list_host_installed_apps, reset_host_app_profile,
+    AppAppearanceMode, AppBoxInstallOptions, AppScaleFactor, HarmonizerProfile, RenderBackend,
+    apply_host_app_profile, inspect_host_appimage, install_host_appimage, launch_host_appimage,
+    list_host_installed_appimages, list_host_installed_apps, remove_host_appimage,
+    reset_host_app_profile,
 };
 
 use crate::browse::{run_app_detail, run_browse, run_refresh_catalog};
@@ -266,6 +268,38 @@ enum Commands {
         #[arg(long)]
         app: String,
     },
+    /// List installed `AppImage`s managed by **Lottus `AppBox`**.
+    AppboxList,
+    /// Safely inspect an `.AppImage` file without executing it.
+    AppboxInspect {
+        /// Path to the `.AppImage` file.
+        #[arg(long)]
+        file: PathBuf,
+    },
+    /// Install or update an `.AppImage` into `~/Applications/` without root.
+    AppboxInstall {
+        /// Path to the `.AppImage` file.
+        #[arg(long)]
+        file: PathBuf,
+        /// Move source file instead of copying.
+        #[arg(long = "move")]
+        move_file: bool,
+        /// Enable `--appimage-extract-and-run` fallback.
+        #[arg(long)]
+        extract_and_run: bool,
+    },
+    /// Completely uninstall an `AppImage` managed by **Lottus `AppBox`**.
+    AppboxRemove {
+        /// `AppBox` slug, desktop ID, or name.
+        #[arg(long)]
+        id: String,
+    },
+    /// Launch an installed `AppImage` cleanly via desktop/argv launcher.
+    AppboxLaunch {
+        /// `AppBox` slug, desktop ID, or name.
+        #[arg(long)]
+        id: String,
+    },
 }
 
 #[tokio::main]
@@ -445,6 +479,46 @@ async fn dispatch(cmd: Commands) -> Result<(), String> {
             let report = reset_host_app_profile(&app).map_err(|e| e.to_string())?;
             print_json(&report)
         }
+        Commands::AppboxList => {
+            let apps = list_host_installed_appimages();
+            let fuse_available = std::path::Path::new("/dev/fuse").exists();
+            print_json(&serde_json::json!({
+                "apps": apps,
+                "fuse_available": fuse_available,
+            }))
+        }
+        Commands::AppboxInspect { file } => {
+            let info = inspect_host_appimage(&file).map_err(|e| e.to_string())?;
+            print_json(&info)
+        }
+        Commands::AppboxInstall {
+            file,
+            move_file,
+            extract_and_run,
+        } => {
+            let report = install_host_appimage(
+                &file,
+                &AppBoxInstallOptions {
+                    move_file,
+                    extract_and_run,
+                    custom_name: None,
+                },
+            )
+            .map_err(|e| e.to_string())?;
+            print_json(&report)
+        }
+        Commands::AppboxRemove { id } => {
+            let report = remove_host_appimage(&id).map_err(|e| e.to_string())?;
+            print_json(&report)
+        }
+        Commands::AppboxLaunch { id } => {
+            let entry = launch_host_appimage(&id).map_err(|e| e.to_string())?;
+            print_json(&serde_json::json!({
+                "launched": true,
+                "id": entry.id,
+                "name": entry.name,
+            }))
+        }
     }
 }
 
@@ -577,6 +651,33 @@ mod tests {
         assert!(
             Cli::try_parse_from(["lottus-store-backend", "harmonize-reset", "--app", "code"])
                 .is_ok()
+        );
+        assert!(Cli::try_parse_from(["lottus-store-backend", "appbox-list"]).is_ok());
+        assert!(
+            Cli::try_parse_from([
+                "lottus-store-backend",
+                "appbox-inspect",
+                "--file",
+                "/tmp/demo.AppImage"
+            ])
+            .is_ok()
+        );
+        assert!(
+            Cli::try_parse_from([
+                "lottus-store-backend",
+                "appbox-install",
+                "--file",
+                "/tmp/demo.AppImage",
+                "--move",
+                "--extract-and-run"
+            ])
+            .is_ok()
+        );
+        assert!(
+            Cli::try_parse_from(["lottus-store-backend", "appbox-remove", "--id", "demo"]).is_ok()
+        );
+        assert!(
+            Cli::try_parse_from(["lottus-store-backend", "appbox-launch", "--id", "demo"]).is_ok()
         );
     }
 

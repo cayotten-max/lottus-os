@@ -232,8 +232,8 @@ jobs:
           test "${Q_AUD}" = "org.strawberrymusicplayer.strawberry.desktop"
           rm -rf "${TMP_XDG}"
 
-          # Zero duplicated macOS window chrome / traffic lights in Store, Welcome & Update Center
-          if grep -RniE "window_traffic_lights|FramelessWindowHint" packaging/store/qt packaging/welcome/qt packaging/update-center/qt apps/lottus-store; then
+          # Zero duplicated macOS window chrome / traffic lights in Store, Welcome, Update Center & AppBox
+          if grep -RniE "window_traffic_lights|FramelessWindowHint" packaging/store/qt packaging/welcome/qt packaging/update-center/qt packaging/appbox/qt apps/lottus-store; then
             echo "ERROR: Duplicated macOS window chrome found!" >&2
             exit 1
           fi
@@ -249,13 +249,15 @@ jobs:
             packaging/store/qt/qml/HarmonizerTab.qml \
             packaging/store/qt/qml/Main.qml \
             packaging/welcome/qt/qml/Main.qml \
-            packaging/update-center/qt/qml/Main.qml || true
+            packaging/update-center/qt/qml/Main.qml \
+            packaging/appbox/qt/qml/Main.qml || true
 
-          # Build all 3 native Qt 6 / QML binaries, verify ldd & run headless --smoke-test
+          # Build all 4 native Qt 6 / QML binaries, verify ldd & run headless --smoke-test
           for app_spec in \
             "packaging/store/qt:lottus-store" \
             "packaging/welcome/qt:lottus-welcome" \
-            "packaging/update-center/qt:lottus-update-center"; do
+            "packaging/update-center/qt:lottus-update-center" \
+            "packaging/appbox/qt:lottus-appbox"; do
             SRC_DIR="${app_spec%%:*}"
             BIN_NAME="${app_spec##*:}"
             BUILD_DIR="/tmp/${BIN_NAME}-qt-ci"
@@ -347,7 +349,7 @@ jobs:
               echo "ERROR: CRLF detected in ${f}" >&2
               exit 1
             fi
-          done < <(find iso packaging/boot packaging/plasma packaging/fonts packaging/system packaging/systemd packaging/system-templates packaging/pacman packaging/desktop packaging/store packaging/fastfetch -type f -print0)
+          done < <(find iso packaging/boot packaging/plasma packaging/fonts packaging/system packaging/systemd packaging/system-templates packaging/pacman packaging/desktop packaging/store packaging/fastfetch packaging/appbox -type f -print0)
           TMP_ISO="/tmp/lottus-iso-ci-stage"
           rm -rf "${TMP_ISO}"
           bash iso/scripts/stage-lottus-payload.sh --profile-dir "${TMP_ISO}"
@@ -398,6 +400,10 @@ jobs:
           test -f "${TMP_ISO}/airootfs/etc/skel/.config/gtk-4.0/settings.ini"
           test -f "${TMP_ISO}/airootfs/etc/skel/.config/gtk-4.0/gtk.css"
           test -f "${TMP_ISO}/airootfs/etc/skel/.config/kwinrulesrc"
+          test -f "${TMP_ISO}/airootfs/etc/skel/.config/mimeapps.list"
+          grep -Fq "application/vnd.appimage=lottus-appbox.desktop" "${TMP_ISO}/airootfs/etc/skel/.config/mimeapps.list"
+          test -f "${TMP_ISO}/airootfs/usr/share/applications/lottus-appbox.desktop"
+          test -f "${TMP_ISO}/airootfs/usr/share/icons/hicolor/scalable/apps/lottus-appbox.svg"
           test -f "${TMP_ISO}/airootfs/etc/environment.d/90-lottus-wayland-apps.conf"
           test -f "${TMP_ISO}/airootfs/var/lib/flatpak/overrides/global"
           grep -Fq "ELECTRON_OZONE_PLATFORM_HINT=auto" "${TMP_ISO}/airootfs/etc/environment.d/90-lottus-wayland-apps.conf"
@@ -479,13 +485,13 @@ jobs:
           test -f "${TMP_ISO}/airootfs/etc/shadow"
           grep -Eq '^root::' "${TMP_ISO}/airootfs/etc/shadow"
           grep -Fq '["/etc/shadow"]="0:0:400"' "${TMP_ISO}/profiledef.sh"
-          for exec_bin in /usr/bin/lottusd /usr/bin/lottus /usr/bin/lottus-store /usr/bin/lottus-store-backend /usr/bin/lottus-game-run /usr/lib/lottus/lottus-store-pkexec-helper /usr/lib/lottus/lottus-load-optional-modules /usr/lib/lottus/lottus-configure-shells /usr/local/bin/lottus-first-boot-check /usr/local/bin/lottus-install-sf-rounded /usr/local/bin/lottus-enable-x86-64-v3 /usr/local/bin/lottus-apply-performance; do
+          for exec_bin in /usr/bin/lottusd /usr/bin/lottus /usr/bin/lottus-store /usr/bin/lottus-store-backend /usr/bin/lottus-appbox /usr/bin/lottus-game-run /usr/lib/lottus/lottus-store-pkexec-helper /usr/lib/lottus/lottus-load-optional-modules /usr/lib/lottus/lottus-configure-shells /usr/local/bin/lottus-first-boot-check /usr/local/bin/lottus-install-sf-rounded /usr/local/bin/lottus-enable-x86-64-v3 /usr/local/bin/lottus-apply-performance; do
             grep -Fq "[\"${exec_bin}\"]=\"0:0:755\"" "${TMP_ISO}/profiledef.sh"
           done
-          for pkg in base systemd-sysvcompat cachyos-keyring cachyos-mirrorlist cachyos-v3-mirrorlist cachyos-v4-mirrorlist cachyos-gaming-meta fastfetch linux-cachyos linux-cachyos-headers linux-lts linux-lts-headers scx-scheds scx-tools cpupower power-profiles-daemon clang llvm lld nvidia-open-dkms mkinitcpio mkinitcpio-archiso plasma-desktop plasma5-integration breeze5 kvantum-qt5 kscreen plasma-nm plasma-pa sddm dolphin gwenview elisa haruna firefox xdg-desktop-portal-gtk dconf pipewire mangohud goverlay libva-nvidia-driver pacman-contrib archlinux-appstream-data btrfs-progs snapper snap-pac grub-btrfs inotify-tools ufw zram-generator noto-fonts noto-fonts-emoji ttf-dejavu ttf-liberation ttf-jetbrains-mono-nerd; do
+          for pkg in base systemd-sysvcompat cachyos-keyring cachyos-mirrorlist cachyos-v3-mirrorlist cachyos-v4-mirrorlist cachyos-gaming-meta fastfetch fuse2 squashfs-tools desktop-file-utils linux-cachyos linux-cachyos-headers linux-lts linux-lts-headers scx-scheds scx-tools cpupower power-profiles-daemon clang llvm lld nvidia-open-dkms mkinitcpio mkinitcpio-archiso plasma-desktop plasma5-integration breeze5 kvantum-qt5 kscreen plasma-nm plasma-pa sddm dolphin gwenview elisa haruna firefox xdg-desktop-portal-gtk dconf pipewire mangohud goverlay libva-nvidia-driver pacman-contrib archlinux-appstream-data btrfs-progs snapper snap-pac grub-btrfs inotify-tools ufw zram-generator noto-fonts noto-fonts-emoji ttf-dejavu ttf-liberation ttf-jetbrains-mono-nerd; do
             grep -Fxq "${pkg}" "${TMP_ISO}/packages.x86_64"
           done
-          for forbidden in gnome-shell gdm niri hyprland greetd linux tuned-ppd ananicy-cpp neofetch qt5ct qt6ct; do
+          for forbidden in gnome-shell gdm niri hyprland greetd linux tuned-ppd ananicy-cpp neofetch qt5ct qt6ct appimagelauncher; do
             if grep -Fxq "${forbidden}" "${TMP_ISO}/packages.x86_64"; then
               echo "ERROR: Prohibited default package '${forbidden}' in packages.x86_64!" >&2
               exit 1

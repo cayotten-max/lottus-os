@@ -9,6 +9,7 @@
 #![forbid(unsafe_code)]
 
 pub mod app_harmonizer;
+pub mod appbox;
 pub mod error;
 pub mod gaming_pro;
 pub mod identity;
@@ -24,6 +25,14 @@ pub use app_harmonizer::{
     build_flatpak_override_content, curated_recommendations, get_app_status, get_host_app_status,
     list_host_installed_apps, list_installed_apps, reset_app_profile, reset_host_app_profile,
     rewrite_desktop_content, rewrite_exec_line,
+};
+pub use appbox::{
+    APPBOX_DESKTOP_PREFIX, APPBOX_MANAGED_MARKER, AppBoxEntry, AppBoxInstallOptions,
+    AppBoxMutationReport, AppBoxPaths, AppImageFormat, AppImageInspection,
+    build_appbox_desktop_entry, inspect_appimage, inspect_host_appimage, install_appimage,
+    install_host_appimage, launch_host_appimage, launch_installed_appimage,
+    list_host_installed_appimages, list_installed_appimages, probe_elf_appimage, remove_appimage,
+    remove_host_appimage, sanitize_appimage_slug,
 };
 pub use error::{CoreResult, PlatformError};
 pub use gaming_pro::{

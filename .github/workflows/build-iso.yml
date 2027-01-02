@@ -104,8 +104,8 @@ jobs:
               bash -n /work/packaging/welcome/lottus-welcome-autostart
               bash -n /work/packaging/plasma/firefox/lottus-firefox-vaapi.sh
 
-              echo "=== [1b/8] Compiling & Smoke-Testing Native Qt 6 / QML Apps (Store, Welcome, Update Center) ==="
-              if grep -RniE "window_traffic_lights|FramelessWindowHint" /work/packaging/store/qt /work/packaging/welcome/qt /work/packaging/update-center/qt /work/apps/lottus-store; then
+              echo "=== [1b/8] Compiling & Smoke-Testing Native Qt 6 / QML Apps (Store, Welcome, Update Center, AppBox) ==="
+              if grep -RniE "window_traffic_lights|FramelessWindowHint" /work/packaging/store/qt /work/packaging/welcome/qt /work/packaging/update-center/qt /work/packaging/appbox/qt /work/apps/lottus-store; then
                 echo "ERROR: Duplicated macOS window chrome detected!" >&2
                 exit 1
               fi
@@ -117,11 +117,13 @@ jobs:
                 /work/packaging/store/qt/qml/HarmonizerTab.qml \
                 /work/packaging/store/qt/qml/Main.qml \
                 /work/packaging/welcome/qt/qml/Main.qml \
-                /work/packaging/update-center/qt/qml/Main.qml || true
+                /work/packaging/update-center/qt/qml/Main.qml \
+                /work/packaging/appbox/qt/qml/Main.qml || true
               for app_spec in \
                 "/work/packaging/store/qt:lottus-store" \
                 "/work/packaging/welcome/qt:lottus-welcome" \
-                "/work/packaging/update-center/qt:lottus-update-center"; do
+                "/work/packaging/update-center/qt:lottus-update-center" \
+                "/work/packaging/appbox/qt:lottus-appbox"; do
                 SRC_DIR="${app_spec%%:*}"
                 BIN_NAME="${app_spec##*:}"
                 BUILD_DIR="/tmp/${BIN_NAME}-qt-val"
@@ -143,8 +145,8 @@ jobs:
                 echo "ERROR: Prohibited gpu-unlock reference found in base distro!" >&2
                 exit 1
               fi
-              if grep -niE "ananicy[-_ ]?cpp|^neofetch$|^qt5ct$|^qt6ct$" /work/iso/profile/packages.x86_64 /work/iso/profile/airootfs/etc/systemd/system-preset/90-lottus.preset; then
-                echo "ERROR: ananicy-cpp, neofetch, qt5ct or qt6ct is strictly prohibited!" >&2
+              if grep -niE "ananicy[-_ ]?cpp|^neofetch$|^qt5ct$|^qt6ct$|appimagelauncher" /work/iso/profile/packages.x86_64 /work/iso/profile/airootfs/etc/systemd/system-preset/90-lottus.preset; then
+                echo "ERROR: ananicy-cpp, neofetch, qt5ct, qt6ct or appimagelauncher is strictly prohibited!" >&2
                 exit 1
               fi
               grep -Fq "ELECTRON_OZONE_PLATFORM_HINT=auto" /work/packaging/system/90-lottus-wayland-apps.conf
@@ -180,7 +182,7 @@ jobs:
                   echo "ERROR: CRLF line ending detected in ${file}" >&2
                   exit 1
                 fi
-              done < <(find /work/iso /work/packaging/boot /work/packaging/plasma /work/packaging/fonts /work/packaging/system /work/packaging/system-templates /work/packaging/pacman /work/packaging/desktop /work/packaging/store -type f -print0)
+              done < <(find /work/iso /work/packaging/boot /work/packaging/plasma /work/packaging/fonts /work/packaging/system /work/packaging/system-templates /work/packaging/pacman /work/packaging/desktop /work/packaging/store /work/packaging/appbox -type f -print0)
 
               echo "=== [4/8] Staging KDE Plasma 6 dual-kernel profile + pinned GitHub themes ==="
               rm -rf /tmp/lottus-iso-stage
@@ -300,6 +302,9 @@ jobs:
                 /tmp/lottus-iso-stage/airootfs/var/lib/flatpak/overrides/global \
                 /tmp/lottus-iso-stage/airootfs/etc/skel/.config/gtk-4.0/gtk.css \
                 /tmp/lottus-iso-stage/airootfs/etc/skel/.config/kwinrulesrc \
+                /tmp/lottus-iso-stage/airootfs/etc/skel/.config/mimeapps.list \
+                /tmp/lottus-iso-stage/airootfs/usr/share/applications/lottus-appbox.desktop \
+                /tmp/lottus-iso-stage/airootfs/usr/share/icons/hicolor/scalable/apps/lottus-appbox.svg \
                 /tmp/lottus-iso-stage/airootfs/etc/pipewire/pipewire.conf.d/10-lottus-quantum.conf \
                 /tmp/lottus-iso-stage/airootfs/usr/lib/lottus/lottus-load-optional-modules \
                 /tmp/lottus-iso-stage/airootfs/usr/lib/systemd/system/lottus-optional-modules.service \
@@ -467,11 +472,12 @@ jobs:
               /work/target/release/lottus-store-backend detail --source flatpak --id com.obsproject.Studio | head -c 1400 && echo ""
               /work/target/release/lottus-store-backend gaming-status | head -c 1400 && echo ""
 
-              echo "=== Compiling & Smoke-Testing Native Qt 6 / QML Apps (Store, Welcome, Update Center) ==="
+              echo "=== Compiling & Smoke-Testing Native Qt 6 / QML Apps (Store, Welcome, Update Center, AppBox) ==="
               for app_spec in \
                 "/work/packaging/store/qt:lottus-store" \
                 "/work/packaging/welcome/qt:lottus-welcome" \
-                "/work/packaging/update-center/qt:lottus-update-center"; do
+                "/work/packaging/update-center/qt:lottus-update-center" \
+                "/work/packaging/appbox/qt:lottus-appbox"; do
                 SRC_DIR="${app_spec%%:*}"
                 BIN_NAME="${app_spec##*:}"
                 BUILD_DIR="/tmp/${BIN_NAME}-qt-build"
@@ -577,11 +583,14 @@ jobs:
               test -f "${AI}/usr/share/plasma/desktoptheme/WhiteSur-dark/metadata.json"
 
               echo "--- Installed core versions inside airootfs ---"
-              chroot "${AI}" /usr/bin/pacman -Q linux-cachyos linux-cachyos-headers linux-lts linux-lts-headers nvidia-open-dkms nvidia-utils cachyos-calamares-next cachyos-v3-mirrorlist cachyos-v4-mirrorlist fastfetch firefox libva-nvidia-driver cachyos-gaming-meta proton-cachyos-slr wine-cachyos-opt umu-launcher pacman-contrib archlinux-appstream-data power-profiles-daemon plasma5-integration breeze5 kvantum-qt5 xdg-desktop-portal-gtk xdg-utils os-prober dconf plasma-desktop scx-scheds scx-tools cpupower zram-generator gwenview snapper snap-pac grub-btrfs ufw
-              if chroot "${AI}" /usr/bin/pacman -Q ananicy-cpp >/dev/null 2>&1 || chroot "${AI}" /usr/bin/pacman -Q neofetch >/dev/null 2>&1 || chroot "${AI}" /usr/bin/pacman -Q qt5ct >/dev/null 2>&1 || chroot "${AI}" /usr/bin/pacman -Q qt6ct >/dev/null 2>&1; then
-                echo "FATAL: ananicy-cpp, neofetch, qt5ct or qt6ct leaked into airootfs!" >&2
+              chroot "${AI}" /usr/bin/pacman -Q linux-cachyos linux-cachyos-headers linux-lts linux-lts-headers nvidia-open-dkms nvidia-utils cachyos-calamares-next cachyos-v3-mirrorlist cachyos-v4-mirrorlist fastfetch fuse2 squashfs-tools desktop-file-utils firefox libva-nvidia-driver cachyos-gaming-meta proton-cachyos-slr wine-cachyos-opt umu-launcher pacman-contrib archlinux-appstream-data power-profiles-daemon plasma5-integration breeze5 kvantum-qt5 xdg-desktop-portal-gtk xdg-utils os-prober dconf plasma-desktop scx-scheds scx-tools cpupower zram-generator gwenview snapper snap-pac grub-btrfs ufw
+              if chroot "${AI}" /usr/bin/pacman -Q ananicy-cpp >/dev/null 2>&1 || chroot "${AI}" /usr/bin/pacman -Q neofetch >/dev/null 2>&1 || chroot "${AI}" /usr/bin/pacman -Q qt5ct >/dev/null 2>&1 || chroot "${AI}" /usr/bin/pacman -Q qt6ct >/dev/null 2>&1 || chroot "${AI}" /usr/bin/pacman -Q appimagelauncher >/dev/null 2>&1; then
+                echo "FATAL: prohibited package leaked into airootfs!" >&2
                 exit 1
               fi
+              grep -Fq "application/vnd.appimage=lottus-appbox.desktop" "${AI}/etc/skel/.config/mimeapps.list"
+              test -f "${AI}/usr/share/applications/lottus-appbox.desktop"
+              test -f "${AI}/usr/share/icons/hicolor/scalable/apps/lottus-appbox.svg"
               grep -Fq "ELECTRON_OZONE_PLATFORM_HINT=auto" "${AI}/etc/environment.d/90-lottus-wayland-apps.conf"
               grep -Fq "@define-color accent_bg_color #8B5CF6;" "${AI}/etc/skel/.config/gtk-4.0/gtk.css"
               grep -Fq "xdg-config/gtk-4.0:ro" "${AI}/var/lib/flatpak/overrides/global"
@@ -657,7 +666,7 @@ jobs:
                 exit 1
               }
 
-              for exec_bin in /usr/bin/lottusd /usr/bin/lottus /usr/bin/lottus-game-run /usr/bin/lottus-store /usr/bin/lottus-store-backend /usr/bin/lottus-welcome /usr/bin/lottus-welcome-autostart /usr/bin/lottus-update-center /usr/bin/lottus-update-pkexec-helper /usr/lib/lottus/lottus-store-pkexec-helper /usr/lib/lottus/lottus-calamares-postinstall /usr/lib/lottus/lottus-calamares-exec /usr/lib/lottus/lottus-load-optional-modules /usr/lib/lottus/lottus-configure-shells /usr/local/bin/lottus-install /usr/local/bin/lottus-first-boot-check /usr/local/bin/lottus-install-sf-rounded /usr/local/bin/lottus-enable-x86-64-v3 /usr/local/bin/lottus-apply-performance; do
+              for exec_bin in /usr/bin/lottusd /usr/bin/lottus /usr/bin/lottus-game-run /usr/bin/lottus-store /usr/bin/lottus-store-backend /usr/bin/lottus-welcome /usr/bin/lottus-welcome-autostart /usr/bin/lottus-update-center /usr/bin/lottus-appbox /usr/bin/lottus-update-pkexec-helper /usr/lib/lottus/lottus-store-pkexec-helper /usr/lib/lottus/lottus-calamares-postinstall /usr/lib/lottus/lottus-calamares-exec /usr/lib/lottus/lottus-load-optional-modules /usr/lib/lottus/lottus-configure-shells /usr/local/bin/lottus-install /usr/local/bin/lottus-first-boot-check /usr/local/bin/lottus-install-sf-rounded /usr/local/bin/lottus-enable-x86-64-v3 /usr/local/bin/lottus-apply-performance; do
                 if [[ ! -x "${AI}${exec_bin}" ]]; then
                   echo "FATAL: ${exec_bin} is missing or NOT executable (+x) in airootfs!" >&2
                   exit 1
@@ -676,7 +685,7 @@ jobs:
                 fi
               done
 
-              for check_bin in /usr/bin/lottus-store /usr/bin/lottus-store-backend /usr/bin/lottus-welcome /usr/bin/lottus-update-center /usr/bin/calamares; do
+              for check_bin in /usr/bin/lottus-store /usr/bin/lottus-store-backend /usr/bin/lottus-welcome /usr/bin/lottus-update-center /usr/bin/lottus-appbox /usr/bin/calamares; do
                 LDD_OUT="$(chroot "${AI}" /usr/bin/ldd "${check_bin}")"
                 if grep -Fq "not found" <<< "${LDD_OUT}"; then
                   echo "FATAL: Missing shared library for ${check_bin} inside airootfs!" >&2
@@ -689,6 +698,7 @@ jobs:
               QT_QPA_PLATFORM=offscreen chroot "${AI}" /usr/bin/lottus-store --smoke-test
               QT_QPA_PLATFORM=offscreen chroot "${AI}" /usr/bin/lottus-welcome --smoke-test
               QT_QPA_PLATFORM=offscreen chroot "${AI}" /usr/bin/lottus-update-center --smoke-test
+              QT_QPA_PLATFORM=offscreen chroot "${AI}" /usr/bin/lottus-appbox --smoke-test
               chroot "${AI}" /usr/bin/lottus-store-backend catalog --offline | head -c 380 && echo ""
               chroot "${AI}" /usr/bin/lottus-store-backend welcome-catalog | head -c 380 && echo ""
               chroot "${AI}" /usr/bin/lottus-store-backend update-center-status | head -c 380 && echo ""
@@ -696,7 +706,9 @@ jobs:
               chroot "${AI}" /usr/bin/lottus-store-backend updates-check --offline | head -c 260 && echo ""
               chroot "${AI}" /usr/bin/lottus --json gaming status | head -c 520 && echo ""
               chroot "${AI}" /usr/bin/lottus --json harmonize list | head -c 520 && echo ""
+              chroot "${AI}" /usr/bin/lottus --json appbox list | head -c 520 && echo ""
               chroot "${AI}" /usr/bin/lottus-store-backend harmonize-list | head -c 380 && echo ""
+              chroot "${AI}" /usr/bin/lottus-store-backend appbox-list | head -c 380 && echo ""
               chroot "${AI}" /usr/bin/lottus-game-run --dry-run -- true
               chroot "${AI}" /usr/bin/fastfetch -c /etc/skel/.config/fastfetch/config.jsonc --pipe true
               df -h / /work

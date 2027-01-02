@@ -258,6 +258,8 @@ install -Dm755 "${REPO_ROOT}/packaging/store/polkit/lottus-store-pkexec-helper" 
   "${AIROOTFS}/usr/lib/lottus/lottus-store-pkexec-helper"
 install -Dm644 "${REPO_ROOT}/packaging/store/icons/lottus-store.svg" \
   "${AIROOTFS}/usr/share/icons/hicolor/scalable/apps/lottus-store.svg"
+install -Dm644 "${REPO_ROOT}/packaging/appbox/icons/lottus-appbox.svg" \
+  "${AIROOTFS}/usr/share/icons/hicolor/scalable/apps/lottus-appbox.svg"
 install -Dm644 "${REPO_ROOT}/packaging/update-center/polkit/org.lottus.update.policy" \
   "${AIROOTFS}/usr/share/polkit-1/actions/org.lottus.update.policy"
 install -Dm755 "${REPO_ROOT}/packaging/update-center/polkit/lottus-update-pkexec-helper" \
@@ -398,6 +400,7 @@ if [[ -n "${BIN_DIR}" ]]; then
     lottus-store
     lottus-welcome
     lottus-update-center
+    lottus-appbox
   )
   if [[ "${INCLUDE_LEGACY_GUI}" -eq 1 ]]; then
     BINARIES+=(lottus-view lottus-music lottus-files lottus-control lottus-games lottus-fps lottus-shell)

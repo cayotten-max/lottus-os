@@ -1,7 +1,8 @@
 //! Versioned NDJSON request/response protocol and typed snapshots shared by `lottusd` and `lottus`.
 
 use lottus_core::{
-    DisplayInfo, DoctorReport, GamingProMode, GamingProStatus, GpuTelemetry, HarmonizedAppEntry,
+    AppBoxEntry, AppBoxInstallOptions, AppBoxMutationReport, AppImageInspection, DisplayInfo,
+    DoctorReport, GamingProMode, GamingProStatus, GpuTelemetry, HarmonizedAppEntry,
     HarmonizerMutationReport, HarmonizerProfile, KernelInfo, SchedulerStatus,
 };
 use serde::de::DeserializeOwned;
@@ -249,6 +250,25 @@ pub enum IpcRequest {
     HarmonizeReset {
         /// Application ID or display name.
         app: String,
+    },
+    /// Lists all `AppImage`s installed and managed by **Lottus `AppBox`**.
+    AppBoxList,
+    /// Safely inspects an `.AppImage` file without executing it.
+    AppBoxInspect {
+        /// Path to the `.AppImage` file.
+        file: String,
+    },
+    /// Installs or updates an `.AppImage` into user space (`~/Applications/`).
+    AppBoxInstall {
+        /// Path to the `.AppImage` file.
+        file: String,
+        /// Installation options (`move_file`, `extract_and_run`).
+        options: AppBoxInstallOptions,
+    },
+    /// Cleanly removes an installed `AppImage`, its icon, shortcut, and Harmonizer override.
+    AppBoxRemove {
+        /// `AppBox` slug, desktop ID, or name.
+        id: String,
     },
 }
 
@@ -815,6 +835,15 @@ pub enum IpcResponse {
     HarmonizeApp(HarmonizedAppEntry),
     /// Reply to [`IpcRequest::HarmonizeApply`] or [`IpcRequest::HarmonizeReset`].
     HarmonizeMutation(HarmonizerMutationReport),
+    /// Reply to [`IpcRequest::AppBoxList`].
+    AppBoxApps {
+        /// Installed `AppImage` entries managed by **Lottus `AppBox`**.
+        items: Vec<AppBoxEntry>,
+    },
+    /// Reply to [`IpcRequest::AppBoxInspect`].
+    AppBoxInspection(AppImageInspection),
+    /// Reply to [`IpcRequest::AppBoxInstall`] or [`IpcRequest::AppBoxRemove`].
+    AppBoxMutation(AppBoxMutationReport),
     /// Structured domain/protocol error returned by `lottusd`.
     Error(IpcErrorPayload),
 }

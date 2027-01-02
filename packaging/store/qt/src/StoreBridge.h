@@ -174,6 +174,7 @@ public:
     Q_INVOKABLE void removeRunner(const QString &launcher, const QString &name);
     Q_INVOKABLE void applyUpdates(const QString &layer);
     Q_INVOKABLE void openUpdateCenter();
+    Q_INVOKABLE void openAppBox();
     Q_INVOKABLE void cancelActiveTask();
 
 signals:

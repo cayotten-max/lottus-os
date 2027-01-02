@@ -27,6 +27,7 @@ file_permissions=(
   ["/usr/bin/lottus-welcome"]="0:0:755"
   ["/usr/bin/lottus-welcome-autostart"]="0:0:755"
   ["/usr/bin/lottus-update-center"]="0:0:755"
+  ["/usr/bin/lottus-appbox"]="0:0:755"
   ["/usr/bin/lottus-update-pkexec-helper"]="0:0:755"
   ["/usr/bin/lottus-game-run"]="0:0:755"
   ["/usr/lib/lottus/lottus-store-pkexec-helper"]="0:0:755"

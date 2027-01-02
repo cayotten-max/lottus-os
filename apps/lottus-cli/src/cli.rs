@@ -3,7 +3,9 @@
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand, ValueEnum};
-use lottus_core::{AppAppearanceMode, AppScaleFactor, HarmonizerProfile, RenderBackend};
+use lottus_core::{
+    AppAppearanceMode, AppBoxInstallOptions, AppScaleFactor, HarmonizerProfile, RenderBackend,
+};
 use lottus_ipc::{DisplayProfileArg, GamingModeArg, IpcRequest, SchedulerChoiceArg};
 
 /// Unified `LottusOS` command-line interface (`lottus`) talking to `lottusd` over local IPC.
@@ -70,6 +72,12 @@ pub enum Command {
         /// Ação do Lottus App Harmonizer.
         #[command(subcommand)]
         action: HarmonizeCommand,
+    },
+    /// **Lottus `AppBox`** (Etapa 5.1) — instalador e gerenciador seguro de `AppImage` no espaço do usuário (sem root).
+    Appbox {
+        /// Ação do Lottus `AppBox`.
+        #[command(subcommand)]
+        action: AppBoxCommand,
     },
     /// Status e plano de variáveis do overlay `LottusFPS`.
     Fps,
@@ -367,6 +375,34 @@ impl From<CliAppAppearance> for AppAppearanceMode {
     }
 }
 
+/// Subcommands under `lottus appbox` (**Lottus `AppBox`** — Stage 5.1).
+#[derive(Debug, Clone, Subcommand)]
+pub enum AppBoxCommand {
+    /// Lista os `AppImage`s instalados em `~/Applications/` gerenciados pelo Lottus `AppBox`.
+    List,
+    /// Inspeciona cabeçalho ELF, tipo `AppImage`, metadados e ícone sem executar o binário.
+    Inspect {
+        /// Caminho do arquivo `.AppImage`.
+        file: PathBuf,
+    },
+    /// Instala ou atualiza um `.AppImage` em `~/Applications/` com atalho no menu (sem root).
+    Install {
+        /// Caminho do arquivo `.AppImage`.
+        file: PathBuf,
+        /// Move o arquivo original para `~/Applications/` em vez de copiar.
+        #[arg(long = "move")]
+        move_file: bool,
+        /// Ativa fallback `--appimage-extract-and-run` (modo compatibilidade sem FUSE).
+        #[arg(long)]
+        extract_and_run: bool,
+    },
+    /// Desinstala completamente um `AppImage` (binário, ícone, `.desktop` e override Harmonizer).
+    Remove {
+        /// Slug, ID `.desktop` ou nome do aplicativo instalado.
+        id: String,
+    },
+}
+
 /// Subcommands under `lottus shell`.
 #[derive(Debug, Subcommand)]
 pub enum ShellCommand {
@@ -449,6 +485,25 @@ impl Command {
                     },
                 },
                 HarmonizeCommand::Reset { app } => IpcRequest::HarmonizeReset { app },
+            },
+            Self::Appbox { action } => match action {
+                AppBoxCommand::List => IpcRequest::AppBoxList,
+                AppBoxCommand::Inspect { file } => IpcRequest::AppBoxInspect {
+                    file: file.to_string_lossy().into_owned(),
+                },
+                AppBoxCommand::Install {
+                    file,
+                    move_file,
+                    extract_and_run,
+                } => IpcRequest::AppBoxInstall {
+                    file: file.to_string_lossy().into_owned(),
+                    options: AppBoxInstallOptions {
+                        move_file,
+                        extract_and_run,
+                        custom_name: None,
+                    },
+                },
+                AppBoxCommand::Remove { id } => IpcRequest::AppBoxRemove { id },
             },
             Self::Fps => IpcRequest::FpsOverlayStatus,
             Self::Kernel => IpcRequest::KernelInfo,

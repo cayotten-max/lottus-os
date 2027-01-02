@@ -200,6 +200,27 @@ ApplicationWindow {
                     }
                 }
 
+                // Discrete Lottus AppBox Shortcut (Install .AppImage files)
+                Button {
+                    Layout.fillWidth: true
+                    text: "Instalar AppImage (AppBox)"
+                    implicitHeight: 32
+                    onClicked: store.openAppBox()
+                    background: Rectangle {
+                        radius: 9
+                        color: parent.hovered ? "#2A1B4D" : "#150E26"
+                        border.color: "#432F75"
+                    }
+                    contentItem: Text {
+                        text: parent.text
+                        color: "#C4B5FD"
+                        font.pixelSize: 11
+                        font.bold: true
+                        horizontalAlignment: Text.AlignHCenter
+                        verticalAlignment: Text.AlignVCenter
+                    }
+                }
+
                 Item { Layout.fillHeight: true }
 
                 // Compact Multi-Repo & Mode Status Card

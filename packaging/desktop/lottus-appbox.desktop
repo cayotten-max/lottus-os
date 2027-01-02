@@ -1,0 +1,15 @@
+[Desktop Entry]
+Type=Application
+Name=Lottus AppBox
+GenericName=Instalador de AppImage
+GenericName[en]=AppImage Installer & Manager
+Comment=Instale, organize e remova arquivos .AppImage arrastando e soltando sem precisar de root
+Comment[en]=Drag-and-drop AppImage installer and manager in user space (no root required)
+Exec=/usr/bin/lottus-appbox %U
+Icon=lottus-appbox
+Terminal=false
+Categories=System;Utility;KDE;Qt;
+Keywords=appimage;appbox;instalador;portable;aplicativos;drag;drop;
+MimeType=application/vnd.appimage;application/x-iso9660-appimage;
+StartupNotify=true
+StartupWMClass=lottus-appbox

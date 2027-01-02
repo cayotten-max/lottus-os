@@ -646,6 +646,10 @@ void StoreBridge::openUpdateCenter() {
     QProcess::startDetached(QStringLiteral("/usr/bin/lottus-update-center"), {});
 }
 
+void StoreBridge::openAppBox() {
+    QProcess::startDetached(QStringLiteral("/usr/bin/lottus-appbox"), {});
+}
+
 void StoreBridge::cancelActiveTask() {
     if (m_activeTask == nullptr || m_activeTask->state() == QProcess::NotRunning) {
         return;
