@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+# LottusOS 1.0 Obsidian — Safe Optional Kernel Module Loader (ntsync, tcp_bbr)
+# Installed at /usr/lib/lottus/lottus-load-optional-modules (0755, root:root).
+# Guarantees systemd-modules-load.service NEVER enters failed state on linux-lts or custom fallback kernels.
+
+set -euo pipefail
+
+for mod in ntsync tcp_bbr; do
+  if /usr/bin/modprobe -n -q "${mod}" 2>/dev/null; then
+    /usr/bin/modprobe -q "${mod}" 2>/dev/null || true
+  fi
+done

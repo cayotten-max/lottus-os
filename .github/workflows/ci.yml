@@ -56,6 +56,7 @@ jobs:
             qt6-svg \
             python-yaml \
             xdg-utils \
+            fastfetch \
             niri
           pacman -Scc --noconfirm
 
@@ -158,67 +159,6 @@ jobs:
             exit 1
           fi
 
-      - name: Validate lottus-gpu-unlock atomic DKMS packaging (Phase 7 Safety Contract)
-        shell: bash
-        run: |
-          set -euo pipefail
-          GDIR="packaging/gpu-unlock"
-          bash -n "${GDIR}/PKGBUILD"
-          bash -n "${GDIR}/lottus-gpu-unlock-ctl"
-
-          CR="$(printf "\r")"
-          while IFS= read -r -d "" f; do
-            if grep -Fq "${CR}" "${f}"; then
-              echo "ERROR: CRLF detected in ${f}" >&2
-              exit 1
-            fi
-          done < <(find "${GDIR}" -type f -print0)
-
-          grep -Fxq 'AUTOINSTALL="yes"' "${GDIR}/dkms.conf"
-          grep -Fxq 'REMAKE_INITRD="no"' "${GDIR}/dkms.conf"
-          grep -Fxq 'blacklist lottus_gpu_unlock' "${GDIR}/99-lottus-gpu-unlock-disabled.conf"
-          grep -Fxq 'install lottus_gpu_unlock /bin/false' "${GDIR}/99-lottus-gpu-unlock-disabled.conf"
-
-          id -u lottusbuilder >/dev/null 2>&1 || useradd -m -s /bin/bash lottusbuilder
-          TMP_GBUILD="/tmp/lottus-gpu-unlock-ci-pkg"
-          rm -rf "${TMP_GBUILD}"
-          cp -a "${GDIR}" "${TMP_GBUILD}"
-          chown -R lottusbuilder:lottusbuilder "${TMP_GBUILD}"
-          su - lottusbuilder -c "cd '${TMP_GBUILD}' && makepkg --printsrcinfo > '${TMP_GBUILD}/.SRCINFO'"
-          grep -Fq "pkgname = lottus-gpu-unlock-dkms" "${TMP_GBUILD}/.SRCINFO"
-          grep -Fq "depends = dkms" "${TMP_GBUILD}/.SRCINFO"
-          rm -rf "${TMP_GBUILD}"
-
-          TMP_ROOT="/tmp/lottus-gpu-unlock-ci-root"
-          rm -rf "${TMP_ROOT}"
-          mkdir -p "${TMP_ROOT}/etc/modprobe.d" "${TMP_ROOT}/proc"
-          cp "${GDIR}/99-lottus-gpu-unlock-disabled.conf" "${TMP_ROOT}/etc/modprobe.d/"
-          echo "quiet splash nvidia_drm.modeset=1" > "${TMP_ROOT}/proc/cmdline"
-
-          OUT="$(bash "${GDIR}/lottus-gpu-unlock-ctl" status --root "${TMP_ROOT}")"
-          grep -Fxq "state=disabled" <<< "${OUT}"
-          OUT="$(bash "${GDIR}/lottus-gpu-unlock-ctl" enable --dry-run --root "${TMP_ROOT}")"
-          grep -Fq "result=dry_run_enable_ready" <<< "${OUT}"
-          OUT="$(bash "${GDIR}/lottus-gpu-unlock-ctl" status --root "${TMP_ROOT}")"
-          grep -Fxq "state=disabled" <<< "${OUT}"
-          OUT="$(bash "${GDIR}/lottus-gpu-unlock-ctl" enable --root "${TMP_ROOT}")"
-          grep -Fxq "result=enabled" <<< "${OUT}"
-          OUT="$(bash "${GDIR}/lottus-gpu-unlock-ctl" status --root "${TMP_ROOT}")"
-          grep -Fxq "state=enabled" <<< "${OUT}"
-          OUT="$(bash "${GDIR}/lottus-gpu-unlock-ctl" rollback --root "${TMP_ROOT}")"
-          grep -Fxq "result=rolled_back_disabled" <<< "${OUT}"
-          OUT="$(bash "${GDIR}/lottus-gpu-unlock-ctl" status --root "${TMP_ROOT}")"
-          grep -Fxq "state=disabled" <<< "${OUT}"
-
-          echo "quiet splash lottus.gpu_unlock=0" > "${TMP_ROOT}/proc/cmdline"
-          OUT="$(bash "${GDIR}/lottus-gpu-unlock-ctl" status --root "${TMP_ROOT}")"
-          grep -Fxq "state=blocked_by_safe_mode" <<< "${OUT}"
-          if bash "${GDIR}/lottus-gpu-unlock-ctl" enable --root "${TMP_ROOT}" >/dev/null 2>&1; then
-            echo "ERROR: lottus-gpu-unlock-ctl allowed enable while lottus.gpu_unlock=0 was active!" >&2
-            exit 1
-          fi
-          rm -rf "${TMP_ROOT}"
-
       - name: Build & Smoke Test Native Qt 6 / QML Apps (Store, Welcome, Update Center) + Polkit, Calamares, Firefox & xdg-mime Guardrails
         shell: bash
         run: |
@@ -243,14 +183,14 @@ jobs:
             fi
           done
 
-          # Update Center Polkit helper guardrails (reject flags, ID 0 rollback, traversal timezone & unknown actions)
+          # Update Center Polkit helper guardrails (reject flags, ID 0 rollback, traversal timezone, removed gpu-unlock & unknown actions)
           for bad in \
             "snapshot-create --evil" \
             "snapshot-create ok;rm" \
             "snapshot-rollback 0" \
             "snapshot-rollback ../etc" \
             "set-timezone ../etc/passwd" \
-            "toggle-gpu-unlock maybe" \
+            "toggle-gpu-unlock enable" \
             "unknown-action"; do
             if bash packaging/update-center/polkit/lottus-update-pkexec-helper ${bad} >/dev/null 2>&1; then
               echo "ERROR: Update Polkit helper accepted invalid invocation: ${bad}" >&2
@@ -342,37 +282,47 @@ jobs:
           bash -n packaging/system/lottus-enable-x86-64-v3
           bash -n packaging/system/lottus-apply-performance
           bash -n packaging/system/lottus-game-run
+          bash -n packaging/system/lottus-load-optional-modules
+          bash -n packaging/fastfetch/lottus-fastfetch.sh
+          bash -n packaging/fastfetch/lottus-configure-shells
           bash -n packaging/system-templates/ufw-lottus-rules.sh
-          # Stage 3.5 Lottus Gaming Pro dry-run verification (NVIDIA mode + AMD fallback + HUD)
+          # Stage 3.5/3.6 Lottus Gaming Pro dry-run verification (NVIDIA 10 GB shader cache + AMD fallback + HUD)
           NV_DRY="$(LOTTUS_FORCE_GPU_VENDOR=nvidia LOTTUS_HUD=1 bash packaging/system/lottus-game-run --dry-run -- true)"
           grep -Fq "gpu_mode=nvidia" <<< "${NV_DRY}"
           grep -Fq "__GL_SHADER_DISK_CACHE=1" <<< "${NV_DRY}"
+          grep -Fq "__GL_SHADER_DISK_CACHE_SIZE=10737418240" <<< "${NV_DRY}"
           grep -Fq "PROTON_ENABLE_NVAPI=1" <<< "${NV_DRY}"
           AMD_DRY="$(LOTTUS_FORCE_GPU_VENDOR=amd LOTTUS_SCHED_EXT_DIR=/nonexistent bash packaging/system/lottus-game-run --dry-run -- true)"
           grep -Fq "gpu_mode=amd" <<< "${AMD_DRY}"
           grep -Fq "nvidia_env=none" <<< "${AMD_DRY}"
           grep -Fq "sched_ext_available=0" <<< "${AMD_DRY}"
-          if grep -niE "gpu[-_ ]?unlock" iso/profile/packages.x86_64; then
-            echo "ERROR: Live ISO packages.x86_64 must NOT pre-install gpu-unlock by default!" >&2
+          # Stage 3.6 Anti-Placebo & zero gpu-unlock guardrails
+          test ! -e packaging/gpu-unlock
+          if grep -RniE "gpu[-_ ]?unlock" iso packaging/boot packaging/plasma packaging/system packaging/calamares packaging/systemd packaging/fastfetch packaging/update-center; then
+            echo "ERROR: Prohibited gpu-unlock reference found in base distro packaging!" >&2
             exit 1
           fi
-          if grep -RniE "gpu_unlock=1" iso packaging/boot packaging/plasma packaging/system; then
-            echo "ERROR: Boot/Plasma configs must NEVER force lottus.gpu_unlock=1!" >&2
-            exit 1
-          fi
-          if grep -RniE "mitigations=off" iso/profile/grub iso/profile/syslinux packaging/boot; then
-            echo "ERROR: mitigations=off is strictly prohibited in boot configs!" >&2
+          if grep -RniE "mitigations=off|vm\.unprivileged_userfaultfd=1|intel_idle\.max_cstate=1|pcie_aspm\.policy=performance|__GL_VRR_ALLOWED=0|__GL_SYNC_TO_VBLANK=0" iso packaging/boot packaging/plasma packaging/system packaging/calamares packaging/systemd packaging/fastfetch; then
+            echo "ERROR: Prohibited anti-placebo or unsafe security flag detected!" >&2
             exit 1
           fi
           grep -Fq "[cachyos]" iso/profile/pacman.conf
           grep -Fq "[cachyos]" iso/profile/airootfs/etc/pacman.conf
-          if grep -Eq '^\[cachyos-v[34]\]' iso/profile/pacman.conf iso/profile/airootfs/etc/pacman.conf; then
-            echo "ERROR: Default pacman.conf must use generic [cachyos] only, NOT forced v3/v4!" >&2
+          if grep -Eq '^\[cachyos-(v[34]|znver4)\]' iso/profile/pacman.conf iso/profile/airootfs/etc/pacman.conf; then
+            echo "ERROR: Default Live pacman.conf must use generic [cachyos] only, NOT forced v3/v4/znver4!" >&2
             exit 1
           fi
-          grep -Fq "lottus.gpu_unlock=0" iso/profile/grub/grub.cfg
-          grep -Fq "lottus.gpu_unlock=0" iso/profile/grub/loopback.cfg
-          grep -Fq "lottus.gpu_unlock=0" iso/profile/syslinux/archiso_sys-linux.cfg
+          for bootcfg in iso/profile/grub/grub.cfg iso/profile/grub/loopback.cfg iso/profile/syslinux/archiso_sys-linux.cfg packaging/boot/grub/grub.default packaging/calamares/lottus-calamares-postinstall; do
+            grep -Fq "nowatchdog" "${bootcfg}"
+          done
+          # Verify post-install CPU auto-detection + 100% Calamares/installer cleanup lines
+          for needle in cachyos-znver4 cachyos-v4 cachyos-v3 /etc/lottus/hardware-tuning.env cachyos-calamares-next lottus-install.desktop "usermod -aG gamemode"; do
+            grep -Fq "${needle}" packaging/calamares/lottus-calamares-postinstall
+          done
+          # Validate Fastfetch JSONC syntax & live execution
+          python3 -c 'import json, pathlib; json.loads(pathlib.Path("packaging/fastfetch/config.jsonc").read_text(encoding="utf-8"))'
+          install -Dm644 packaging/fastfetch/logo.txt /usr/share/lottus/fastfetch/logo.txt
+          fastfetch -c packaging/fastfetch/config.jsonc --pipe true >/dev/null
           CR="$(printf "\r")"
           while IFS= read -r -d "" f; do
             case "${f}" in
@@ -382,7 +332,7 @@ jobs:
               echo "ERROR: CRLF detected in ${f}" >&2
               exit 1
             fi
-          done < <(find iso packaging/boot packaging/plasma packaging/fonts packaging/system packaging/system-templates packaging/pacman packaging/desktop packaging/store -type f -print0)
+          done < <(find iso packaging/boot packaging/plasma packaging/fonts packaging/system packaging/systemd packaging/system-templates packaging/pacman packaging/desktop packaging/store packaging/fastfetch -type f -print0)
           TMP_ISO="/tmp/lottus-iso-ci-stage"
           rm -rf "${TMP_ISO}"
           bash iso/scripts/stage-lottus-payload.sh --profile-dir "${TMP_ISO}"
@@ -402,6 +352,7 @@ jobs:
           grep -Fq "enable sddm.service" "${TMP_ISO}/airootfs/etc/systemd/system-preset/90-lottus.preset"
           grep -Fq "enable lottus-font-cache.service" "${TMP_ISO}/airootfs/etc/systemd/system-preset/90-lottus.preset"
           grep -Fq "enable lottus-performance.service" "${TMP_ISO}/airootfs/etc/systemd/system-preset/90-lottus.preset"
+          grep -Fq "enable lottus-optional-modules.service" "${TMP_ISO}/airootfs/etc/systemd/system-preset/90-lottus.preset"
           grep -Fq "enable power-profiles-daemon.service" "${TMP_ISO}/airootfs/etc/systemd/system-preset/90-lottus.preset"
           grep -Fq "enable ufw.service" "${TMP_ISO}/airootfs/etc/systemd/system-preset/90-lottus.preset"
           grep -Fq "enable scx_loader.service" "${TMP_ISO}/airootfs/etc/systemd/system-preset/90-lottus.preset"
@@ -440,6 +391,28 @@ jobs:
           test -f "${TMP_ISO}/airootfs/etc/systemd/zram-generator.conf"
           grep -Fq "compression-algorithm = lz4" "${TMP_ISO}/airootfs/etc/systemd/zram-generator.conf"
           grep -Fq "zram-size = min(ram / 2, 8192)" "${TMP_ISO}/airootfs/etc/systemd/zram-generator.conf"
+          test -f "${TMP_ISO}/airootfs/usr/lib/sysctl.d/99-lottus-tuning.conf"
+          grep -Fq "kernel.split_lock_mitigate = 0" "${TMP_ISO}/airootfs/usr/lib/sysctl.d/99-lottus-tuning.conf"
+          grep -Fq "vm.max_map_count = 1048576" "${TMP_ISO}/airootfs/usr/lib/sysctl.d/99-lottus-tuning.conf"
+          grep -Fq "net.ipv4.tcp_congestion_control = bbr" "${TMP_ISO}/airootfs/usr/lib/sysctl.d/99-lottus-tuning.conf"
+          test -f "${TMP_ISO}/airootfs/etc/systemd/system.conf.d/90-lottus-limits.conf"
+          grep -Fq "DefaultLimitNOFILE=2048:2097152" "${TMP_ISO}/airootfs/etc/systemd/system.conf.d/90-lottus-limits.conf"
+          test -f "${TMP_ISO}/airootfs/etc/systemd/user.conf.d/90-lottus-limits.conf"
+          grep -Fq "DefaultLimitNOFILE=1024:1048576" "${TMP_ISO}/airootfs/etc/systemd/user.conf.d/90-lottus-limits.conf"
+          test -f "${TMP_ISO}/airootfs/usr/lib/udev/rules.d/60-ioschedulers.rules"
+          test -f "${TMP_ISO}/airootfs/etc/environment.d/90-lottus-nvidia-shaders.conf"
+          grep -Fq "__GL_SHADER_DISK_CACHE_SIZE=10737418240" "${TMP_ISO}/airootfs/etc/environment.d/90-lottus-nvidia-shaders.conf"
+          test -f "${TMP_ISO}/airootfs/etc/pipewire/pipewire.conf.d/10-lottus-quantum.conf"
+          test -x "${TMP_ISO}/airootfs/usr/lib/lottus/lottus-load-optional-modules"
+          test -f "${TMP_ISO}/airootfs/usr/lib/systemd/system/lottus-optional-modules.service"
+          test ! -e "${TMP_ISO}/airootfs/usr/lib/modules-load.d/lottus-ntsync.conf"
+          test -f "${TMP_ISO}/airootfs/usr/share/lottus/fastfetch/logo.txt"
+          test -f "${TMP_ISO}/airootfs/etc/skel/.config/fastfetch/config.jsonc"
+          test -f "${TMP_ISO}/airootfs/usr/share/lottus/shell/lottus-fastfetch.sh"
+          test -x "${TMP_ISO}/airootfs/usr/lib/lottus/lottus-configure-shells"
+          test -f "${TMP_ISO}/airootfs/etc/pacman.d/hooks/98-lottus-shell-fastfetch.hook"
+          test -f "${TMP_ISO}/airootfs/etc/skel/.zshrc"
+          test ! -e "${TMP_ISO}/airootfs/etc/skel/.bashrc"
           test -f "${TMP_ISO}/airootfs/usr/lib/sysctl.d/99-lottus-zram.conf"
           grep -Fq "vm.page-cluster = 0" "${TMP_ISO}/airootfs/usr/lib/sysctl.d/99-lottus-zram.conf"
           grep -Fq "vm.swappiness = 100" "${TMP_ISO}/airootfs/usr/lib/sysctl.d/99-lottus-zram.conf"
@@ -478,19 +451,19 @@ jobs:
               exit 1
             fi
           done
-          test -f "${TMP_ISO}/airootfs/etc/modprobe.d/99-lottus-gpu-unlock-disabled.conf"
+          test ! -e "${TMP_ISO}/airootfs/etc/modprobe.d/99-lottus-gpu-unlock-disabled.conf"
           test ! -e "${TMP_ISO}/airootfs/etc/modules-load.d/lottus-gpu-unlock.conf"
-          test ! -e "${TMP_ISO}/airootfs/usr/src/lottus-gpu-unlock-1.0.0"
+          test ! -e "${TMP_ISO}/airootfs/usr/bin/lottus-gpu-unlock-ctl"
           test -f "${TMP_ISO}/airootfs/etc/shadow"
           grep -Eq '^root::' "${TMP_ISO}/airootfs/etc/shadow"
           grep -Fq '["/etc/shadow"]="0:0:400"' "${TMP_ISO}/profiledef.sh"
-          for exec_bin in /usr/bin/lottusd /usr/bin/lottus /usr/bin/lottus-store /usr/bin/lottus-store-backend /usr/bin/lottus-gpu-unlock-ctl /usr/bin/lottus-game-run /usr/lib/lottus/lottus-store-pkexec-helper /usr/local/bin/lottus-first-boot-check /usr/local/bin/lottus-install-sf-rounded /usr/local/bin/lottus-enable-x86-64-v3 /usr/local/bin/lottus-apply-performance; do
+          for exec_bin in /usr/bin/lottusd /usr/bin/lottus /usr/bin/lottus-store /usr/bin/lottus-store-backend /usr/bin/lottus-game-run /usr/lib/lottus/lottus-store-pkexec-helper /usr/lib/lottus/lottus-load-optional-modules /usr/lib/lottus/lottus-configure-shells /usr/local/bin/lottus-first-boot-check /usr/local/bin/lottus-install-sf-rounded /usr/local/bin/lottus-enable-x86-64-v3 /usr/local/bin/lottus-apply-performance; do
             grep -Fq "[\"${exec_bin}\"]=\"0:0:755\"" "${TMP_ISO}/profiledef.sh"
           done
-          for pkg in base systemd-sysvcompat cachyos-keyring cachyos-mirrorlist cachyos-gaming-meta linux-cachyos linux-cachyos-headers linux-lts linux-lts-headers scx-scheds scx-tools cpupower power-profiles-daemon clang llvm lld nvidia-open-dkms mkinitcpio mkinitcpio-archiso plasma-desktop kscreen plasma-nm plasma-pa sddm dolphin gwenview elisa haruna firefox xdg-desktop-portal-gtk dconf pipewire mangohud goverlay libva-nvidia-driver pacman-contrib archlinux-appstream-data btrfs-progs snapper snap-pac grub-btrfs inotify-tools ufw zram-generator noto-fonts noto-fonts-emoji ttf-dejavu ttf-liberation ttf-jetbrains-mono-nerd; do
+          for pkg in base systemd-sysvcompat cachyos-keyring cachyos-mirrorlist cachyos-v3-mirrorlist cachyos-v4-mirrorlist cachyos-gaming-meta fastfetch linux-cachyos linux-cachyos-headers linux-lts linux-lts-headers scx-scheds scx-tools cpupower power-profiles-daemon clang llvm lld nvidia-open-dkms mkinitcpio mkinitcpio-archiso plasma-desktop kscreen plasma-nm plasma-pa sddm dolphin gwenview elisa haruna firefox xdg-desktop-portal-gtk dconf pipewire mangohud goverlay libva-nvidia-driver pacman-contrib archlinux-appstream-data btrfs-progs snapper snap-pac grub-btrfs inotify-tools ufw zram-generator noto-fonts noto-fonts-emoji ttf-dejavu ttf-liberation ttf-jetbrains-mono-nerd; do
             grep -Fxq "${pkg}" "${TMP_ISO}/packages.x86_64"
           done
-          for forbidden in gnome-shell gdm niri hyprland greetd linux tuned-ppd ananicy-cpp; do
+          for forbidden in gnome-shell gdm niri hyprland greetd linux tuned-ppd ananicy-cpp neofetch; do
             if grep -Fxq "${forbidden}" "${TMP_ISO}/packages.x86_64"; then
               echo "ERROR: Prohibited default package '${forbidden}' in packages.x86_64!" >&2
               exit 1

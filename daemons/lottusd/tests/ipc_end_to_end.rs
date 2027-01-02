@@ -3,7 +3,7 @@
 
 #![forbid(unsafe_code)]
 
-use lottus_core::{GpuUnlockAction, GpuUnlockState, HdrStatus};
+use lottus_core::HdrStatus;
 use lottus_ipc::{
     DisplayProfileArg, IPC_PROTOCOL_VERSION, IpcClient, IpcRequest, IpcResponse,
     SchedulerChoiceArg, unique_test_endpoint,
@@ -309,7 +309,6 @@ async fn end_to_end_ipc_daemon_handles_kernel_shell_and_doctor() {
         IpcResponse::Kernel(k) => {
             assert_ne!(k.info.os_release, "");
             assert_ne!(k.summary, "");
-            assert!(k.info.gpu_unlock_status.contains("Fase 7"));
         }
         other => panic!("unexpected kernel response: {other:?}"),
     }
@@ -343,91 +342,14 @@ async fn end_to_end_ipc_daemon_handles_kernel_shell_and_doctor() {
         .expect("lottus doctor")
     {
         IpcResponse::Doctor(doc) => {
-            assert_eq!(doc.checks.len(), 7);
+            assert_eq!(doc.checks.len(), 6);
             assert!(
                 doc.checks.iter().any(
                     |c| c.id == "daemon_ipc" && c.severity == lottus_core::DoctorSeverity::Pass
                 )
             );
-            assert!(doc.checks.iter().any(|c| c.id == "gpu_unlock"));
-            assert!(doc.gpu_unlock_notice.contains("Fase 7"));
         }
         other => panic!("unexpected doctor response: {other:?}"),
-    }
-
-    let stop = client.send(IpcRequest::DaemonStop).await.expect("stop");
-    assert!(matches!(stop, IpcResponse::ShuttingDown { .. }));
-    daemon.wait().await.expect("clean daemon shutdown");
-}
-
-#[tokio::test]
-async fn end_to_end_ipc_daemon_handles_gpu_unlock_atomic_lifecycle() {
-    let endpoint = unique_test_endpoint("e2e-gpu-unlock");
-    let daemon = start_daemon(&DaemonConfig::for_test(&endpoint)).expect("daemon must start");
-    let client = IpcClient::new(daemon.endpoint());
-
-    // 1. Initial status must be strictly opt-in Disabled
-    match client
-        .send(IpcRequest::GpuUnlockStatus)
-        .await
-        .expect("gpu-unlock status")
-    {
-        IpcResponse::GpuUnlockStatus(p) => {
-            assert_eq!(p.state, GpuUnlockState::Disabled);
-            assert!(p.nvidia_gpu_detected);
-            assert!(p.can_enable());
-        }
-        other => panic!("unexpected gpu-unlock status: {other:?}"),
-    }
-
-    // 2. Dry-run enable previews atomic ops without activating
-    match client
-        .send(IpcRequest::GpuUnlockAction {
-            action: GpuUnlockAction::Enable,
-            dry_run: true,
-        })
-        .await
-        .expect("gpu-unlock dry-run enable")
-    {
-        IpcResponse::GpuUnlockAction(tx) => {
-            assert!(tx.dry_run);
-            assert!(!tx.applied);
-            assert_eq!(tx.planned_ops.len(), 3);
-            assert_eq!(tx.resulting_state, GpuUnlockState::Enabled);
-        }
-        other => panic!("unexpected gpu-unlock dry-run enable: {other:?}"),
-    }
-
-    // 3. Explicit opt-in enable -> disable -> emergency rollback
-    match client
-        .send(IpcRequest::GpuUnlockAction {
-            action: GpuUnlockAction::Enable,
-            dry_run: false,
-        })
-        .await
-        .expect("gpu-unlock enable")
-    {
-        IpcResponse::GpuUnlockAction(tx) => {
-            assert!(tx.applied);
-            assert_eq!(tx.resulting_state, GpuUnlockState::Enabled);
-        }
-        other => panic!("unexpected gpu-unlock enable: {other:?}"),
-    }
-
-    match client
-        .send(IpcRequest::GpuUnlockAction {
-            action: GpuUnlockAction::Rollback,
-            dry_run: false,
-        })
-        .await
-        .expect("gpu-unlock rollback")
-    {
-        IpcResponse::GpuUnlockAction(tx) => {
-            assert!(tx.applied);
-            assert_eq!(tx.previous_state, GpuUnlockState::Enabled);
-            assert_eq!(tx.resulting_state, GpuUnlockState::Disabled);
-        }
-        other => panic!("unexpected gpu-unlock rollback: {other:?}"),
     }
 
     let stop = client.send(IpcRequest::DaemonStop).await.expect("stop");
@@ -441,7 +363,7 @@ async fn end_to_end_ipc_daemon_handles_ai_hub_status_bench_and_history() {
     let daemon = start_daemon(&DaemonConfig::for_test(&endpoint)).expect("daemon must start");
     let client = IpcClient::new(daemon.endpoint());
 
-    // 1. `lottus ai status` reports runtimes, 12 GB VRAM budget, and disabled gpu-unlock
+    // 1. `lottus ai status` reports runtimes and 12 GB VRAM budget
     match client
         .send(IpcRequest::AiStatus)
         .await
@@ -452,13 +374,12 @@ async fn end_to_end_ipc_daemon_handles_ai_hub_status_bench_and_history() {
             assert_eq!(st.runtimes.len(), 3);
             assert_eq!(st.vram_budget.total_mib, 12_288);
             assert!(st.vram_budget.recommendations.len() >= 3);
-            assert_eq!(st.gpu_unlock.state, GpuUnlockState::Disabled);
             assert_eq!(st.history_count, 0);
         }
         other => panic!("unexpected ai status response: {other:?}"),
     }
 
-    // 2. Run Baseline quick benchmark (`gpu_unlock=Disabled`)
+    // 2. Run first quick benchmark
     match client
         .send(IpcRequest::AiBench { quick: true })
         .await
@@ -466,7 +387,6 @@ async fn end_to_end_ipc_daemon_handles_ai_hub_status_bench_and_history() {
     {
         IpcResponse::AiBench(b) => {
             assert_eq!(b.result.cohort_label, "Baseline");
-            assert!(!b.result.gpu_unlock_enabled);
             assert!(b.result.measured_gflops > 0.0);
             assert_eq!(b.history_count, 1);
             assert!(b.ab_comparison.is_none());
@@ -474,34 +394,20 @@ async fn end_to_end_ipc_daemon_handles_ai_hub_status_bench_and_history() {
         other => panic!("unexpected baseline ai bench response: {other:?}"),
     }
 
-    // 3. Enable atomic gpu-unlock (simulated test daemon) -> run Unlocked quick benchmark -> A/B computed!
-    match client
-        .send(IpcRequest::GpuUnlockAction {
-            action: GpuUnlockAction::Enable,
-            dry_run: false,
-        })
-        .await
-        .expect("enable gpu unlock")
-    {
-        IpcResponse::GpuUnlockAction(tx) => assert_eq!(tx.resulting_state, GpuUnlockState::Enabled),
-        other => panic!("unexpected gpu unlock enable: {other:?}"),
-    }
-
+    // 3. Run second quick benchmark -> history delta computed
     match client
         .send(IpcRequest::AiBench { quick: true })
         .await
-        .expect("unlocked quick bench")
+        .expect("second quick bench")
     {
         IpcResponse::AiBench(b) => {
-            assert_eq!(b.result.cohort_label, "Unlocked");
-            assert!(b.result.gpu_unlock_enabled);
             assert_eq!(b.history_count, 2);
             assert!(b.ab_comparison.is_some());
         }
-        other => panic!("unexpected unlocked ai bench response: {other:?}"),
+        other => panic!("unexpected second ai bench response: {other:?}"),
     }
 
-    // 4. `lottus ai history` returns both entries newest-first with A/B summary
+    // 4. `lottus ai history` returns both entries newest-first with delta summary
     match client
         .send(IpcRequest::AiHistory)
         .await
@@ -509,8 +415,6 @@ async fn end_to_end_ipc_daemon_handles_ai_hub_status_bench_and_history() {
     {
         IpcResponse::AiHistory(h) => {
             assert_eq!(h.entries.len(), 2);
-            assert_eq!(h.entries[0].cohort_label, "Unlocked");
-            assert_eq!(h.entries[1].cohort_label, "Baseline");
             assert!(h.ab_comparison.is_some());
         }
         other => panic!("unexpected ai history response: {other:?}"),

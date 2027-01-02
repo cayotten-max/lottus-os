@@ -26,6 +26,10 @@ WelcomeBridge::WelcomeBridge(QObject *parent) : QObject(parent) {
     zram.insert(QStringLiteral("algorithm"), QStringLiteral("lz4"));
     zram.insert(QStringLiteral("swappiness"), 100);
     m_gamingPro.insert(QStringLiteral("zram"), zram);
+    QVariantMap hwTuning;
+    hwTuning.insert(QStringLiteral("compact_badge"),
+                    QStringLiteral("CPU x86-64-v3 · NTSYNC · Shader Cache 10 GB · NVMe I/O"));
+    m_gamingPro.insert(QStringLiteral("hardware_tuning"), hwTuning);
 }
 
 WelcomeBridge::~WelcomeBridge() {

@@ -16,7 +16,6 @@ pub mod benchmark;
 pub mod display;
 pub mod error;
 pub mod gpu;
-pub mod gpu_unlock;
 pub mod scheduler;
 pub mod system;
 pub mod telemetry;
@@ -36,7 +35,6 @@ pub use benchmark::{
 pub use display::{DisplayController, DisplayPreset};
 pub use error::{ControlError, ControlResult};
 pub use gpu::{AutoGpuBackend, GpuTelemetrySource, MockGpuBackend, NvmlGpuBackend};
-pub use gpu_unlock::GpuUnlockController;
 pub use scheduler::{ALL_SCHEDULER_PROFILES, SchedulerController, SchedulerEngine, profile_label};
 pub use system::{CpuMemoryTelemetry, SystemProbe};
 pub use telemetry::{

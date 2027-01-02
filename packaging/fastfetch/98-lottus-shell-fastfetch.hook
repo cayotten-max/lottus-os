@@ -1,0 +1,10 @@
+[Trigger]
+Operation = Install
+Operation = Upgrade
+Type = Package
+Target = bash
+
+[Action]
+Description = Configuring LottusOS Fastfetch shell integration in /etc/skel/.bashrc...
+When = PostTransaction
+Exec = /usr/lib/lottus/lottus-configure-shells

@@ -1,8 +1,8 @@
 //! Versioned NDJSON request/response protocol and typed snapshots shared by `lottusd` and `lottus`.
 
 use lottus_core::{
-    DisplayInfo, DoctorReport, GamingProMode, GamingProStatus, GpuTelemetry, GpuUnlockAction,
-    GpuUnlockPreflight, GpuUnlockTransactionReport, KernelInfo, SchedulerStatus,
+    DisplayInfo, DoctorReport, GamingProMode, GamingProStatus, GpuTelemetry, KernelInfo,
+    SchedulerStatus,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -213,18 +213,9 @@ pub enum IpcRequest {
     KernelInfo,
     /// Queries `lottus-shell` Wayland session, compositor, 2-monitor layout, and 4K HDR/165Hz status.
     ShellStatus,
-    /// Runs the 7-pillar first-boot & Phase 7 hardware diagnostic (`lottus doctor`).
+    /// Runs the 6-pillar first-boot hardware & session diagnostic (`lottus doctor`).
     Doctor,
-    /// Queries Phase 7 atomic **`lottus-gpu-unlock`** preflight & status (`lottus gpu-unlock status`).
-    GpuUnlockStatus,
-    /// Executes an atomic **`lottus-gpu-unlock`** transaction (`enable`, `disable`, `rollback`).
-    GpuUnlockAction {
-        /// Requested atomic action.
-        action: GpuUnlockAction,
-        /// When `true`, validates and previews touched files without mutating disk.
-        dry_run: bool,
-    },
-    /// Queries **Lottus AI Hub** runtimes (`Ollama`, `ComfyUI`, `llama.cpp`), 12 GB VRAM budget, and `gpu-unlock` status.
+    /// Queries **Lottus AI Hub** runtimes (`Ollama`, `ComfyUI`, `llama.cpp`) and 12 GB VRAM budget.
     AiStatus,
     /// Executes the FP16 / Compute benchmark, persists it to `fp16_history.json`, and returns A/B delta.
     AiBench {
@@ -668,27 +659,23 @@ pub struct AiBenchEntrySnapshot {
     pub gpu_temp_c: u32,
     /// GPU graphics clock (MHz).
     pub gpu_clock_mhz: u32,
-    /// Recorded `lottus-gpu-unlock` state label.
-    pub gpu_unlock_state: String,
-    /// `true` when executed with `lottus-gpu-unlock` active (`Unlocked`).
-    pub gpu_unlock_enabled: bool,
-    /// Cohort label (`Baseline` vs `Unlocked`).
+    /// Run cohort label (e.g. `"Baseline"` or `"GPU Compute"`).
     pub cohort_label: String,
 }
 
-/// Automatic A/B delta comparing latest `Baseline` vs latest `Unlocked` FP16 run.
+/// Delta comparing reference and latest FP16 benchmark runs.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AiAbComparisonSnapshot {
-    /// Latest `Baseline` TFLOPS.
+    /// Earliest reference TFLOPS.
     pub baseline_tflops: f64,
-    /// Latest `Unlocked` TFLOPS.
-    pub unlocked_tflops: f64,
+    /// Latest TFLOPS.
+    pub latest_tflops: f64,
     /// Percentage delta (`+X.X%`).
     pub delta_percent: f64,
-    /// Latest `Baseline` estimated `tokens/s`.
+    /// Earliest reference estimated `tokens/s`.
     pub baseline_tokens_per_sec: f64,
-    /// Latest `Unlocked` estimated `tokens/s`.
-    pub unlocked_tokens_per_sec: f64,
+    /// Latest estimated `tokens/s`.
+    pub latest_tokens_per_sec: f64,
     /// Formatted Portuguese comparison headline.
     pub summary: String,
 }
@@ -704,9 +691,7 @@ pub struct AiStatusSnapshot {
     pub runtimes: Vec<AiRuntimeSnapshot>,
     /// Live VRAM capacity & model recommendations.
     pub vram_budget: AiVramBudgetSnapshot,
-    /// Current Phase 7 atomic `lottus-gpu-unlock` preflight state.
-    pub gpu_unlock: GpuUnlockPreflight,
-    /// Current A/B comparison if both `Baseline` and `Unlocked` runs exist.
+    /// Historical delta comparison if >= 2 benchmark runs exist.
     pub ab_comparison: Option<AiAbComparisonSnapshot>,
     /// Total benchmark runs stored in history.
     pub history_count: usize,
@@ -794,10 +779,6 @@ pub enum IpcResponse {
     ShellStatus(ShellStatusSnapshot),
     /// Reply to [`IpcRequest::Doctor`].
     Doctor(DoctorReport),
-    /// Reply to [`IpcRequest::GpuUnlockStatus`].
-    GpuUnlockStatus(GpuUnlockPreflight),
-    /// Reply to [`IpcRequest::GpuUnlockAction`].
-    GpuUnlockAction(GpuUnlockTransactionReport),
     /// Reply to [`IpcRequest::AiStatus`].
     AiStatus(AiStatusSnapshot),
     /// Reply to [`IpcRequest::AiBench`].

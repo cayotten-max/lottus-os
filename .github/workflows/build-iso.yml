@@ -81,7 +81,7 @@ jobs:
             bash -euo pipefail <<'CONTAINER_EOF'
               pacman -Syu --noconfirm --needed \
                 archiso git grep coreutils findutils fontconfig gtk-update-icon-cache noto-fonts noto-fonts-emoji \
-                cmake qt6-base qt6-declarative qt6-svg jq dconf curl sassc glib2 libxml2 which python-yaml xdg-utils
+                cmake qt6-base qt6-declarative qt6-svg jq dconf curl sassc glib2 libxml2 which python-yaml xdg-utils fastfetch
 
               echo "=== [1/8] Syntax check on scripts ==="
               bash -n /work/iso/profile/profiledef.sh
@@ -92,6 +92,9 @@ jobs:
               bash -n /work/packaging/system/lottus-enable-x86-64-v3
               bash -n /work/packaging/system/lottus-apply-performance
               bash -n /work/packaging/system/lottus-game-run
+              bash -n /work/packaging/system/lottus-load-optional-modules
+              bash -n /work/packaging/fastfetch/lottus-fastfetch.sh
+              bash -n /work/packaging/fastfetch/lottus-configure-shells
               bash -n /work/packaging/system-templates/ufw-lottus-rules.sh
               bash -n /work/packaging/store/polkit/lottus-store-pkexec-helper
               bash -n /work/packaging/update-center/polkit/lottus-update-pkexec-helper
@@ -133,26 +136,26 @@ jobs:
               curl -fsSL --max-time 15 -A "LottusStore/1.0" "https://odrs.gnome.org/1.0/reviews/api/ratings" \
                 | jq '{"com.obsproject.Studio": ."com.obsproject.Studio"}'
 
-              echo "=== [2/8] Phase 7 Atomic Safety Contract & CPU Mitigations ==="
-              if grep -niE "gpu[-_ ]?unlock" /work/iso/profile/packages.x86_64; then
-                echo "ERROR: Live ISO packages.x86_64 must NOT pre-install gpu-unlock by default!" >&2
+              echo "=== [2/8] Stage 3.6 Anti-Placebo, Security & Zero gpu-unlock Guardrails ==="
+              test ! -e /work/packaging/gpu-unlock
+              if grep -RniE "gpu[-_ ]?unlock" /work/iso /work/packaging/boot /work/packaging/plasma /work/packaging/system /work/packaging/calamares /work/packaging/systemd /work/packaging/fastfetch /work/packaging/update-center; then
+                echo "ERROR: Prohibited gpu-unlock reference found in base distro!" >&2
                 exit 1
               fi
-              if grep -niE "ananicy[-_ ]?cpp" /work/iso/profile/packages.x86_64 /work/iso/profile/airootfs/etc/systemd/system-preset/90-lottus.preset; then
-                echo "ERROR: ananicy-cpp is strictly prohibited alongside gamemode!" >&2
+              if grep -niE "ananicy[-_ ]?cpp|^neofetch$" /work/iso/profile/packages.x86_64 /work/iso/profile/airootfs/etc/systemd/system-preset/90-lottus.preset; then
+                echo "ERROR: ananicy-cpp or neofetch is strictly prohibited!" >&2
                 exit 1
               fi
-              if grep -RniE "gpu_unlock=1" /work/iso /work/packaging/boot /work/packaging/plasma /work/packaging/system; then
-                echo "ERROR: Boot/Plasma configs must NEVER force lottus.gpu_unlock=1!" >&2
+              if grep -RniE "mitigations=off|vm\.unprivileged_userfaultfd=1|intel_idle\.max_cstate=1|pcie_aspm\.policy=performance|__GL_VRR_ALLOWED=0|__GL_SYNC_TO_VBLANK=0" /work/iso /work/packaging/boot /work/packaging/plasma /work/packaging/system /work/packaging/calamares /work/packaging/systemd /work/packaging/fastfetch; then
+                echo "ERROR: Prohibited placebo or unsafe security flag detected!" >&2
                 exit 1
               fi
-              if grep -RniE "mitigations=off" /work/iso/profile/grub /work/iso/profile/syslinux /work/packaging/boot; then
-                echo "ERROR: mitigations=off is prohibited!" >&2
-                exit 1
-              fi
-              grep -Fq "lottus.gpu_unlock=0" /work/iso/profile/grub/grub.cfg
-              grep -Fq "lottus.gpu_unlock=0" /work/iso/profile/grub/loopback.cfg
-              grep -Fq "lottus.gpu_unlock=0" /work/iso/profile/syslinux/archiso_sys-linux.cfg
+              for bootcfg in /work/iso/profile/grub/grub.cfg /work/iso/profile/grub/loopback.cfg /work/iso/profile/syslinux/archiso_sys-linux.cfg /work/packaging/boot/grub/grub.default /work/packaging/calamares/lottus-calamares-postinstall; do
+                grep -Fq "nowatchdog" "${bootcfg}"
+              done
+              python3 -c 'import json, pathlib; json.loads(pathlib.Path("/work/packaging/fastfetch/config.jsonc").read_text(encoding="utf-8"))'
+              install -Dm644 /work/packaging/fastfetch/logo.txt /usr/share/lottus/fastfetch/logo.txt
+              fastfetch -c /work/packaging/fastfetch/config.jsonc --pipe true >/dev/null
 
               echo "=== [3/8] Verifying LF line endings ==="
               CR="$(printf "\r")"
@@ -274,7 +277,21 @@ jobs:
                 /tmp/lottus-iso-stage/airootfs/usr/local/bin/lottus-apply-performance \
                 /tmp/lottus-iso-stage/airootfs/usr/bin/lottus-game-run \
                 /tmp/lottus-iso-stage/airootfs/etc/systemd/zram-generator.conf \
+                /tmp/lottus-iso-stage/airootfs/usr/lib/sysctl.d/99-lottus-tuning.conf \
                 /tmp/lottus-iso-stage/airootfs/usr/lib/sysctl.d/99-lottus-zram.conf \
+                /tmp/lottus-iso-stage/airootfs/etc/systemd/system.conf.d/90-lottus-limits.conf \
+                /tmp/lottus-iso-stage/airootfs/etc/systemd/user.conf.d/90-lottus-limits.conf \
+                /tmp/lottus-iso-stage/airootfs/usr/lib/udev/rules.d/60-ioschedulers.rules \
+                /tmp/lottus-iso-stage/airootfs/etc/environment.d/90-lottus-nvidia-shaders.conf \
+                /tmp/lottus-iso-stage/airootfs/etc/pipewire/pipewire.conf.d/10-lottus-quantum.conf \
+                /tmp/lottus-iso-stage/airootfs/usr/lib/lottus/lottus-load-optional-modules \
+                /tmp/lottus-iso-stage/airootfs/usr/lib/systemd/system/lottus-optional-modules.service \
+                /tmp/lottus-iso-stage/airootfs/usr/share/lottus/fastfetch/logo.txt \
+                /tmp/lottus-iso-stage/airootfs/etc/skel/.config/fastfetch/config.jsonc \
+                /tmp/lottus-iso-stage/airootfs/usr/share/lottus/shell/lottus-fastfetch.sh \
+                /tmp/lottus-iso-stage/airootfs/usr/lib/lottus/lottus-configure-shells \
+                /tmp/lottus-iso-stage/airootfs/etc/pacman.d/hooks/98-lottus-shell-fastfetch.hook \
+                /tmp/lottus-iso-stage/airootfs/etc/skel/.zshrc \
                 /tmp/lottus-iso-stage/airootfs/etc/scx_loader/config.toml \
                 /tmp/lottus-iso-stage/airootfs/etc/systemd/system/scx_loader.service.d/10-lottus-sched-ext-fallback.conf \
                 /tmp/lottus-iso-stage/airootfs/etc/polkit-1/rules.d/50-lottus-scx-loader.rules \
@@ -513,7 +530,11 @@ jobs:
                   echo "FATAL: mitigations=off found in ${cfg}!" >&2
                   exit 1
                 fi
-                grep -Fq "lottus.gpu_unlock=0" "${cfg}"
+                if grep -Fiq "gpu_unlock" "${cfg}"; then
+                  echo "FATAL: gpu_unlock found in ${cfg}!" >&2
+                  exit 1
+                fi
+                grep -Fq "nowatchdog" "${cfg}"
                 grep -Fq "vmlinuz-linux-cachyos" "${cfg}"
                 grep -Fq "vmlinuz-linux-lts" "${cfg}"
               done
@@ -539,13 +560,24 @@ jobs:
               test -f "${AI}/usr/share/plasma/desktoptheme/WhiteSur-dark/metadata.json"
 
               echo "--- Installed core versions inside airootfs ---"
-              chroot "${AI}" /usr/bin/pacman -Q linux-cachyos linux-cachyos-headers linux-lts linux-lts-headers nvidia-open-dkms nvidia-utils cachyos-calamares-next firefox libva-nvidia-driver cachyos-gaming-meta proton-cachyos-slr wine-cachyos-opt umu-launcher pacman-contrib archlinux-appstream-data power-profiles-daemon xdg-desktop-portal-gtk xdg-utils os-prober dconf plasma-desktop scx-scheds scx-tools cpupower zram-generator gwenview snapper snap-pac grub-btrfs ufw
-              if chroot "${AI}" /usr/bin/pacman -Q ananicy-cpp >/dev/null 2>&1; then
-                echo "FATAL: ananicy-cpp leaked into airootfs alongside gamemode!" >&2
+              chroot "${AI}" /usr/bin/pacman -Q linux-cachyos linux-cachyos-headers linux-lts linux-lts-headers nvidia-open-dkms nvidia-utils cachyos-calamares-next cachyos-v3-mirrorlist cachyos-v4-mirrorlist fastfetch firefox libva-nvidia-driver cachyos-gaming-meta proton-cachyos-slr wine-cachyos-opt umu-launcher pacman-contrib archlinux-appstream-data power-profiles-daemon xdg-desktop-portal-gtk xdg-utils os-prober dconf plasma-desktop scx-scheds scx-tools cpupower zram-generator gwenview snapper snap-pac grub-btrfs ufw
+              if chroot "${AI}" /usr/bin/pacman -Q ananicy-cpp >/dev/null 2>&1 || chroot "${AI}" /usr/bin/pacman -Q neofetch >/dev/null 2>&1; then
+                echo "FATAL: ananicy-cpp or neofetch leaked into airootfs!" >&2
                 exit 1
               fi
               grep -Fq "compression-algorithm = lz4" "${AI}/etc/systemd/zram-generator.conf"
               grep -Fq "vm.swappiness = 100" "${AI}/usr/lib/sysctl.d/99-lottus-zram.conf"
+              grep -Fq "kernel.split_lock_mitigate = 0" "${AI}/usr/lib/sysctl.d/99-lottus-tuning.conf"
+              grep -Fq "vm.max_map_count = 1048576" "${AI}/usr/lib/sysctl.d/99-lottus-tuning.conf"
+              grep -Fq "net.ipv4.tcp_congestion_control = bbr" "${AI}/usr/lib/sysctl.d/99-lottus-tuning.conf"
+              grep -Fq "DefaultLimitNOFILE=2048:2097152" "${AI}/etc/systemd/system.conf.d/90-lottus-limits.conf"
+              grep -Fq "DefaultLimitNOFILE=1024:1048576" "${AI}/etc/systemd/user.conf.d/90-lottus-limits.conf"
+              grep -Fq "__GL_SHADER_DISK_CACHE_SIZE=10737418240" "${AI}/etc/environment.d/90-lottus-nvidia-shaders.conf"
+              grep -Fq "default.clock.min-quantum   = 256" "${AI}/etc/pipewire/pipewire.conf.d/10-lottus-quantum.conf"
+              test -f "${AI}/usr/lib/udev/rules.d/60-ioschedulers.rules"
+              test ! -e "${AI}/usr/lib/modules-load.d/lottus-ntsync.conf"
+              grep -Fq "/usr/share/lottus/shell/lottus-fastfetch.sh" "${AI}/etc/skel/.bashrc"
+              grep -Fq "/usr/share/lottus/shell/lottus-fastfetch.sh" "${AI}/etc/skel/.zshrc"
               grep -Fq 'default_sched = "scx_lavd"' "${AI}/etc/scx_loader/config.toml"
               grep -Fq "ConditionPathExists=/sys/kernel/sched_ext" "${AI}/etc/systemd/system/scx_loader.service.d/10-lottus-sched-ext-fallback.conf"
               test -f "${AI}/etc/polkit-1/rules.d/50-lottus-scx-loader.rules"
@@ -604,7 +636,7 @@ jobs:
                 exit 1
               }
 
-              for exec_bin in /usr/bin/lottusd /usr/bin/lottus /usr/bin/lottus-game-run /usr/bin/lottus-store /usr/bin/lottus-store-backend /usr/bin/lottus-welcome /usr/bin/lottus-welcome-autostart /usr/bin/lottus-update-center /usr/bin/lottus-update-pkexec-helper /usr/bin/lottus-gpu-unlock-ctl /usr/lib/lottus/lottus-store-pkexec-helper /usr/lib/lottus/lottus-calamares-postinstall /usr/lib/lottus/lottus-calamares-exec /usr/local/bin/lottus-install /usr/local/bin/lottus-first-boot-check /usr/local/bin/lottus-install-sf-rounded /usr/local/bin/lottus-enable-x86-64-v3 /usr/local/bin/lottus-apply-performance; do
+              for exec_bin in /usr/bin/lottusd /usr/bin/lottus /usr/bin/lottus-game-run /usr/bin/lottus-store /usr/bin/lottus-store-backend /usr/bin/lottus-welcome /usr/bin/lottus-welcome-autostart /usr/bin/lottus-update-center /usr/bin/lottus-update-pkexec-helper /usr/lib/lottus/lottus-store-pkexec-helper /usr/lib/lottus/lottus-calamares-postinstall /usr/lib/lottus/lottus-calamares-exec /usr/lib/lottus/lottus-load-optional-modules /usr/lib/lottus/lottus-configure-shells /usr/local/bin/lottus-install /usr/local/bin/lottus-first-boot-check /usr/local/bin/lottus-install-sf-rounded /usr/local/bin/lottus-enable-x86-64-v3 /usr/local/bin/lottus-apply-performance; do
                 if [[ ! -x "${AI}${exec_bin}" ]]; then
                   echo "FATAL: ${exec_bin} is missing or NOT executable (+x) in airootfs!" >&2
                   exit 1
@@ -641,8 +673,9 @@ jobs:
               chroot "${AI}" /usr/bin/lottus-store-backend update-center-status | head -c 380 && echo ""
               chroot "${AI}" /usr/bin/lottus-store-backend gaming-status --offline | head -c 360 && echo ""
               chroot "${AI}" /usr/bin/lottus-store-backend updates-check --offline | head -c 260 && echo ""
-              chroot "${AI}" /usr/bin/lottus --json gaming status | head -c 420 && echo ""
+              chroot "${AI}" /usr/bin/lottus --json gaming status | head -c 520 && echo ""
               chroot "${AI}" /usr/bin/lottus-game-run --dry-run -- true
+              chroot "${AI}" /usr/bin/fastfetch -c /etc/skel/.config/fastfetch/config.jsonc --pipe true
               df -h / /work
               cat "${AI}/usr/share/lottus/STORE_SOURCES_MANIFEST.txt"
 

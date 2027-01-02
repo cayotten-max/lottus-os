@@ -89,7 +89,7 @@ jobs:
           BUNDLE_NAME="lottus-os-linux-x86_64-${SAFE_VERSION}"
           STAGE_DIR="dist/${BUNDLE_NAME}"
 
-          mkdir -p "${STAGE_DIR}/bin" "${STAGE_DIR}/assets/wallpapers" "${STAGE_DIR}/packaging/systemd" "${STAGE_DIR}/packaging/vulkan" "${STAGE_DIR}/packaging/wayland" "${STAGE_DIR}/packaging/gpu-unlock"
+          mkdir -p "${STAGE_DIR}/bin" "${STAGE_DIR}/assets/wallpapers" "${STAGE_DIR}/packaging/systemd" "${STAGE_DIR}/packaging/vulkan" "${STAGE_DIR}/packaging/wayland"
 
           BINARIES=(
             lottusd
@@ -120,16 +120,10 @@ jobs:
           install -m 0644 packaging/wayland/lottus.desktop "${STAGE_DIR}/packaging/wayland/lottus.desktop"
           install -m 0755 packaging/wayland/lottus-session "${STAGE_DIR}/packaging/wayland/lottus-session"
           install -m 0644 packaging/wayland/lottus-compositor.kdl "${STAGE_DIR}/packaging/wayland/lottus-compositor.kdl"
-          install -m 0644 packaging/gpu-unlock/PKGBUILD "${STAGE_DIR}/packaging/gpu-unlock/PKGBUILD"
-          install -m 0644 packaging/gpu-unlock/dkms.conf "${STAGE_DIR}/packaging/gpu-unlock/dkms.conf"
-          install -m 0644 packaging/gpu-unlock/99-lottus-gpu-unlock-disabled.conf "${STAGE_DIR}/packaging/gpu-unlock/99-lottus-gpu-unlock-disabled.conf"
-          install -m 0755 packaging/gpu-unlock/lottus-gpu-unlock-ctl "${STAGE_DIR}/packaging/gpu-unlock/lottus-gpu-unlock-ctl"
-          install -m 0644 packaging/gpu-unlock/Makefile "${STAGE_DIR}/packaging/gpu-unlock/Makefile"
-          install -m 0644 packaging/gpu-unlock/lottus_gpu_unlock.c "${STAGE_DIR}/packaging/gpu-unlock/lottus_gpu_unlock.c"
 
           (
             cd "${STAGE_DIR}"
-            find bin assets/wallpapers packaging/systemd packaging/vulkan packaging/wayland packaging/gpu-unlock -type f | LC_ALL=C sort | xargs sha256sum > SHA256SUMS
+            find bin assets/wallpapers packaging/systemd packaging/vulkan packaging/wayland -type f | LC_ALL=C sort | xargs sha256sum > SHA256SUMS
           )
 
           tar --zstd -cf "dist/${BUNDLE_NAME}.tar.zst" -C dist "${BUNDLE_NAME}"

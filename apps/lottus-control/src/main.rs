@@ -21,9 +21,7 @@ use lottus_control_core::{
     LocalAiServiceKind, SchedulerController, SchedulerEngine, TelemetryCollector, TelemetryHistory,
     TelemetrySample, probe_host_ai_runtimes_async, run_fp16_benchmark_async,
 };
-use lottus_core::{
-    DisplayInfo, GpuTelemetry, GpuUnlockAction, OS_NAME, SchedulerProfile, ThemeMode,
-};
+use lottus_core::{DisplayInfo, GpuTelemetry, OS_NAME, SchedulerProfile, ThemeMode};
 use lottus_motion::{MotionClock, RestThresholds, Spring, SpringConfig};
 use lottus_ui_kit::{
     AnimatedTheme, BadgeTone, ButtonVariant, DEFAULT_SIDEBAR_WIDTH, WallpaperCatalog, WallpaperId,
@@ -45,7 +43,7 @@ pub enum ControlTab {
     Displays,
     /// Tab 3: `sched_ext` (`scx_lavd`, `scx_rusty`, `BORE`) & performance mode.
     Performance,
-    /// Tab 4: Ollama, `llama.cpp`, `ComfyUI` & Phase 7 atomic **`lottus-gpu-unlock`**.
+    /// Tab 4: Ollama, `llama.cpp`, `ComfyUI` & FP16 Benchmark.
     AiLocal,
     /// Tab 5: 165Hz Dark/Light theme & 4 bundled 4K SVG wallpapers.
     Appearance,
@@ -78,7 +76,7 @@ impl ControlTab {
             Self::Hardware => "Hardware & GPU",
             Self::Displays => "Displays & HDR",
             Self::Performance => "Performance & sched_ext",
-            Self::AiLocal => "AI Hub & GPU Unlock",
+            Self::AiLocal => "AI Hub",
             Self::Appearance => "Aparência",
         }
     }
@@ -131,10 +129,6 @@ pub enum Message {
     RunQuickBenchmark,
     /// Delivery of completed FP16 benchmark result from background worker.
     BenchmarkFinished(Result<Fp16BenchmarkResult, String>),
-    /// Toggle safe `--dry-run` simulation mode for atomic `gpu-unlock` actions.
-    ToggleGpuUnlockDryRun(bool),
-    /// Execute an atomic Phase 7 **`lottus-gpu-unlock`** action (`Enable`, `Disable`, `Rollback`).
-    TriggerGpuUnlockAction(GpuUnlockAction),
     /// Toggle Dark (**Purple Obsidian**) / Light (**Lotus Mist**) at 165Hz.
     ToggleTheme,
     /// Select one of the 4 bundled authorial 4K SVG wallpapers.
@@ -159,7 +153,7 @@ pub struct LottusControlApp {
     pub selected_display_id: String,
     /// `sched_ext`/`BORE` controller integrated with `lottus_core::SchedulerBackend`.
     pub scheduler_ctrl: SchedulerController,
-    /// Local AI services (`Ollama`, `llama.cpp`, `ComfyUI`) & Phase 7 atomic **`lottus-gpu-unlock`**.
+    /// Local AI services (`Ollama`, `llama.cpp`, `ComfyUI`) & execution profiles.
     pub ai_hub: AiConfigManager,
     /// Discovered local AI runtimes (`Ollama`, `ComfyUI`, `llama.cpp`).
     pub ai_runtimes: Vec<LocalAiRuntimeStatus>,
@@ -169,8 +163,6 @@ pub struct LottusControlApp {
     pub bench_history: Vec<Fp16BenchmarkResult>,
     /// `true` while an asynchronous FP16 benchmark task is running off-thread.
     pub bench_running: bool,
-    /// When `true`, atomic `gpu-unlock` actions execute in non-destructive `--dry-run` preview mode.
-    pub gpu_unlock_dry_run: bool,
     /// 165Hz animated theme.
     pub theme: AnimatedTheme,
     /// Bundled 4K authorial wallpaper catalog.
@@ -205,7 +197,7 @@ impl LottusControlApp {
     }
 
     /// Initializes **`Lottus Control`** with an explicit [`TelemetryCollector`] and isolated
-    /// simulated display/scheduler/gpu-unlock controllers (used by deterministic headless tests).
+    /// simulated display/scheduler/AI controllers (used by deterministic headless tests).
     pub fn boot_with_collector(collector: TelemetryCollector) -> (Self, Task<Message>) {
         Self::boot_with_controllers(
             collector,
@@ -247,7 +239,6 @@ impl LottusControlApp {
             bench_store,
             bench_history,
             bench_running: false,
-            gpu_unlock_dry_run: true,
             theme: AnimatedTheme::new(ThemeMode::Dark),
             wallpapers: WallpaperCatalog::bundled(),
             active_wallpaper: WallpaperId::ObsidianLotus,
@@ -362,15 +353,6 @@ impl LottusControlApp {
                 }
             }
             Message::BenchmarkFinished(res) => self.handle_benchmark_finished(res),
-            Message::ToggleGpuUnlockDryRun(on) => {
-                self.gpu_unlock_dry_run = on;
-                self.status_message = if on {
-                    "GPU Unlock em modo Simulação Segura (--dry-run).".to_owned()
-                } else {
-                    "GPU Unlock em modo Transação Atômica Real (com backup automático).".to_owned()
-                };
-            }
-            Message::TriggerGpuUnlockAction(action) => self.handle_gpu_unlock_action(action),
             Message::ToggleTheme => {
                 let next = self.theme.toggle();
                 self.status_message =
@@ -541,11 +523,9 @@ impl LottusControlApp {
             },
             |s| (s.gpu.clone(), s.gpu_source.is_real_nvml()),
         );
-        let unlock_state = self.ai_hub.gpu_unlock_preflight(Some(&gpu.name)).state;
         let opts = BenchmarkRunOptions {
             quick: true,
             has_real_nvidia_gpu: is_real_nvml,
-            gpu_unlock_state: unlock_state,
         };
         Task::perform(
             async move {
@@ -707,21 +687,6 @@ impl LottusControlApp {
         }
     }
 
-    fn handle_gpu_unlock_action(&mut self, action: GpuUnlockAction) {
-        let gpu_model = self.latest_sample.as_ref().map(|s| s.gpu.name.as_str());
-        match self
-            .ai_hub
-            .apply_gpu_unlock_action(action, self.gpu_unlock_dry_run, gpu_model)
-        {
-            Ok(report) => {
-                self.status_message = report.summary;
-            }
-            Err(err) => {
-                self.status_message = format!("GPU Unlock bloqueado: {err}");
-            }
-        }
-    }
-
     fn select_scheduler_profile(&mut self, profile: SchedulerProfile) {
         match self.scheduler_ctrl.select_profile(profile) {
             Ok(_) => {
@@ -813,7 +778,7 @@ mod tests {
     }
 
     #[test]
-    fn control_app_updates_individual_monitor_settings_ai_kv_and_atomic_gpu_unlock() {
+    fn control_app_updates_individual_monitor_settings_ai_kv_and_benchmark() {
         let (mut app, _task) =
             LottusControlApp::boot_with_collector(TelemetryCollector::simulated("test"));
 
@@ -835,29 +800,10 @@ mod tests {
         assert_eq!(secondary.sdr_brightness_nits, 300);
         assert!(!secondary.vrr_enabled);
 
-        // AI Hub toggles & Phase 7 Atomic GPU Unlock (starts strictly disabled opt-in + dry-run ON).
+        // AI Hub toggles
         let _ = app.update(Message::ToggleAiService(LocalAiServiceKind::ComfyUi, true));
         let _ = app.update(Message::CycleAiKvFormat(LocalAiServiceKind::Ollama));
         assert!(app.ai_hub.services()[2].enabled);
-        assert!(app.gpu_unlock_dry_run);
-        assert!(!app.ai_hub.gpu_unlock_preflight(None).state.is_active());
-
-        // Dry-run enable previews plan without activating
-        let _ = app.update(Message::TriggerGpuUnlockAction(GpuUnlockAction::Enable));
-        assert!(!app.ai_hub.gpu_unlock_preflight(None).state.is_active());
-        assert!(
-            app.ai_hub
-                .gpu_unlock_last_transaction()
-                .is_some_and(|tx| tx.dry_run && !tx.applied)
-        );
-
-        // Explicit live opt-in enable -> emergency rollback back to safe disabled state -> GPU Idle
-        let _ = app.update(Message::ToggleGpuUnlockDryRun(false));
-        let _ = app.update(Message::TriggerGpuUnlockAction(GpuUnlockAction::Enable));
-        assert!(app.ai_hub.gpu_unlock_preflight(None).state.is_active());
-
-        let _ = app.update(Message::TriggerGpuUnlockAction(GpuUnlockAction::Rollback));
-        assert!(!app.ai_hub.gpu_unlock_preflight(None).state.is_active());
 
         // AI Hub execution profiles & off-thread quick FP16 benchmark state flow
         let _ = app.update(Message::SelectAiProfile(AiExecutionProfile::MaxVram));
@@ -880,7 +826,6 @@ mod tests {
             BenchmarkRunOptions {
                 quick: true,
                 has_real_nvidia_gpu: false,
-                gpu_unlock_state: lottus_core::GpuUnlockState::Disabled,
             },
             &sample_gpu,
         );

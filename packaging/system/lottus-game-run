@@ -7,8 +7,7 @@
 # Guardrails (Zero Bloat / Zero Placebo):
 #   - Uses Feral GameMode (`gamemoderun`) and NEVER installs or pairs `ananicy-cpp`.
 #   - Dynamically detects NVIDIA (`/sys/module/nvidia`, respecting `nomodeset`) to apply safe
-#     shader disk cache & NVAPI flags while falling back cleanly on AMD/Intel GPUs.
-#   - Strictly respects opt-in `lottus.gpu_unlock=0` (never alters kernel or modprobe configs).
+#     shader disk cache (10 GB) & NVAPI flags while falling back cleanly on AMD/Intel GPUs.
 #   - Optional MangoHud overlay when `LOTTUS_HUD=1` and `mangohud` is installed.
 #   - Activates `scx_loader` (`scx_lavd` Gaming mode, only when `/sys/kernel/sched_ext` exists)
 #     and `power-profiles-daemon` (`performance`) during the session, restoring previous states
@@ -108,11 +107,13 @@ NVIDIA_ENV_PREVIEW=()
 
 if [[ "${GPU_MODE}" == "nvidia" ]]; then
   export __GL_SHADER_DISK_CACHE="${__GL_SHADER_DISK_CACHE:-1}"
+  export __GL_SHADER_DISK_CACHE_SIZE="${__GL_SHADER_DISK_CACHE_SIZE:-10737418240}"
   export __GL_SHADER_DISK_CACHE_SKIP_CLEANUP="${__GL_SHADER_DISK_CACHE_SKIP_CLEANUP:-1}"
   export PROTON_ENABLE_NVAPI="${PROTON_ENABLE_NVAPI:-1}"
   export DXVK_NVAPI_ALLOW_OTHER_DRIVERS="${DXVK_NVAPI_ALLOW_OTHER_DRIVERS:-0}"
   NVIDIA_ENV_PREVIEW=(
     "__GL_SHADER_DISK_CACHE=${__GL_SHADER_DISK_CACHE}"
+    "__GL_SHADER_DISK_CACHE_SIZE=${__GL_SHADER_DISK_CACHE_SIZE}"
     "__GL_SHADER_DISK_CACHE_SKIP_CLEANUP=${__GL_SHADER_DISK_CACHE_SKIP_CLEANUP}"
     "PROTON_ENABLE_NVAPI=${PROTON_ENABLE_NVAPI}"
     "DXVK_NVAPI_ALLOW_OTHER_DRIVERS=${DXVK_NVAPI_ALLOW_OTHER_DRIVERS}"

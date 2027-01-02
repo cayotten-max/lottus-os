@@ -1,7 +1,6 @@
 //! Runtime backend operations for **Lottus Update Center** (`update-center-status`,
 //! `update-center-upgrade-system`, `update-center-snapshot-create`,
-//! `update-center-snapshot-rollback`, `update-center-toggle-gpu-unlock`,
-//! `update-center-enable-v3`) — `#![forbid(unsafe_code)]`.
+//! `update-center-snapshot-rollback`, `update-center-enable-v3`) — `#![forbid(unsafe_code)]`.
 
 use std::fs;
 use std::path::Path;
@@ -38,11 +37,9 @@ pub struct SystemHealthDiagnostics {
     pub power_summary: String,
     /// Kernel command line (`/proc/cmdline`).
     pub cmdline: String,
-    /// `true` if `lottus.gpu_unlock=1` is active in `/proc/cmdline` or `/etc/default/grub`.
-    pub gpu_unlock_enabled: bool,
     /// `true` if CPU supports `x86-64-v3` (AVX2) according to `lottus-enable-x86-64-v3 --dry-run`.
     pub x86_64_v3_supported: bool,
-    /// `true` if `[cachyos-v3]` is already enabled in `/etc/pacman.conf`.
+    /// `true` if `[cachyos-v3]` (or `v4`/`znver4`) is already enabled in `/etc/pacman.conf`.
     pub x86_64_v3_enabled: bool,
     /// Ready-to-copy formatted diagnostic report text.
     pub copy_report: String,
@@ -163,14 +160,14 @@ pub fn run_update_center_status() -> UpdateCenterStatusResponse {
     let power_summary = format!("Perfil: {profile} • Governor: {gov}");
     let cmdline = fs::read_to_string("/proc/cmdline")
         .map_or_else(|_| "indisponível".to_owned(), |s| s.trim().to_owned());
-    let gpu_unlock_enabled = cmdline.contains("lottus.gpu_unlock=1");
 
     let v3_out = run_cmd_stdout("/usr/local/bin/lottus-enable-x86-64-v3", &["--dry-run"])
         .unwrap_or_default();
     let x86_64_v3_supported =
         v3_out.contains("dry_run_v3_supported") || v3_out.contains("SUPORTADO");
-    let x86_64_v3_enabled =
-        fs::read_to_string("/etc/pacman.conf").is_ok_and(|c| c.contains("[cachyos-v3]"));
+    let x86_64_v3_enabled = fs::read_to_string("/etc/pacman.conf").is_ok_and(|c| {
+        c.contains("[cachyos-v3]") || c.contains("[cachyos-v4]") || c.contains("[cachyos-znver4]")
+    });
 
     let copy_report = format!(
         "=== LottusOS 1.0 Obsidian — Relatório de Saúde ===\n\
@@ -182,17 +179,9 @@ pub fn run_update_center_status() -> UpdateCenterStatusResponse {
          Snapshots Btrfs: {}\n\
          Firewall: {ufw_status}\n\
          Energia: {power_summary}\n\
-         gpu-unlock: {}\n\
-         x86-64-v3: suportado={} | ativo={}\n\
+         Repositórios CPU otimizados (v3/v4/znver4): suportado={x86_64_v3_supported} | ativo={x86_64_v3_enabled}\n\
          cmdline: {cmdline}\n",
         snapshots.len(),
-        if gpu_unlock_enabled {
-            "Ativado (opt-in)"
-        } else {
-            "Desativado (padrão 0)"
-        },
-        x86_64_v3_supported,
-        x86_64_v3_enabled
     );
 
     UpdateCenterStatusResponse {
@@ -210,7 +199,6 @@ pub fn run_update_center_status() -> UpdateCenterStatusResponse {
             ufw_status,
             power_summary,
             cmdline,
-            gpu_unlock_enabled,
             x86_64_v3_supported,
             x86_64_v3_enabled,
             copy_report,
@@ -316,26 +304,6 @@ pub fn run_update_center_snapshot_rollback(id: u32) -> StoreResult<()> {
         "Rollback para o snapshot #{id} preparado com sucesso. Reinicie o computador para carregar o estado restaurado."
     );
     append_history("Rollback Btrfs", "ok", &msg);
-    emit_progress("done", 100, msg);
-    Ok(())
-}
-
-/// Toggles opt-in `lottus-gpu-unlock` on installed systems after an automatic Btrfs snapshot.
-pub fn run_update_center_toggle_gpu_unlock(enable: bool) -> StoreResult<()> {
-    let _ = run_update_helper(
-        &UpdateHelperAction::ToggleGpuUnlock(enable),
-        if enable {
-            "Criando snapshot Btrfs e habilitando lottus-gpu-unlock (opt-in)..."
-        } else {
-            "Criando snapshot Btrfs e desativando lottus-gpu-unlock (padrão 0)..."
-        },
-    )?;
-    let msg = if enable {
-        "lottus-gpu-unlock ativado (lottus.gpu_unlock=1) com snapshot prévio. Reinicie para aplicar."
-    } else {
-        "lottus-gpu-unlock desativado (lottus.gpu_unlock=0) com snapshot prévio. Reinicie para aplicar."
-    };
-    append_history("GPU Unlock (Opt-in)", "ok", msg);
     emit_progress("done", 100, msg);
     Ok(())
 }

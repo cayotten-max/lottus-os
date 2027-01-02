@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# LottusOS 1.0 Obsidian — Persistent Desktop / Gaming Performance Profile Applier
-# Compatible with linux-cachyos, linux-lts, and BIOS Unlock Turbo Boost (e.g. Xeon E5-2690 v3):
-#   - Activates freedesktop `performance` profile via powerprofilesctl (Plasma 6 powerdevil native)
-#   - Sets CPU cpufreq scaling_governor=performance on all cores via cpupower or sysfs fallback
-#   - Sets energy_performance_preference=performance when exposed by the CPU driver
+# LottusOS 1.0 Obsidian — Persistent Desktop / Notebook Power Profile Applier
+# Compatible with linux-cachyos, linux-lts, and BIOS Turbo Boost:
+#   - Detects form factor (Desktop vs. Notebook via /etc/lottus/hardware-tuning.env or /sys/class/power_supply/*)
+#   - Desktop: activates `performance` profile via powerprofilesctl, cpupower frequency-set -g performance,
+#     sysfs scaling_governor=performance & energy_performance_preference=performance
+#   - Notebook (battery detected): activates `balanced` profile via powerprofilesctl to preserve battery/thermals
 #   - NEVER disables CPU Turbo Boost (leaves no_turbo untouched) and NEVER writes MSRs or undervolts
-#   - NEVER overrides lottus.gpu_unlock=0 (stays opt-in) or duplicates 99-lottus-gaming-audio.conf
 
 set -euo pipefail
 
@@ -18,14 +18,45 @@ log() {
   echo "[lottus-performance] $*"
 }
 
-apply_power_profile() {
-  if command -v powerprofilesctl >/dev/null 2>&1; then
-    if [[ "${DRY_RUN}" -eq 1 ]]; then
-      log "DRY-RUN: powerprofilesctl set performance"
+detect_form_factor() {
+  if [[ -r /etc/lottus/hardware-tuning.env ]]; then
+    local configured
+    configured="$(awk -F= '/^LOTTUS_FORM_FACTOR=/{print $2; exit}' /etc/lottus/hardware-tuning.env 2>/dev/null || true)"
+    if [[ "${configured}" == "laptop" || "${configured}" == "desktop" ]]; then
+      printf '%s' "${configured}"
       return 0
     fi
-    if powerprofilesctl set performance 2>/dev/null; then
-      log "Power profile set to 'performance' via powerprofilesctl."
+  fi
+
+  local ps
+  for ps in /sys/class/power_supply/*; do
+    [[ -d "${ps}" ]] || continue
+    if [[ "$(basename "${ps}")" == BAT* ]] || [[ "$(cat "${ps}/type" 2>/dev/null || true)" == "Battery" ]]; then
+      printf 'laptop'
+      return 0
+    fi
+  done
+
+  printf 'desktop'
+}
+
+FORM_FACTOR="$(detect_form_factor)"
+
+apply_power_profile() {
+  local target_profile="$1"
+  if command -v powerprofilesctl >/dev/null 2>&1; then
+    if [[ "${DRY_RUN}" -eq 1 ]]; then
+      log "DRY-RUN: powerprofilesctl set ${target_profile}"
+      return 0
+    fi
+    if [[ "${target_profile}" == "performance" ]]; then
+      if powerprofilesctl set performance 2>/dev/null; then
+        log "Power profile set to 'performance' via powerprofilesctl."
+      else
+        log "powerprofilesctl could not switch profile (likely container/VM without platform_profile); continuing cleanly."
+      fi
+    elif powerprofilesctl set balanced 2>/dev/null; then
+      log "Power profile set to 'balanced' via powerprofilesctl."
     else
       log "powerprofilesctl could not switch profile (likely container/VM without platform_profile); continuing cleanly."
     fi
@@ -78,7 +109,12 @@ apply_epp() {
   fi
 }
 
-apply_power_profile
-apply_cpu_governor
-apply_epp
-log "Desktop/Gaming Maximum Performance profile applied cleanly (Turbo Boost untouched)."
+if [[ "${FORM_FACTOR}" == "laptop" ]]; then
+  apply_power_profile "balanced"
+  log "Notebook battery detected — applied balanced profile cleanly (Turbo Boost untouched)."
+else
+  apply_power_profile "performance"
+  apply_cpu_governor
+  apply_epp
+  log "Desktop/Gaming Maximum Performance profile applied cleanly (Turbo Boost untouched)."
+fi

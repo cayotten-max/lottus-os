@@ -6,6 +6,7 @@ enable sddm.service
 enable lottus-font-cache.service
 enable lottus-pacman-init.service
 enable lottus-performance.service
+enable lottus-optional-modules.service
 enable power-profiles-daemon.service
 enable lottusd.service
 enable rtkit-daemon.service

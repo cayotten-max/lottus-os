@@ -63,7 +63,7 @@ check_cpuinfo_avx2() {
 }
 
 is_v3_enabled() {
-  [[ -f "${PACMAN_CONF}" ]] && grep -Eq '^[[:space:]]*\[cachyos-v3\]' "${PACMAN_CONF}"
+  [[ -f "${PACMAN_CONF}" ]] && grep -Eq '^[[:space:]]*\[cachyos-(v3|v4|znver4)\]' "${PACMAN_CONF}"
 }
 
 LD_OK=0

@@ -9,7 +9,8 @@
 #   - CachyOS-inspired safe gaming/audio sysctl, limits, udev rules, environment defaults & x86-64-v3 helper
 #   - Anti-breakage post-install templates (Snapper, grub-btrfs, UFW) under /usr/share/lottus/system-templates/
 #   - Plymouth Purple Obsidian (100% font-free RGBA8 PNG sprites) & GRUB Purple Obsidian
-#   - Lean Rust binaries by default: lottusd, lottus (CLI), lottus-store & opt-in Phase 7 gpu-unlock
+#   - Lean Rust binaries by default: lottusd, lottus (CLI), lottus-store-backend + Qt 6/QML Store, Welcome & Update Center
+#   - Post-install hardware tuning (v3/v4/znver4, NTSYNC, NOFILE, 10 GB NVIDIA Shader Cache, PipeWire floor, Fastfetch)
 #   - Legacy duplicated GUI apps (lottus-control/fps/music/view/files) and niri configs stay isolated out of default ISO
 
 set -euo pipefail
@@ -76,12 +77,16 @@ mkdir -p \
   "${AIROOTFS}/usr/share/sddm/themes/breeze" \
   "${AIROOTFS}/usr/share/lottus/store" \
   "${AIROOTFS}/usr/share/lottus/wallpapers" \
-  "${AIROOTFS}/usr/share/lottus/packaging/gpu-unlock" \
+  "${AIROOTFS}/usr/share/lottus/fastfetch" \
+  "${AIROOTFS}/usr/share/lottus/shell" \
   "${AIROOTFS}/usr/share/lottus/system-templates" \
   "${AIROOTFS}/usr/share/lottus/legacy-niri" \
   "${AIROOTFS}/usr/share/lottus/reference" \
   "${AIROOTFS}/etc/systemd/system" \
   "${AIROOTFS}/etc/systemd/system/scx_loader.service.d" \
+  "${AIROOTFS}/etc/systemd/system.conf.d" \
+  "${AIROOTFS}/etc/systemd/user.conf.d" \
+  "${AIROOTFS}/etc/pipewire/pipewire.conf.d" \
   "${AIROOTFS}/etc/scx_loader" \
   "${AIROOTFS}/etc/polkit-1/rules.d" \
   "${AIROOTFS}/etc/modprobe.d" \
@@ -93,6 +98,7 @@ mkdir -p \
   "${AIROOTFS}/etc/sddm.conf.d" \
   "${AIROOTFS}/etc/dconf/profile" \
   "${AIROOTFS}/etc/dconf/db/local.d" \
+  "${AIROOTFS}/etc/skel/.config/fastfetch" \
   "${AIROOTFS}/etc/skel/.config/Kvantum" \
   "${AIROOTFS}/etc/skel/.config/gtk-3.0" \
   "${AIROOTFS}/etc/skel/.config/gtk-4.0" \
@@ -123,6 +129,12 @@ install -Dm644 "${REPO_ROOT}/packaging/systemd/lottus-pacman-init.service" \
   "${AIROOTFS}/usr/lib/systemd/system/lottus-pacman-init.service"
 install -Dm644 "${REPO_ROOT}/packaging/systemd/lottus-performance.service" \
   "${AIROOTFS}/usr/lib/systemd/system/lottus-performance.service"
+install -Dm644 "${REPO_ROOT}/packaging/systemd/lottus-optional-modules.service" \
+  "${AIROOTFS}/usr/lib/systemd/system/lottus-optional-modules.service"
+install -Dm644 "${REPO_ROOT}/packaging/systemd/90-lottus-system-limits.conf" \
+  "${AIROOTFS}/etc/systemd/system.conf.d/90-lottus-limits.conf"
+install -Dm644 "${REPO_ROOT}/packaging/systemd/90-lottus-user-limits.conf" \
+  "${AIROOTFS}/etc/systemd/user.conf.d/90-lottus-limits.conf"
 install -Dm644 "${REPO_ROOT}/packaging/systemd/lottusd-user.service" \
   "${AIROOTFS}/usr/lib/systemd/user/lottusd-user.service"
 
@@ -292,15 +304,17 @@ done
 install -Dm644 "${REPO_ROOT}/packaging/vulkan/lottus_fps_layer.json" \
   "${AIROOTFS}/usr/share/vulkan/implicit_layer.d/lottus_fps_layer.json"
 
-# 7. Kernel, Gaming, Audio & Anti-Breakage Post-Install Templates
+# 7. Kernel, Gaming, Audio, PipeWire, NVIDIA Shader Cache, Fastfetch & Anti-Breakage Templates
 install -Dm644 "${REPO_ROOT}/packaging/kernel/linux-lottus/99-lottus-ntsync.rules" \
   "${AIROOTFS}/usr/lib/udev/rules.d/99-lottus-ntsync.rules"
-install -Dm644 "${REPO_ROOT}/packaging/kernel/linux-lottus/lottus-ntsync.conf" \
-  "${AIROOTFS}/usr/lib/modules-load.d/lottus-ntsync.conf"
+install -Dm755 "${REPO_ROOT}/packaging/system/lottus-load-optional-modules" \
+  "${AIROOTFS}/usr/lib/lottus/lottus-load-optional-modules"
 install -Dm644 "${REPO_ROOT}/packaging/kernel/linux-lottus/99-lottus-performance.conf" \
   "${AIROOTFS}/usr/lib/sysctl.d/99-lottus-performance.conf"
 install -Dm644 "${REPO_ROOT}/packaging/system/99-lottus-gaming-audio.conf" \
   "${AIROOTFS}/usr/lib/sysctl.d/99-lottus-gaming-audio.conf"
+install -Dm644 "${REPO_ROOT}/packaging/system/99-lottus-tuning.conf" \
+  "${AIROOTFS}/usr/lib/sysctl.d/99-lottus-tuning.conf"
 install -Dm644 "${REPO_ROOT}/packaging/system/99-lottus-zram.conf" \
   "${AIROOTFS}/usr/lib/sysctl.d/99-lottus-zram.conf"
 install -Dm644 "${REPO_ROOT}/packaging/system/scx_loader.toml" \
@@ -315,16 +329,34 @@ install -Dm644 "${REPO_ROOT}/packaging/system/20-lottus-audio.conf" \
   "${AIROOTFS}/etc/security/limits.d/20-lottus-audio.conf"
 install -Dm644 "${REPO_ROOT}/packaging/system/40-lottus-audio-hpet.rules" \
   "${AIROOTFS}/usr/lib/udev/rules.d/40-lottus-audio-hpet.rules"
-install -Dm644 "${REPO_ROOT}/packaging/system/60-lottus-ioschedulers.rules" \
-  "${AIROOTFS}/usr/lib/udev/rules.d/60-lottus-ioschedulers.rules"
+install -Dm644 "${REPO_ROOT}/packaging/system/60-ioschedulers.rules" \
+  "${AIROOTFS}/usr/lib/udev/rules.d/60-ioschedulers.rules"
 install -Dm644 "${REPO_ROOT}/packaging/system/99-lottus-cpu-dma-latency.rules" \
   "${AIROOTFS}/usr/lib/udev/rules.d/99-lottus-cpu-dma-latency.rules"
 install -Dm644 "${REPO_ROOT}/packaging/system/90-lottus-gaming.conf" \
   "${AIROOTFS}/etc/environment.d/90-lottus-gaming.conf"
+install -Dm644 "${REPO_ROOT}/packaging/system/90-lottus-nvidia-shaders.conf" \
+  "${AIROOTFS}/etc/environment.d/90-lottus-nvidia-shaders.conf"
+install -Dm644 "${REPO_ROOT}/packaging/system/10-lottus-pipewire-quantum.conf" \
+  "${AIROOTFS}/etc/pipewire/pipewire.conf.d/10-lottus-quantum.conf"
 install -Dm755 "${REPO_ROOT}/packaging/system/lottus-enable-x86-64-v3" \
   "${AIROOTFS}/usr/local/bin/lottus-enable-x86-64-v3"
 install -Dm755 "${REPO_ROOT}/packaging/system/lottus-apply-performance" \
   "${AIROOTFS}/usr/local/bin/lottus-apply-performance"
+
+# Official LottusOS Fastfetch theme & shell hooks (zero pacstrap conflict with bash /etc/skel/.bashrc)
+install -Dm644 "${REPO_ROOT}/packaging/fastfetch/logo.txt" \
+  "${AIROOTFS}/usr/share/lottus/fastfetch/logo.txt"
+install -Dm644 "${REPO_ROOT}/packaging/fastfetch/config.jsonc" \
+  "${AIROOTFS}/etc/skel/.config/fastfetch/config.jsonc"
+install -Dm644 "${REPO_ROOT}/packaging/fastfetch/lottus-fastfetch.sh" \
+  "${AIROOTFS}/usr/share/lottus/shell/lottus-fastfetch.sh"
+install -Dm755 "${REPO_ROOT}/packaging/fastfetch/lottus-configure-shells" \
+  "${AIROOTFS}/usr/lib/lottus/lottus-configure-shells"
+install -Dm644 "${REPO_ROOT}/packaging/fastfetch/98-lottus-shell-fastfetch.hook" \
+  "${AIROOTFS}/etc/pacman.d/hooks/98-lottus-shell-fastfetch.hook"
+install -Dm644 "${REPO_ROOT}/packaging/fastfetch/skel.zshrc" \
+  "${AIROOTFS}/etc/skel/.zshrc"
 
 # Post-install Btrfs/Snapper/grub-btrfs/UFW templates (NOT forced onto Live ISO squashfs/overlayfs)
 install -Dm644 "${REPO_ROOT}/packaging/system-templates/snapper-root.conf" \
@@ -352,17 +384,7 @@ install -Dm644 "${REPO_ROOT}/packaging/boot/grub/grub.default" \
 install -Dm755 "${REPO_ROOT}/iso/scripts/lottus-first-boot-check" \
   "${AIROOTFS}/usr/local/bin/lottus-first-boot-check"
 
-# 10. Phase 7 Atomic lottus-gpu-unlock DKMS Recipe & Control Tool (STRICTLY OPT-IN / DISABLED BY DEFAULT)
-install -Dm644 "${REPO_ROOT}/packaging/gpu-unlock/99-lottus-gpu-unlock-disabled.conf" \
-  "${AIROOTFS}/etc/modprobe.d/99-lottus-gpu-unlock-disabled.conf"
-install -Dm755 "${REPO_ROOT}/packaging/gpu-unlock/lottus-gpu-unlock-ctl" \
-  "${AIROOTFS}/usr/bin/lottus-gpu-unlock-ctl"
-cp -a "${REPO_ROOT}/packaging/gpu-unlock/." \
-  "${AIROOTFS}/usr/share/lottus/packaging/gpu-unlock/"
-rm -f "${AIROOTFS}/etc/modules-load.d/lottus-gpu-unlock.conf" \
-  "${AIROOTFS}/usr/lib/modules-load.d/lottus-gpu-unlock.conf"
-
-# 11. Active LottusOS Binaries (Rust backend/CLI + Native Qt 6/QML Store, Welcome & Update Center)
+# 10. Active LottusOS Binaries (Rust backend/CLI + Native Qt 6/QML Store, Welcome & Update Center)
 if [[ -n "${BIN_DIR}" ]]; then
   BINARIES=(
     lottusd

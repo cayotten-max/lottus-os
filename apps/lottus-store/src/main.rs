@@ -32,7 +32,7 @@ use crate::ops::{
 use crate::update_center_ops::{
     run_update_center_enable_v3, run_update_center_snapshot_create,
     run_update_center_snapshot_rollback, run_update_center_status,
-    run_update_center_toggle_gpu_unlock, run_update_center_upgrade_system,
+    run_update_center_upgrade_system,
 };
 use crate::welcome_ops::{
     run_welcome_apply, run_welcome_catalog, run_welcome_plan, run_welcome_skip,
@@ -237,12 +237,6 @@ enum Commands {
         #[arg(long)]
         id: u32,
     },
-    /// Toggle opt-in `lottus-gpu-unlock` (`--enable true/false`) with automatic Btrfs snapshot.
-    UpdateCenterToggleGpuUnlock {
-        /// Enable (`true`) or disable (`false`).
-        #[arg(long, action = clap::ArgAction::Set)]
-        enable: bool,
-    },
     /// Enable opt-in `[cachyos-v3]` after AVX2 dry-run check and automatic Btrfs snapshot.
     UpdateCenterEnableV3,
 }
@@ -386,9 +380,6 @@ async fn dispatch(cmd: Commands) -> Result<(), String> {
         Commands::UpdateCenterSnapshotRollback { id } => {
             run_update_center_snapshot_rollback(id).map_err(|e| e.to_string())
         }
-        Commands::UpdateCenterToggleGpuUnlock { enable } => {
-            run_update_center_toggle_gpu_unlock(enable).map_err(|e| e.to_string())
-        }
         Commands::UpdateCenterEnableV3 => run_update_center_enable_v3().map_err(|e| e.to_string()),
     }
 }
@@ -499,15 +490,6 @@ mod tests {
                 "update-center-snapshot-rollback",
                 "--id",
                 "4"
-            ])
-            .is_ok()
-        );
-        assert!(
-            Cli::try_parse_from([
-                "lottus-store-backend",
-                "update-center-toggle-gpu-unlock",
-                "--enable",
-                "false"
             ])
             .is_ok()
         );

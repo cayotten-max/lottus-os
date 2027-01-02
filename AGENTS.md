@@ -1,91 +1,99 @@
-# AGENTS.md — Diretrizes, Arquitetura e Guardrails do LottusOS
+# AGENTS.md — Diretrizes, Arquitetura, Política Anti-Placebo & Roadmap Vivo do LottusOS
 
-Este documento define as regras imutáveis do projeto **LottusOS 1.0 Obsidian** (`cayotten-max/lottus-os`). Qualquer agente ou desenvolvedor atuando neste repositório deve preservar integralmente todos os guardrails abaixo.
+Este documento define as regras imutáveis, a política anti-placebo e o roadmap vivo do **LottusOS 1.0 Obsidian** (`cayotten-max/lottus-os`). Qualquer agente ou desenvolvedor atuando neste repositório deve preservar integralmente todos os guardrails abaixo.
 
 ---
 
-## 1. Filosofia & Guardrails Imutáveis
+## 1. Filosofia, Política Anti-Placebo & Guardrails Imutáveis
 
-- **Base do sistema:** Arch Linux + repositório oficial **`[cachyos]`** genérico `x86_64` para compatibilidade universal na ISO. Otimização `[cachyos-v3]` é **estritamente opt-in pós-instalação** via `/usr/local/bin/lottus-enable-x86-64-v3`.
+- **Base do sistema:** Arch Linux + repositório oficial **`[cachyos]`** genérico `x86_64` no LiveBoot (compatibilidade universal em qualquer PC). No sistema instalado, `lottus-calamares-postinstall` detecta a microarquitetura real da CPU via `/lib/ld-linux-x86-64.so.2 --help` + `/proc/cpuinfo` e ativa automaticamente os repositórios otimizados correspondentes (`[cachyos-znver4]`, `[cachyos-v4]` ou `[cachyos-v3]`), com fallback limpo para `[cachyos]` genérico.
 - **Foco:** uso diário simples (**jogos, vídeos 4K HDR e downloads**), com **estabilidade acima de tudo**.
-- **Zero bloat e zero placebo:**
-  - **Proibido** instalar ou ativar `ananicy-cpp` em conjunto com `gamemode`.
-  - **Proibido** usar `mitigations=off` em qualquer configuração de boot (`grub.cfg`, `loopback.cfg`, `syslinux`, `/etc/default/grub` ou `lottus-calamares-postinstall`).
-  - **Proibido** instalar `tuned-ppd` em conflito com `power-profiles-daemon`.
-  - **Sem duplicação de apps:** os protótipos GUI Rust legados (`lottus-control`, `lottus-fps`, `lottus-music`, `lottus-view`, `lottus-files`, `lottus-games`, `lottus-shell` e configs `niri`) devem permanecer arquivados fora da sessão padrão, da dock e de `/usr/share/applications/`. Apps diários são 100% nativos KDE/Linux (`Dolphin`, `Gwenview`, `Elisa`/`Strawberry`, `Haruna`/`VLC`, Configurações do Sistema/`KScreen`, `MangoHud`/`GOverlay`).
-- **Foco de hardware:** alvo primário atual em **NVIDIA** (Wayland + RTX + `nvidia-open-dkms` + `libva-nvidia-driver`), mantendo arquitetura limpa e **fallback seguro para AMD no futuro** — nada deve exigir GPU NVIDIA para dar boot ou abrir sessão, e ajustes específicos de NVIDIA (ex.: `lottus-firefox-vaapi.sh`) devem ser condicionais à presença de `/sys/module/nvidia` e ausência de `nomodeset`.
+- **Política de `gpu-unlock` fora da base:** o `lottus-gpu-unlock` foi **removido definitivamente da base da distribuição** na Etapa 3.6 e permanece apenas em seu repositório próprio/separado para não arriscar quebras a cada atualização do kernel ou driver NVIDIA.
+- **Lista Oficial de Proibições (Anti-Placebo & Segurança — Bloqueadas no CI):**
+  - **Sem `lottus-gpu-unlock` na base da distro** (nem em bootloaders, nem em scripts, nem em crates/apps).
+  - **Proibido `mitigations=off`** em qualquer configuração de boot (`grub.cfg`, `loopback.cfg`, `syslinux`, `/etc/default/grub` ou `lottus-calamares-postinstall`).
+  - **Proibido `ananicy-cpp`** instalado ou ativado junto com `gamemode`/`scx_loader`.
+  - **Proibido `vm.unprivileged_userfaultfd=1`** em qualquer sysctl.
+  - **Proibido `intel_idle.max_cstate=1`**, **`pcie_aspm.policy=performance`**, **`__GL_VRR_ALLOWED=0`** e **`__GL_SYNC_TO_VBLANK=0`** globais.
+  - **Proibido forçar `QT_QPA_PLATFORM=wayland`** globalmente (evita quebrar apps Qt/XWayland).
+  - **Proibido `tuned-ppd`** em conflito com `power-profiles-daemon`, e **proibido `neofetch`** (use `fastfetch`).
+  - **Zero conflito de `pacstrap`:** nunca sobrescrever diretamente no `airootfs/` arquivos rastreados por pacotes `pacman` (ex.: `/etc/calamares/modules/*.conf`, `/etc/skel/.bashrc`, `/etc/systemd/system.conf`); usar sempre drop-ins `.d/`, `/etc/skel/` não rastreados ou hooks ALPM `PostTransaction`.
+  - **Zero serviço degradado no `linux-lts`:** `scx_loader.service` usa `ConditionPathExists=/sys/kernel/sched_ext`, e módulos opcionais (`ntsync`, `tcp_bbr`) são carregados por `lottus-optional-modules.service` (`/usr/lib/lottus/lottus-load-optional-modules`) antes de `systemd-sysctl.service` para que `systemd-modules-load.service` nunca falhe.
+- **Foco de hardware:** alvo primário atual em **NVIDIA** (Wayland + RTX + `nvidia-open-dkms` + `libva-nvidia-driver` + Shader Cache global de 10 GB), mantendo arquitetura limpa e **fallback seguro para AMD/Intel** — nada exige NVIDIA para boot ou desktop.
 
 ---
 
 ## 2. Identidade Visual & Experiência Desktop
 
-- **Estética:** minimalismo **macOS Big Sur Roxo** + paleta **Purple Obsidian** (`#0B0714` base, `#130D21` surface, `#8B5CF6` / `#A855F7` violet).
+- **Estética:** minimalismo **macOS Big Sur Roxo** + paleta **Purple Obsidian** (`#0B0714` base, `#130D21` surface, `#8B5CF6` / `#A855F7` / `#C084FC` violet).
 - **Tipografia:** **`SF Pro Rounded`** embarcada (`packaging/fonts/99-lottus-rounded.conf` + `lottus-font-cache.service`); `fc-match sans-serif` deve resolver para `SF Pro Rounded`.
 - **Janelas nativas KWin sem chrome duplicado:**
   - Botões macOS **à direita** (`ButtonsOnLeft=` vazio, `ButtonsOnRight=XIA`: vermelha → amarela → verde) consistentes em KWin/Aurorae (`WhiteSur-dark`), GTK3/GTK4 (`WhiteSur-Dark-purple` + `dconf`: `:close,minimize,maximize`) e Firefox (`userChrome.css`).
+  - **KWin 6 Wayland:** `AllowTearing=true`, `LatencyPolicy=Low` (preservando *Direct Scanout*) e `AdaptiveSync=Automatic`.
   - **Proibido** `window_traffic_lights` ou `FramelessWindowHint` nos apps nativos Qt 6/QML (`lottus-store`, `lottus-welcome`, `lottus-update-center`).
-- **Boot e sessão limpos:**
-  - `ksplashrc` com `Engine=none` e `Theme=None`;
-  - `systemd-firstboot.service` mascarado (`/dev/null`) e `/etc/localtime -> /usr/share/zoneinfo/UTC` no Live ISO;
-  - Plymouth Purple Obsidian 100% em PNG RGBA8 (proibido `Image.Text`);
-  - Plano de energia **Máximo Desempenho** (`power-profiles-daemon` + `lottus-performance.service` + `powerdevilrc`), sem desabilitar Turbo Boost nem escrever MSRs.
+- **Identidade no Terminal (`Fastfetch` oficial):**
+  - `fastfetch` pré-instalado com tema Purple Obsidian (`/etc/skel/.config/fastfetch/config.jsonc` + `/usr/share/lottus/fastfetch/logo.txt`), alias `neofetch='fastfetch'` e execução automática estritamente protegida em terminais interativos (`/usr/share/lottus/shell/lottus-fastfetch.sh` + hook ALPM `98-lottus-shell-fastfetch.hook` + `/etc/skel/.zshrc`).
+- **Boot limpo:** `nowatchdog` nos parâmetros de boot, `ksplashrc` (`Engine=none`), `systemd-firstboot` mascarado no Live e Plymouth 100% PNG RGBA8 (zero `Image.Text`).
 
 ---
 
-## 3. Arquitetura & Contratos Preservados (Etapas 1, 2, 2.5 e 3)
+## 3. Arquitetura & Contratos Preservados (Etapas 1 → 3.6)
 
 - **Core em Safe Rust (`#![forbid(unsafe_code)]`, `argv` puro):**
-  - Binários ativos na ISO: `lottusd`, `lottus` (`lottus-cli`) e `lottus-store-backend` (`crates/lottus-core`, `crates/lottus-store-core`, etc.).
-- **Interfaces nativas em Qt 6 / QML (não-root + elevação Polkit escopada):**
-  - **`lottus-store`** (`packaging/store/qt/`): Flathub API v2 paginado, Arch/CachyOS via `archlinux-appstream-data`, AUR RPC v5 opt-in (nunca compila PKGBUILD como root), avaliações reais ODRS (zero notas inventadas), GE-Proton e Proton-CachyOS com verificação obrigatória **SHA-512**, helper Polkit bloqueando injeção de flags e remoção de pacotes críticos.
-  - **`lottus-welcome`** (`packaging/welcome/qt/`): 1º boot instalado condicional (`~/.config/lottus/first-boot-pending`), fuso horário, mídia (0/1/2 players + `xdg-mime default`), Gaming Extras, Dev & IA opt-in, Exportar/Importar perfil e reconciliação com trava offline.
-  - **`lottus-update-center`** (`packaging/update-center/qt/`): atualizações em 4 camadas, snapshot Btrfs pré-update, gate dual-kernel `dkms`/`mkinitcpio`, Pontos de Restauração (Snapper/`grub-btrfs`) e Saúde & Avançado com Polkit estrito (`lottus-update-pkexec-helper`).
+  - Binários ativos na ISO: `lottusd`, `lottus` (`lottus gaming status/mode`, resumo **Hardware Tuning**) e `lottus-store-backend`.
+- **Interfaces nativas em Qt 6 / QML (não-root + Polkit escopado):**
+  - **`lottus-store`**, **`lottus-welcome`** (incluindo card **Lottus Gaming Pro & Hardware Tuning** com selo compacto da máquina) e **`lottus-update-center`** (4 camadas, Snapper/`grub-btrfs`, gate dual-kernel DKMS/`mkinitcpio`).
 - **Dual Kernel + `nvidia-open-dkms` + Dual `initramfs`:**
-  - `linux-cachyos` (padrão) + `linux-lts` (recuperação), com `nvidia-open-dkms` compilado e validado (`dkms status` + `modinfo`) em **ambos** os kernels.
-  - Ambos os `initramfs` (`initramfs-linux-cachyos.img` e `initramfs-linux-lts.img`) devem conter hooks `udev`, `plymouth`, `keymap`, `archiso`, `archiso_loop_mnt` e o módulo `nvidia-drm`, **sem** hooks `systemd` initrd.
-- **Instalador Calamares Btrfs (`cachyos-calamares-next`):**
-  - Layout obrigatório de **5 subvolumes Btrfs** em `packaging/calamares/modules/mount.conf`: `/@` (`/`), `/@home` (`/home`), `/@snapshots` (`/.snapshots`), `/@log` (`/var/log`) e `/@pkg` (`/var/cache/pacman/pkg`).
-  - Os 14 `.conf` de `packaging/calamares/modules/` são preparados em `/usr/share/lottus/calamares/modules/` pelo `iso/scripts/stage-lottus-payload.sh` e aplicados pós-`pacstrap` via hook ALPM `PostTransaction` (`packaging/calamares/99-lottus-calamares-config.hook` → `/etc/pacman.d/hooks/99-lottus-calamares-config.hook`), evitando conflitos de arquivo com `cachyos-calamares-next` no `pacman` e preservando `machineid.conf`, `luksbootkeyfile.conf` e `umount.conf` upstream.
-  - `packaging/calamares/lottus-calamares-postinstall` remove artefatos exclusivos do Live (incluindo o hook ALPM e `/usr/share/lottus/calamares/`), regera os dois `initramfs` com Btrfs/Plymouth/`nvidia-drm`, configura GRUB, Snapper, `grub-btrfsd`, UFW e cria o snapshot inicial.
-- **Firefox AutoConfig reversível:**
-  - `packaging/plasma/firefox/lottus-autoconfig.js` + `lottus.cfg` devem usar **exclusivamente `defaultPref(...)`** (proibido `lockPref`, `network.http.pipelining` e `network.trr.mode` forçado).
-  - Variáveis NVDEC/VA-API (`lottus-firefox-vaapi.sh`) são aplicadas apenas quando `/sys/module/nvidia` está carregado e sem `nomodeset`.
-- **Hardening & Opt-in:**
-  - **UFW** ativo por padrão (`DROP` na entrada, saída/DHCP/DNS/mDNS e `tailscale0` liberados) + **Snapper** / `snap-pac` / `grub-btrfs`.
-  - **`lottus.gpu_unlock=0`** obrigatório em todas as entradas de boot, com blacklist padrão em `/etc/modprobe.d/99-lottus-gpu-unlock-disabled.conf` (estritamente opt-in; nunca pré-instalar `gpu-unlock` na ISO).
+  - `linux-cachyos` (padrão) + `linux-lts` (recuperação), ambos com `nvidia-open-dkms` e `ntsync`/`tcp_bbr` validados.
+- **Instalador Calamares Btrfs (`cachyos-calamares-next`) + Limpeza Pós-Install:**
+  - 5 subvolumes Btrfs (`/@`, `/@home`, `/@snapshots`, `/@log`, `/@pkg`) montados com `noatime,compress=zstd:1`, aplicados via hook ALPM `99-lottus-calamares-config.hook` no LiveBoot.
+  - `lottus-calamares-postinstall` molda o sistema instalado ao hardware real (`znver4`/`v4`/`v3`/`x86-64`, Desktop vs. Notebook, grupo `gamemode`, `/etc/lottus/hardware-tuning.env`), configura Snapper + `grub-btrfs` + UFW e **remove 100% dos artefatos do instalador** (`Instalar LottusOS` da Área de Trabalho e menu, `cachyos-calamares-next`, `/etc/calamares`, `/usr/share/lottus/calamares` e o hook ALPM).
+- **Lottus Gaming Pro & Hardware Tuning (Etapas 3.5 + 3.6):**
+  - ZRAM `lz4` (`min(ram / 2, 8192)` + `99-lottus-zram.conf`), `scx_loader` (`scx_lavd` com fallback silencioso EEVDF no `linux-lts`), `gamemode` + `/usr/bin/lottus-game-run %command%`;
+  - `60-ioschedulers.rules` (`none` NVMe, `mq-deadline` SSD SATA/SCSI, `bfq` HDD);
+  - `99-lottus-tuning.conf` (`kernel.split_lock_mitigate = 0`, `vm.max_map_count = 1048576`, `net.ipv4.tcp_congestion_control = bbr`);
+  - Drop-ins `NOFILE` (`/etc/systemd/system.conf.d/90-lottus-limits.conf` `2048:2097152` e `user.conf.d` `1024:1048576`);
+  - Cache global NVIDIA 10 GB (`/etc/environment.d/90-lottus-nvidia-shaders.conf`);
+  - Piso PipeWire anti-estalo (`/etc/pipewire/pipewire.conf.d/10-lottus-quantum.conf`: `min-quantum = 256`).
+- **Firefox AutoConfig reversível (`defaultPref` apenas)** + **UFW** + **Snapper**.
 
 ---
 
-## 4. Fluxo de Build e Validação Local via Docker (Fallback ao GitHub Actions)
+## 4. Roadmap Vivo & Evolutivo
 
-Sempre que o GitHub Actions estiver degradado ou para validação rápida em hardware local (Ubuntu/Linux com Docker Engine nativo e **≥ 25–30 GB livres em disco**), reproduza exatamente os gates de `.github/workflows/build-iso.yml` e `.github/workflows/ci.yml` usando um container privilegiado `archlinux:latest`:
+> Este roadmap é um **guia vivo e evolutivo**: novos recursos úteis podem ser incorporados mediante aprovação, sempre respeitando a trava rígida de **estabilidade, zero bloat e zero efeito placebo**.
 
-1. **Preparar container limpo (repo em `:ro` para evitar sujeira de root no workspace):**
-   ```bash
-   mkdir -p ./out
-   docker run -d --name lottus-iso-builder --privileged \
-     -v "$(pwd):/work:ro" \
-     -v "$(pwd)/out:/out" \
-     archlinux:latest sleep infinity
-   ```
-   - Mantenha `CARGO_HOME`, `CARGO_TARGET_DIR`, `iso-stage` e `iso-work` em `/build` dentro do container.
-2. **Gate 1 — Equivalente a `validate-only` + CI:**
-   - Rust: `cargo fmt --all -- --check`, `cargo check --workspace --all-targets --locked`, `cargo test --workspace --locked`, `cargo clippy --workspace --all-targets --locked -- -D warnings` e `cargo build --release --locked -p lottusd -p lottus-cli -p lottus-store` + `ldd`.
-   - Qt 6/QML: zero chrome duplicado, `qmllint`, build Release + `ldd` + `QT_QPA_PLATFORM=offscreen <bin> --smoke-test` para `lottus-store`, `lottus-welcome` e `lottus-update-center`.
-   - Guardrails: `bash -n` em todos os scripts, Polkit Store/Update, YAML Calamares (5 subvolumes Btrfs), Firefox AutoConfig, `xdg-mime default`/`query default`, LF endings, Phase 7 (`lottus.gpu_unlock=0`, zero `mitigations=off`), bootstrap `[cachyos]`, `pacman -Si` em `packages.x86_64` + `catalog.json` + Welcome, e compilação real dual-kernel `nvidia-open-dkms` (`dkms status` + `modinfo` em `linux-cachyos` e `linux-lts`).
-3. **Gate 2 — `full-iso` completo em `./out/`:**
-   - Executar `stage-lottus-payload.sh --bin-dir /build/target/release --install-github-themes` e `mkarchiso -v -w /build/iso-work -o /out /build/iso-stage`.
-   - Antes de remover `/build/iso-work`, validar **dentro do `airootfs`** e dos `initramfs`:
-     - `lsinitcpio` nos dois kernels (`archiso`, `archiso_loop_mnt`, `udev`, `nvidia-drm`, sem `systemd` initrd);
-     - Os 14 `.conf` do Calamares via `cmp -s` + 5 subvolumes Btrfs em `mount.conf` + integridade de `machineid.conf`, `luksbootkeyfile.conf` e `umount.conf`;
-     - `dkms status` + `modinfo` nos dois kernels, `fc-match sans-serif => SF Pro Rounded`, `ldd` e `--smoke-test` headless nos apps Qt 6/QML + checks do `lottus-store-backend`.
-   - Salvar a `.iso` **inteira** (sem split local; o split em partes de `1800M` aplica-se apenas ao upload de GitHub Pre-release) + `SHA256SUMS` em `./out/`, ajustar ownership para o usuário host e validar `sha256sum -c SHA256SUMS`.
-4. **Limpeza:** remover o container temporário (`docker rm -f lottus-iso-builder`).
+- ✅ **Base → Etapa 3.5:** KDE Plasma 6 Wayland, Big Sur Purple Obsidian, Dual Kernel + NVIDIA Open DKMS, `lottus-store`, Calamares Btrfs, Lottus Welcome, Lottus Update Center, Firefox NVDEC AutoConfig e Lottus Gaming Pro.
+- ✅ **Etapa 3.6 (Concluída):** Faxina completa do `gpu-unlock` da base, **Lottus Post-Install Hardware Tuning** (`x86-64-v3`/`v4`/`znver4` automático, `NTSYNC` seguro, `split_lock_mitigate=0`, `max_map_count`, BBR, `NOFILE`, Shader Cache 10 GB, I/O dinâmico por disco, PipeWire anti-estalo, KWin Direct Scanout/VRR, Desktop vs. Notebook), remoção 100% do `"Instalar LottusOS"`/Calamares pós-instalação e **Fastfetch oficial LottusOS**.
+- 🔜 **Etapa 4:** Repositório próprio **`[lottus-repo]`** assinado com GPG + `publish-repo.yml` / `release-feed.json` + rebuild mensal automatizado.
+- 📋 **Etapa 5 — Lottus App Harmonizer:** integração visual em 3 camadas (GTK/Electron/Flatpak/KWin + compatibilidade por app reversível em 1 clique) & polimento fino + testes de estresse 4K HDR, Proton e PipeWire.
+- 📋 **Etapa 6:** Validação em uso diário contínuo instalado em disco, testes reais de rollback Btrfs via `grub-btrfs` e fallback completo no `linux-lts`.
+- 📋 **Etapa 6.1 — Lottus Liquid Glass & macOS Motion:** tema Liquid Glass + Purple Obsidian, Dock e barra superior 100% nativas do Plasma 6 (sem Latte Dock nem plugins C++ frágeis no KWin), animações fluidas estilo macOS e seletor Liquid Glass / Obsidian Solid.
+- 📋 **Etapa 6.2 — Pente Fino & Auditoria Profunda:** varredura completa anti-bugs (código morto, scripts órfãos, dependências sobrando, erros no `journalctl`/`systemd`, permissões e remoção de gargalos para recursos futuros).
+- 📋 **Etapa 7:** Beta fechado, screenshots oficiais (Liquid Glass + Fastfetch) na vitrine e release pública consolidada do LottusOS 1.0 Obsidian.
 
 ---
 
-## 5. Convenções de Git & Documentação
+## 5. Fluxo de Build e Validação Local via Docker (Fallback ao GitHub Actions)
 
-- **Finais de linha:** estritamente **LF** (`\n`) em todos os scripts, YAML, configs e hooks (validado no CI).
-- **Artefatos locais fora do Git:** nunca versionar `./out/`, `*.iso`, `target/` ou caches temporários.
-- **`README.md` vivo:** toda mudança que alterar pacotes, configurações de sistema/desktop, serviços ou gerar nova ISO deve manter o `README.md` sincronizado (Seção 9).
+Sempre que o GitHub Actions estiver degradado ou para validação rápida em hardware local (Docker Engine nativo + **≥ 25–30 GB livres**):
+
+```bash
+mkdir -p ./out
+docker run -d --name lottus-iso-builder --privileged \
+  -v "$(pwd):/work:ro" \
+  -v "$(pwd)/out:/out" \
+  archlinux:latest sleep infinity
+```
+
+1. **Gate 1 (`validate-only` + CI):** Rust (`fmt`, `check`, `test`, `clippy -D warnings`, `doc -D warnings`, `build --release` + `ldd`), Qt 6/QML (`qmllint`, `ldd`, `--smoke-test`), guardrails Etapas 1–3.6 (zero `gpu-unlock`, zero flags banidas, `NOFILE`, `99-lottus-tuning.conf`, `60-ioschedulers.rules`, Shader Cache 10 GB, Fastfetch JSONC + execução limpa, Calamares YAML, `pacman -Si`) e dual-kernel `nvidia-open-dkms`.
+2. **Gate 2 (`full-iso` em `./out/`):** `stage-lottus-payload.sh --bin-dir /build/target/release --install-github-themes` → `mkarchiso` → Hard Boot Integrity Gate dentro do `airootfs` (`lsinitcpio` dual-kernel com `nvidia-drm`, `nowatchdog`, zero `gpu_unlock`, Calamares 14+3, `chroot /usr/bin/lottus --json gaming status`, teste de execução limpa do `fastfetch` com `config.jsonc`) → `.iso` inteira + `SHA256SUMS` em `./out/`.
+3. **Limpeza:** `(cd ./out && sha256sum -c SHA256SUMS)` e `docker rm -f lottus-iso-builder`.
+
+---
+
+## 6. Convenções de Git & Documentação
+
+- **Finais de linha:** estritamente **LF** (`\n`) em todos os scripts, YAML, JSONC, configs e hooks.
+- **Artefatos fora do Git:** nunca versionar `./out/`, `*.iso`, `target/` ou caches temporários.
+- **`README.md` vivo:** toda mudança relevante de arquitetura, pacotes, configs ou nova ISO deve manter `README.md` sincronizado com fatos reais verificados.

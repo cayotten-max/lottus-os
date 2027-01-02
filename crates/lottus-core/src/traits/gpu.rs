@@ -1,7 +1,7 @@
-//! GPU telemetry backend trait for NVIDIA `RTX 3060` monitoring.
+//! GPU telemetry backend trait for NVIDIA monitoring with clean fallback for AMD/Intel.
 //!
-//! Note: `gpu-unlock` integration is explicitly deferred until Phase 7 (90% -> 100%)
-//! per the `LottusOS` architecture rules and is intentionally absent from this layer.
+//! Custom kernel driver patches are kept strictly outside the `LottusOS` base distribution
+//! for update stability across kernel and NVIDIA releases.
 
 use serde::{Deserialize, Serialize};
 

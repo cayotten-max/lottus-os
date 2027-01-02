@@ -35,24 +35,6 @@ ApplicationWindow {
 
     // Explicit confirmation dialogs for opt-in advanced cards & rollback
     Dialog {
-        id: gpuUnlockDialog
-        title: "Confirmar alteração de lottus-gpu-unlock (Avançado)"
-        modal: true
-        anchors.centerIn: parent
-        standardButtons: Dialog.Ok | Dialog.Cancel
-        property bool targetEnable: false
-        onAccepted: updateBridge.toggleGpuUnlock(targetEnable)
-        contentItem: Text {
-            width: 460
-            wrapMode: Text.WordWrap
-            color: "#F5F0FF"
-            text: gpuUnlockDialog.targetEnable
-                ? "ATENÇÃO: lottus-gpu-unlock é um módulo opt-in avançado (padrão 0). Um snapshot Btrfs automático será criado antes de gravar lottus.gpu_unlock=1 no GRUB. Deseja continuar?"
-                : "Um snapshot Btrfs será criado antes de restaurar o padrão seguro lottus.gpu_unlock=0 no GRUB. Deseja continuar?"
-        }
-    }
-
-    Dialog {
         id: v3Dialog
         title: "Confirmar ativação de repositórios x86-64-v3 (Opt-in)"
         modal: true
@@ -533,59 +515,14 @@ ApplicationWindow {
                     }
 
                     Text {
-                        text: "Recursos Opt-In Avançados (Somente Sistema Instalado + Snapshot Btrfs Automático)"
+                        text: "Recursos Avançados (Somente Sistema Instalado + Snapshot Btrfs Automático)"
                         color: "#E9D5FF"
                         font.pixelSize: 15
                         font.bold: true
                         Layout.topMargin: 6
                     }
 
-                    // Opt-in Card 1: lottus-gpu-unlock
-                    Rectangle {
-                        Layout.fillWidth: true
-                        radius: 14
-                        color: "#130D21"
-                        border.color: "#4A2D6E"
-                        implicitHeight: gRow.implicitHeight + 24
-                        RowLayout {
-                            id: gRow
-                            anchors.fill: parent
-                            anchors.margins: 14
-                            spacing: 14
-                            ColumnLayout {
-                                Layout.fillWidth: true
-                                spacing: 4
-                                Text {
-                                    text: "lottus-gpu-unlock (Avançado — padrão 0)"
-                                    color: "#F5F0FF"
-                                    font.pixelSize: 14
-                                    font.bold: true
-                                }
-                                Text {
-                                    Layout.fillWidth: true
-                                    text: "Alterna `lottus.gpu_unlock=0/1` com snapshot Btrfs automático antes de modificar o GRUB. Estado atual: " + (updateBridge.health.gpu_unlock_enabled ? "Ativado (1)" : "Desativado (padrão 0)") + "."
-                                    color: "#B9A8DC"
-                                    font.pixelSize: 12
-                                    wrapMode: Text.WordWrap
-                                }
-                            }
-                            Button {
-                                text: updateBridge.health.gpu_unlock_enabled ? "Restaurar Padrão (0)" : "Ativar (Opt-in)"
-                                enabled: !updateBridge.busy && !updateBridge.isLiveIso
-                                implicitHeight: 34
-                                leftPadding: 14
-                                rightPadding: 14
-                                onClicked: {
-                                    gpuUnlockDialog.targetEnable = !updateBridge.health.gpu_unlock_enabled
-                                    gpuUnlockDialog.open()
-                                }
-                                background: Rectangle { radius: 8; color: parent.enabled ? "#3B226E" : "#1D1433"; border.color: "#8B5CF6" }
-                                contentItem: Text { text: parent.text; color: parent.enabled ? "#FFFFFF" : "#6F5F94"; font.pixelSize: 12; font.bold: true }
-                            }
-                        }
-                    }
-
-                    // Opt-in Card 2: x86-64-v3
+                    // Opt-in Card: x86-64-v3 / microarchitecture repos
                     Rectangle {
                         Layout.fillWidth: true
                         radius: 14

@@ -1,0 +1,13 @@
+[Unit]
+Description=LottusOS Safe Optional Kernel Modules (ntsync, tcp_bbr)
+DefaultDependencies=no
+After=systemd-modules-load.service
+Before=systemd-sysctl.service sysinit.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/lib/lottus/lottus-load-optional-modules
+
+[Install]
+WantedBy=sysinit.target

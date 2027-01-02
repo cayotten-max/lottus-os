@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# LottusOS 1.0 Obsidian — Idempotent Shell Fastfetch Hook Helper
+# Installed at /usr/lib/lottus/lottus-configure-shells (0755, root:root).
+# Triggered by ALPM PostTransaction hook on `bash` (zero pacstrap file conflict with /etc/skel/.bashrc).
+
+set -euo pipefail
+
+MARKER="/usr/share/lottus/shell/lottus-fastfetch.sh"
+
+append_snippet() {
+  local target="$1"
+  [[ -f "${target}" ]] || return 0
+  if ! grep -Fq "${MARKER}" "${target}"; then
+    cat >> "${target}" <<'EOF'
+
+# LottusOS Official Fastfetch Integration
+if [[ -r /usr/share/lottus/shell/lottus-fastfetch.sh ]]; then
+  source /usr/share/lottus/shell/lottus-fastfetch.sh
+fi
+EOF
+  fi
+}
+
+append_snippet "/etc/skel/.bashrc"

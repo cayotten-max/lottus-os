@@ -122,10 +122,9 @@ fn save_report_file(path: &Path, content: &str) -> std::io::Result<()> {
 mod tests {
     use clap::Parser;
     use lottus_core::{
-        AtomicFileOp, ColorSpace, DisplayInfo, DkmsStatus, GPU_UNLOCK_PHASE7_NOTICE, GamingProMode,
-        GamingProStatus, GpuTelemetry, GpuUnlockAction, GpuUnlockConfigState, GpuUnlockPreflight,
-        GpuUnlockState, GpuUnlockTransactionReport, GpuVendor, HdrStatus, KernelInfo,
-        KernelPreemptMode, SecureBootState, SyncFeatures, ZramStatus,
+        ColorSpace, CpuMicroarchTier, DisplayInfo, GamingProMode, GamingProStatus, GpuTelemetry,
+        GpuVendor, HardwareTuningStatus, HdrStatus, KernelInfo, KernelPreemptMode, StorageIoClass,
+        SyncFeatures, SystemFormFactor, ZramStatus,
     };
     use lottus_ipc::{
         AiAbComparisonSnapshot, AiBenchEntrySnapshot, AiBenchSnapshot, AiHistorySnapshot,
@@ -267,35 +266,6 @@ mod tests {
             (
                 &["lottus", "--json", "doctor", "--save-report", "report.json"],
                 IpcRequest::Doctor,
-            ),
-            (
-                &["lottus", "gpu-unlock", "status"],
-                IpcRequest::GpuUnlockStatus,
-            ),
-            (
-                &["lottus", "--json", "gpu-unlock", "status"],
-                IpcRequest::GpuUnlockStatus,
-            ),
-            (
-                &["lottus", "gpu-unlock", "enable", "--dry-run"],
-                IpcRequest::GpuUnlockAction {
-                    action: GpuUnlockAction::Enable,
-                    dry_run: true,
-                },
-            ),
-            (
-                &["lottus", "gpu-unlock", "disable", "--dry-run"],
-                IpcRequest::GpuUnlockAction {
-                    action: GpuUnlockAction::Disable,
-                    dry_run: true,
-                },
-            ),
-            (
-                &["lottus", "gpu-unlock", "rollback"],
-                IpcRequest::GpuUnlockAction {
-                    action: GpuUnlockAction::Rollback,
-                    dry_run: false,
-                },
             ),
             (&["lottus", "ai", "status"], IpcRequest::AiStatus),
             (&["lottus", "--json", "ai", "status"], IpcRequest::AiStatus),
@@ -494,13 +464,12 @@ mod tests {
                 sched_ext_available: true,
                 bore_enabled: Some(true),
                 ntsync_available: true,
-                gpu_unlock_status: GPU_UNLOCK_PHASE7_NOTICE.to_owned(),
             },
         });
         let (kernel_human, kernel_err) = format_response(&kernel_resp, false);
         assert!(!kernel_err);
         assert!(kernel_human.contains("linux-lottus (Oficial)"));
-        assert!(kernel_human.contains("Fase 7"));
+        assert!(kernel_human.contains("NTSYNC"));
         let (kernel_json, _) = format_response(&kernel_resp, true);
         let kernel_val: serde_json::Value =
             serde_json::from_str(&kernel_json).expect("kernel --json must be valid JSON");
@@ -572,7 +541,6 @@ mod tests {
         let (out, ok) = execute_cli(cli).await;
         assert!(ok);
         assert!(out.contains("lottus doctor"));
-        assert!(out.contains("Fase 7"));
 
         let saved = std::fs::read_to_string(&report_path).expect("saved doctor report must exist");
         assert!(saved.contains("1. Kernel, NTSYNC"));
@@ -586,70 +554,13 @@ mod tests {
         let parsed: serde_json::Value =
             serde_json::from_str(&json_out).expect("doctor --json must be valid JSON");
         assert_eq!(parsed["kind"], "doctor");
-        assert_eq!(parsed["data"]["checks"].as_array().map(Vec::len), Some(7));
+        assert_eq!(parsed["data"]["checks"].as_array().map(Vec::len), Some(6));
 
         let _ = std::fs::remove_file(&report_path);
     }
 
-    fn sample_gpu_unlock_preflight() -> GpuUnlockPreflight {
-        GpuUnlockPreflight {
-            platform_os: "linux".to_owned(),
-            kernel_release: "6.14.11-1-lottus".to_owned(),
-            nvidia_gpu_detected: true,
-            nvidia_gpu_model: Some("NVIDIA GeForce RTX 3060".to_owned()),
-            kernel_headers_installed: true,
-            kernel_headers_path: Some("/usr/lib/modules/6.14.11-1-lottus/build".to_owned()),
-            dkms_status: DkmsStatus::Installed("0.1.0".to_owned()),
-            secure_boot: SecureBootState::Disabled,
-            cmdline_safe_block: None,
-            module_loaded: false,
-            config_state: GpuUnlockConfigState::BlacklistedDisabled,
-            state: GpuUnlockState::Disabled,
-            warnings: Vec::new(),
-            summary: "Desativado (Opt-in Padrão) • Perfil: Gaming Puro".to_owned(),
-        }
-    }
-
-    #[test]
-    fn gpu_unlock_formatters_produce_valid_human_and_json_output() {
-        let preflight = sample_gpu_unlock_preflight();
-
-        let status_resp = IpcResponse::GpuUnlockStatus(preflight.clone());
-        let (human, err) = format_response(&status_resp, false);
-        assert!(!err);
-        assert!(human.contains("RTX 3060"));
-        assert!(human.contains("DKMS v0.1.0"));
-
-        let (json_out, _) = format_response(&status_resp, true);
-        let parsed: serde_json::Value =
-            serde_json::from_str(&json_out).expect("gpu-unlock status --json must be valid JSON");
-        assert_eq!(parsed["kind"], "gpu_unlock_status");
-        assert_eq!(parsed["data"]["state"], "disabled");
-
-        let tx_resp = IpcResponse::GpuUnlockAction(GpuUnlockTransactionReport {
-            action: GpuUnlockAction::Enable,
-            dry_run: true,
-            applied: false,
-            previous_state: GpuUnlockState::Disabled,
-            resulting_state: GpuUnlockState::Enabled,
-            backup_path: Some("/var/lib/lottus/gpu-unlock/backup-latest".to_owned()),
-            planned_ops: vec![AtomicFileOp {
-                path: "/etc/modules-load.d/lottus-gpu-unlock.conf".to_owned(),
-                operation: "write_atomic".to_owned(),
-                detail: "Opt-in".to_owned(),
-            }],
-            summary: "[Dry-Run] Plano validado".to_owned(),
-            preflight: preflight.clone(),
-        });
-        let (tx_human, tx_err) = format_response(&tx_resp, false);
-        assert!(!tx_err);
-        assert!(tx_human.contains("DRY-RUN"));
-        assert!(tx_human.contains("write_atomic"));
-    }
-
     #[test]
     fn ai_hub_formatters_produce_valid_human_and_json_output() {
-        let preflight = sample_gpu_unlock_preflight();
         let bench_entry = AiBenchEntrySnapshot {
             timestamp_epoch_secs: 1_798_400_000,
             mode: "fp16_compute".to_owned(),
@@ -660,22 +571,20 @@ mod tests {
             p50_ms: 1.42,
             p95_ms: 1.65,
             measured_gflops: 12.5,
-            estimated_tflops: 24.4,
-            estimated_tokens_per_sec: 107.0,
+            estimated_tflops: 13.3,
+            estimated_tokens_per_sec: 58.5,
             peak_vram_mib: 2_048,
             gpu_temp_c: 55,
             gpu_clock_mhz: 1_860,
-            gpu_unlock_state: "Ativo (Opt-in • IA + Gaming)".to_owned(),
-            gpu_unlock_enabled: true,
-            cohort_label: "Unlocked".to_owned(),
+            cohort_label: "GPU Compute".to_owned(),
         };
         let ab = AiAbComparisonSnapshot {
             baseline_tflops: 12.7,
-            unlocked_tflops: 24.4,
-            delta_percent: 92.1,
+            latest_tflops: 13.3,
+            delta_percent: 4.7,
             baseline_tokens_per_sec: 55.8,
-            unlocked_tokens_per_sec: 107.0,
-            summary: "+92.1% FP16 (Baseline 12.70 -> Unlocked 24.40 TFLOPS)".to_owned(),
+            latest_tokens_per_sec: 58.5,
+            summary: "+4.7% FP16 (Ref 12.70 -> Atual 13.30 TFLOPS)".to_owned(),
         };
         let ai_status = IpcResponse::AiStatus(AiStatusSnapshot {
             execution_profile: "Balanced".to_owned(),
@@ -706,7 +615,6 @@ mod tests {
                     note: "100% em VRAM".to_owned(),
                 }],
             },
-            gpu_unlock: preflight,
             ab_comparison: Some(ab.clone()),
             history_count: 2,
         });
@@ -714,7 +622,7 @@ mod tests {
         assert!(!ai_err);
         assert!(ai_human.contains("Lottus AI Hub"));
         assert!(ai_human.contains("Ollama"));
-        assert!(ai_human.contains("+92.1% FP16"));
+        assert!(ai_human.contains("+4.7% FP16"));
 
         let ai_bench = IpcResponse::AiBench(AiBenchSnapshot {
             result: bench_entry.clone(),
@@ -797,7 +705,23 @@ mod tests {
             mangohud_available: true,
             wrapper_available: true,
             power_profile: "balanced".to_owned(),
-            gpu_unlock_opt_in_safe: true,
+            hardware_tuning: HardwareTuningStatus {
+                cpu_tier: CpuMicroarchTier::X86_64V3,
+                cpu_tier_label: "x86-64-v3".to_owned(),
+                cachyos_repo_tier: "cachyos-v3".to_owned(),
+                ntsync_active: true,
+                ntsync_label: "NTSYNC".to_owned(),
+                shader_cache_gb: 10,
+                storage_class: StorageIoClass::Nvme,
+                io_scheduler: "none".to_owned(),
+                storage_label: "NVMe I/O (none)".to_owned(),
+                form_factor: SystemFormFactor::Laptop,
+                form_factor_label: "Notebook".to_owned(),
+                split_lock_mitigate_off: true,
+                tcp_bbr_configured: true,
+                compact_badge: "CPU x86-64-v3 · NTSYNC · Shader Cache 10 GB · NVMe I/O · Notebook"
+                    .to_owned(),
+            },
             launch_command: "lottus-game-run %command%".to_owned(),
             summary: "Lottus Gaming Pro [Equilibrado] • EEVDF • ZRAM lz4 • GameMode OK".to_owned(),
             notes: vec![

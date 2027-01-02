@@ -166,15 +166,6 @@ void UpdateBridge::rollbackSnapshot(int id) {
         QStringLiteral("Preparando rollback para o snapshot #%1...").arg(id), false);
 }
 
-void UpdateBridge::toggleGpuUnlock(bool enable) {
-    runStreamingCommand(
-        {QStringLiteral("update-center-toggle-gpu-unlock"), QStringLiteral("--enable"),
-         enable ? QStringLiteral("true") : QStringLiteral("false")},
-        enable ? QStringLiteral("Habilitando lottus-gpu-unlock com snapshot Btrfs...")
-               : QStringLiteral("Desativando lottus-gpu-unlock (padrão 0) com snapshot Btrfs..."),
-        false);
-}
-
 void UpdateBridge::enableX8664V3() {
     runStreamingCommand(
         {QStringLiteral("update-center-enable-v3")},

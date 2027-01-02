@@ -50,7 +50,6 @@ public:
     Q_INVOKABLE void upgradeSystemTransactional();
     Q_INVOKABLE void createSnapshot(const QString &description);
     Q_INVOKABLE void rollbackSnapshot(int id);
-    Q_INVOKABLE void toggleGpuUnlock(bool enable);
     Q_INVOKABLE void enableX8664V3();
     Q_INVOKABLE void copyHealthReport();
     Q_INVOKABLE void rebootNow();

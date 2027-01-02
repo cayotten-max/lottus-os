@@ -599,14 +599,14 @@ ApplicationWindow {
                                     Layout.fillWidth: true
                                     spacing: 2
                                     Text {
-                                        text: "Lottus Gaming Pro (Etapa 3.5)"
+                                        text: "Lottus Gaming Pro & Hardware Tuning"
                                         color: "#F5F0FF"
                                         font.pixelSize: 15
                                         font.bold: true
                                     }
                                     Text {
                                         Layout.fillWidth: true
-                                        text: "Desempenho real sem placebos: ZRAM LZ4, escalonador scx_loader (com fallback silencioso para EEVDF no linux-lts) e GameMode sem ananicy-cpp."
+                                        text: "Desempenho real sem placebos: ZRAM LZ4, escalonador scx_loader (fallback EEVDF no linux-lts), GameMode sem ananicy-cpp, NTSYNC, Shader Cache 10 GB e I/O dinâmico."
                                         color: "#B9A8DC"
                                         font.pixelSize: 12
                                         wrapMode: Text.WordWrap
@@ -673,6 +673,45 @@ ApplicationWindow {
                                         text: "GPU: " + (welcomeBridge.gamingPro.gpu_summary || "NVIDIA / Fallback limpo")
                                         color: "#E9D5FF"
                                         font.pixelSize: 11
+                                    }
+                                }
+                            }
+
+                            // Stage 3.6: Compact Hardware Tuning Badge (CPU tier · NTSYNC · Shader Cache 10 GB · I/O)
+                            Rectangle {
+                                Layout.fillWidth: true
+                                radius: 9
+                                color: "#1A1130"
+                                border.color: "#5B3FA6"
+                                implicitHeight: hwBadgeRow.implicitHeight + 14
+
+                                RowLayout {
+                                    id: hwBadgeRow
+                                    anchors.fill: parent
+                                    anchors.leftMargin: 12
+                                    anchors.rightMargin: 12
+                                    spacing: 8
+
+                                    Rectangle {
+                                        width: 8
+                                        height: 8
+                                        radius: 4
+                                        color: "#A855F7"
+                                    }
+                                    Text {
+                                        text: "Hardware Tuning:"
+                                        color: "#C4B5FD"
+                                        font.pixelSize: 11
+                                        font.bold: true
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: (welcomeBridge.gamingPro.hardware_tuning && welcomeBridge.gamingPro.hardware_tuning.compact_badge)
+                                            ? welcomeBridge.gamingPro.hardware_tuning.compact_badge
+                                            : "CPU x86-64-v3 · NTSYNC · Shader Cache 10 GB · NVMe I/O"
+                                        color: "#F5F0FF"
+                                        font.pixelSize: 11
+                                        wrapMode: Text.WordWrap
                                     }
                                 }
                             }

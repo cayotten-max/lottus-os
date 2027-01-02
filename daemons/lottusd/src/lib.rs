@@ -20,8 +20,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use lottus_control_core::{
-    AiExecutionProfile, BenchmarkHistoryStore, DisplayController, GpuUnlockController,
-    SchedulerController, TelemetryCollector,
+    AiExecutionProfile, BenchmarkHistoryStore, DisplayController, SchedulerController,
+    TelemetryCollector,
 };
 use lottus_core::{GamingProMode, active_platform_boxed};
 use lottus_fps_core::{OverlayConfig, OverlayHostBackend, default_overlay_host};
@@ -73,7 +73,6 @@ pub(crate) struct DaemonState {
     pub displays: Mutex<DisplayController>,
     pub scheduler: Mutex<SchedulerController>,
     pub gaming_pro_mode: Mutex<GamingProMode>,
-    pub gpu_unlock: Mutex<GpuUnlockController>,
     pub ai_profile: Mutex<AiExecutionProfile>,
     pub bench_store: Mutex<BenchmarkHistoryStore>,
     pub store: StoreService,
@@ -105,12 +104,6 @@ impl DaemonState {
             SchedulerController::simulated()
         } else {
             SchedulerController::new()
-        };
-
-        let gpu_unlock = if config.simulated_hardware {
-            GpuUnlockController::simulated()
-        } else {
-            GpuUnlockController::new()
         };
 
         let bench_store = if config.in_memory_db {
@@ -153,7 +146,6 @@ impl DaemonState {
             displays: Mutex::new(displays),
             scheduler: Mutex::new(scheduler),
             gaming_pro_mode: Mutex::new(GamingProMode::Auto),
-            gpu_unlock: Mutex::new(gpu_unlock),
             ai_profile: Mutex::new(AiExecutionProfile::Balanced),
             bench_store: Mutex::new(bench_store),
             store,

@@ -2,9 +2,7 @@
 
 use std::fmt::Write as _;
 
-use lottus_core::{
-    DoctorReport, GamingProStatus, GpuUnlockPreflight, GpuUnlockTransactionReport, HdrStatus,
-};
+use lottus_core::{DoctorReport, GamingProStatus, HdrStatus};
 use lottus_ipc::{
     AiBenchSnapshot, AiHistorySnapshot, AiStatusSnapshot, DaemonStatus, DisplaySnapshot,
     FpsOverlaySnapshot, GameLaunchPlanSnapshot, GameLaunchResultSnapshot, GameStackSnapshot,
@@ -66,8 +64,6 @@ pub fn format_response(response: &IpcResponse, as_json: bool) -> (String, bool) 
         IpcResponse::Kernel(kernel) => format_kernel(kernel),
         IpcResponse::ShellStatus(shell) => format_shell_status(shell),
         IpcResponse::Doctor(report) => format_doctor(report),
-        IpcResponse::GpuUnlockStatus(preflight) => format_gpu_unlock_status(preflight),
-        IpcResponse::GpuUnlockAction(report) => format_gpu_unlock_action(report),
         IpcResponse::AiStatus(status) => format_ai_status(status),
         IpcResponse::AiBench(bench) => format_ai_bench(bench),
         IpcResponse::AiHistory(history) => format_ai_history(history),
@@ -466,7 +462,6 @@ fn format_kernel(k: &KernelSnapshot) -> String {
             "Ausente"
         }
     );
-    let _ = writeln!(out, "  gpu-unlock:  {}", k.info.gpu_unlock_status);
     if !k.info.version_string.is_empty() {
         let _ = writeln!(out, "  Versão:      {}", k.info.version_string);
     }
@@ -558,91 +553,6 @@ fn format_doctor(r: &DoctorReport) -> String {
         );
         let _ = writeln!(out, "        {}", chk.detail);
     }
-    let _ = write!(
-        out,
-        "  GPU Unlock (Fase 7 Atômico): {}",
-        r.gpu_unlock_notice
-    );
-    out
-}
-
-fn format_gpu_unlock_status(p: &GpuUnlockPreflight) -> String {
-    let mut out = String::new();
-    let _ = writeln!(
-        out,
-        "LottusOS GPU Unlock Atômico ({}) — {}",
-        p.platform_os,
-        p.state.label()
-    );
-    let _ = writeln!(out, "  Perfil Boot:   {}", p.state.boot_profile_label());
-    let _ = writeln!(out, "  Kernel:        {}", p.kernel_release);
-    let _ = writeln!(
-        out,
-        "  GPU NVIDIA:    {}",
-        p.nvidia_gpu_model
-            .as_deref()
-            .unwrap_or(if p.nvidia_gpu_detected {
-                "Detectada"
-            } else {
-                "Não detectada"
-            })
-    );
-    let _ = writeln!(
-        out,
-        "  Headers DKMS:  {}",
-        p.kernel_headers_path
-            .as_deref()
-            .unwrap_or(if p.kernel_headers_installed {
-                "Instalados"
-            } else {
-                "Ausentes (instale linux-lottus-headers ou linux-headers)"
-            })
-    );
-    let _ = writeln!(out, "  Status DKMS:   {}", p.dkms_status.label());
-    let _ = writeln!(out, "  Secure Boot:   {}", p.secure_boot.label());
-    let _ = writeln!(out, "  Configuração:  {}", p.config_state.label());
-    let _ = writeln!(
-        out,
-        "  Módulo ativo:  {}",
-        if p.module_loaded {
-            "Carregado (/sys/module/lottus_gpu_unlock)"
-        } else {
-            "Inativo"
-        }
-    );
-    if let Some(flag) = &p.cmdline_safe_block {
-        let _ = writeln!(out, "  Bloqueio Boot: {flag} (Modo Seguro ativo)");
-    }
-    for warn in &p.warnings {
-        let _ = writeln!(out, "  [Aviso] {warn}");
-    }
-    out.trim_end().to_owned()
-}
-
-fn format_gpu_unlock_action(r: &GpuUnlockTransactionReport) -> String {
-    let mut out = String::new();
-    let mode_tag = if r.dry_run { "DRY-RUN" } else { "APLICADO" };
-    let _ = writeln!(
-        out,
-        "LottusOS GPU Unlock [{mode_tag}] — Ação: {}",
-        r.action.label()
-    );
-    let _ = writeln!(
-        out,
-        "  Transição: {} -> {}",
-        r.previous_state.label(),
-        r.resulting_state.label()
-    );
-    let _ = writeln!(out, "  Resumo:    {}", r.summary);
-    if let Some(backup) = &r.backup_path {
-        let _ = writeln!(out, "  Backup:    {backup}");
-    }
-    if !r.planned_ops.is_empty() {
-        let _ = writeln!(out, "  Plano atômico de arquivos:");
-        for op in &r.planned_ops {
-            let _ = writeln!(out, "    • [{}] {} — {}", op.operation, op.path, op.detail);
-        }
-    }
     out.trim_end().to_owned()
 }
 
@@ -665,7 +575,6 @@ fn format_ai_status(s: &AiStatusSnapshot) -> String {
         s.vram_budget.safe_ai_budget_mib
     );
     let _ = writeln!(out, "  Classe VRAM: {}", s.vram_budget.tier_label);
-    let _ = writeln!(out, "  GPU Unlock:  {}", s.gpu_unlock.summary);
     let _ = writeln!(out, "  Runtimes Locais:");
     for rt in &s.runtimes {
         let _ = writeln!(
@@ -683,7 +592,7 @@ fn format_ai_status(s: &AiStatusSnapshot) -> String {
         );
     }
     if let Some(ab) = &s.ab_comparison {
-        let _ = writeln!(out, "  Comparativo A/B: {}", ab.summary);
+        let _ = writeln!(out, "  Comparativo: {}", ab.summary);
     }
     out.trim_end().to_owned()
 }
@@ -711,14 +620,8 @@ fn format_ai_bench(b: &AiBenchSnapshot) -> String {
         "  Latência:   p50 {:.2} ms • p95 {:.2} ms ({} iterações {}x{})",
         r.p50_ms, r.p95_ms, r.iterations, r.matrix_dim, r.matrix_dim
     );
-    let _ = writeln!(out, "  GPU Unlock: {}", r.gpu_unlock_state);
     if let Some(ab) = &b.ab_comparison {
-        let _ = writeln!(out, "  Ganho A/B:  {}", ab.summary);
-    } else {
-        let _ = writeln!(
-            out,
-            "  Ganho A/B:  Aguardando par Baseline + Unlocked para comparativo automático."
-        );
+        let _ = writeln!(out, "  Delta:      {}", ab.summary);
     }
     if let Some(path) = &b.history_path {
         let _ = writeln!(
@@ -837,13 +740,15 @@ fn format_gaming_pro(g: &GamingProStatus) -> String {
     );
     let _ = writeln!(
         out,
-        "  Energia/Boot: perfil '{}' • gpu-unlock opt-in: {}",
-        g.power_profile,
-        if g.gpu_unlock_opt_in_safe {
-            "Seguro (lottus.gpu_unlock=0)"
-        } else {
-            "Ativo no cmdline"
-        }
+        "  Energia:      perfil '{}' ({})",
+        g.power_profile, g.hardware_tuning.form_factor_label
+    );
+    let _ = writeln!(
+        out,
+        "  Hardware:     {} [repo: {} • I/O: {}]",
+        g.hardware_tuning.compact_badge,
+        g.hardware_tuning.cachyos_repo_tier,
+        g.hardware_tuning.storage_label
     );
     let _ = writeln!(
         out,

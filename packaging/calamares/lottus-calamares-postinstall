@@ -1,15 +1,21 @@
 #!/usr/bin/env bash
-# LottusOS 1.0 Obsidian — Calamares Post-Install Chroot Configuration Script
+# LottusOS 1.0 Obsidian — Calamares Post-Install Chroot Configuration & Hardware Tuning Script
 # Installed at /usr/lib/lottus/lottus-calamares-postinstall (0755, root:root).
 # Executed inside the newly installed target rootfs by Calamares shellprocess@lottus-postinstall.
 # Responsibilities:
-#   1. Strip Live-ISO-only configs (autologin, live user sudoers/tmpfiles, Desktop installer shortcut).
-#   2. Replace ArchISO mkinitcpio hooks with installed Btrfs + Plymouth + NVIDIA early KMS hooks and rebuild BOTH kernels.
-#   3. Configure installed GRUB Purple Obsidian with linux-cachyos default, linux-lts recovery, early KMS & lottus.gpu_unlock=0 (preserving CPU mitigations).
-#   4. Configure Snapper + grub-btrfsd + snap-pac + UFW baseline (including tailscale0 when present) + lottus-performance.service.
-#   5. Create initial clean Btrfs snapshot ("Base LottusOS recém-instalada").
-#   6. Preserve KDE Plasma 6 Big Sur Purple defaults (ButtonsOnRight=XIA, WhiteSur-Dark-purple, SF Pro Rounded, powerdevilrc, Firefox AutoConfig)
-#      and plant ~/.config/lottus/first-boot-pending to trigger Lottus Welcome on 1st installed login.
+#   1. Strip 100% of Live-ISO-only configs, "Instalar LottusOS" shortcuts/launchers, Calamares package & ALPM hook
+#      (without touching KDE Plasma or any required system dependency).
+#   2. Auto-detect installed CPU microarchitecture (znver4 / x86-64-v4 / x86-64-v3 / x86-64 fallback) via ld.so
+#      and enable the matching official CachyOS optimized repositories above [cachyos]/[core]/[extra].
+#   3. Detect Desktop vs. Notebook (battery), root disk class (NVMe/SSD/HDD), NTSYNC & Shader Cache 10 GB,
+#      add target user to `gamemode` group, and persist /etc/lottus/hardware-tuning.env.
+#   4. Replace ArchISO mkinitcpio hooks with installed Btrfs + Plymouth + NVIDIA early KMS hooks and rebuild BOTH kernels.
+#   5. Configure installed GRUB Purple Obsidian with linux-cachyos default, linux-lts recovery, nowatchdog & early KMS
+#      (preserving all CPU security mitigations).
+#   6. Configure Snapper + grub-btrfsd + snap-pac + UFW baseline + core services (incl. lottus-optional-modules).
+#   7. Create initial clean Btrfs snapshot ("Base LottusOS recém-instalada").
+#   8. Preserve KDE Plasma 6 Big Sur Purple defaults, Fastfetch & shells (.bashrc/.zshrc), and plant
+#      ~/.config/lottus/first-boot-pending to trigger Lottus Welcome on 1st installed login.
 
 set -euo pipefail
 
@@ -17,32 +23,248 @@ export PATH="/usr/sbin:/usr/bin:/sbin:/bin"
 export LC_ALL="C.UTF-8"
 
 TARGET_USER="${1:-}"
-echo "[lottus-postinstall] Starting installed-system finalization (user='${TARGET_USER}')"
+echo "[lottus-postinstall] Starting installed-system finalization & hardware tuning (user='${TARGET_USER}')"
 
-# 1. Remove Live-ISO-only files & restore clean systemd-firstboot state
+# ==============================================================================
+# 1. 100% Removal of Live-ISO & Calamares Installer Artifacts (Installed Target Only)
+# ==============================================================================
 rm -f \
   /etc/sddm.conf.d/10-lottus-live.conf \
   /etc/sudoers.d/lottus \
   /etc/sysusers.d/lottus-live.conf \
   /etc/tmpfiles.d/lottus-live.conf \
+  /etc/mkinitcpio.conf.d/lottus-archiso.conf \
   /etc/skel/Desktop/lottus-install.desktop \
   /etc/skel/Desktop/Instalar-LottusOS.desktop \
-  /etc/mkinitcpio.conf.d/lottus-archiso.conf \
+  /usr/share/applications/lottus-install.desktop \
+  /usr/local/bin/lottus-install \
+  /usr/lib/lottus/lottus-calamares-exec \
+  /usr/share/polkit-1/actions/org.lottus.calamares.policy \
   /etc/pacman.d/hooks/99-lottus-calamares-config.hook
-rm -rf /usr/share/lottus/calamares
+
+rm -rf \
+  /etc/calamares \
+  /usr/share/calamares \
+  /usr/share/lottus/calamares
+
+# Remove Desktop installer shortcut from target user and any /home/* Desktop directories
+for desktop_dir in /home/*/Desktop; do
+  [[ -d "${desktop_dir}" ]] || continue
+  rm -f "${desktop_dir}/lottus-install.desktop" \
+        "${desktop_dir}/Instalar-LottusOS.desktop"
+done
+if [[ -n "${TARGET_USER}" && -d "/home/${TARGET_USER}/Desktop" ]]; then
+  rm -f "/home/${TARGET_USER}/Desktop/lottus-install.desktop" \
+        "/home/${TARGET_USER}/Desktop/Instalar-LottusOS.desktop"
+fi
+
+# Safely uninstall Calamares packages ONLY (never -Rsc, so zero KDE Plasma/Qt/NetworkManager deps are touched)
+if command -v pacman >/dev/null 2>&1; then
+  if pacman -Qq cachyos-calamares-next >/dev/null 2>&1; then
+    echo "[lottus-postinstall] Removing live installer package cachyos-calamares-next safely..."
+    pacman -R --noconfirm cachyos-calamares-next || true
+  fi
+  if pacman -Qq cachyos-installer-libs-next >/dev/null 2>&1; then
+    echo "[lottus-postinstall] Removing unused cachyos-installer-libs-next safely..."
+    pacman -R --noconfirm cachyos-installer-libs-next || true
+  fi
+fi
 
 # Unmask systemd-firstboot if it was symlinked to /dev/null for Live ISO; Calamares already set machine-id, localtime & locale.conf
 if [[ -L /etc/systemd/system/systemd-firstboot.service ]] && [[ "$(readlink /etc/systemd/system/systemd-firstboot.service)" == "/dev/null" ]]; then
   rm -f /etc/systemd/system/systemd-firstboot.service
 fi
 
-# Ensure root account is not left passwordless if Calamares configured password or wheel sudo
-if [[ -n "${TARGET_USER}" && -d "/home/${TARGET_USER}" ]]; then
-  rm -f "/home/${TARGET_USER}/Desktop/lottus-install.desktop" \
-        "/home/${TARGET_USER}/Desktop/Instalar-LottusOS.desktop"
+# ==============================================================================
+# 2. Post-Install CPU Microarchitecture Auto-Detection & CachyOS Optimized Repos
+# ==============================================================================
+detect_cpu_tier() {
+  local ld_bin="" ld_out="" vendor_id=""
+  for candidate in /lib/ld-linux-x86-64.so.2 /usr/lib/ld-linux-x86-64.so.2; do
+    if [[ -x "${candidate}" ]]; then
+      ld_bin="${candidate}"
+      break
+    fi
+  done
+  if [[ -n "${ld_bin}" ]]; then
+    ld_out="$("${ld_bin}" --help 2>/dev/null || true)"
+  fi
+  if [[ -r /proc/cpuinfo ]]; then
+    vendor_id="$(awk -F: '/^vendor_id[[:space:]]*:/ { gsub(/^[[:space:]]+|[[:space:]]+$/, "", $2); print $2; exit }' /proc/cpuinfo 2>/dev/null || true)"
+  fi
+
+  if grep -Fq "x86-64-v4 (supported, searched)" <<< "${ld_out}"; then
+    if [[ "${vendor_id}" == "AuthenticAMD" ]]; then
+      printf 'znver4'
+    else
+      printf 'x86-64-v4'
+    fi
+  elif grep -Fq "x86-64-v3 (supported, searched)" <<< "${ld_out}"; then
+    printf 'x86-64-v3'
+  else
+    printf 'x86-64'
+  fi
+}
+
+enable_optimized_cachyos_repos() {
+  local cpu_tier="$1"
+  local pacman_conf="/etc/pacman.conf"
+  local repo_tier="cachyos"
+
+  if [[ ! -f "${pacman_conf}" ]]; then
+    printf '%s' "${repo_tier}"
+    return 0
+  fi
+
+  # Skip cleanly if an optimized tier is already active
+  if grep -Eq '^[[:space:]]*\[cachyos-(znver4|v4|v3)\]' "${pacman_conf}"; then
+    repo_tier="$(grep -Eo 'cachyos-(znver4|v4|v3)' "${pacman_conf}" | head -n 1)"
+    printf '%s' "${repo_tier}"
+    return 0
+  fi
+
+  local r_main="" r_core="" r_extra="" mirror_file=""
+  case "${cpu_tier}" in
+    znver4)
+      if [[ -f /etc/pacman.d/cachyos-v4-mirrorlist ]]; then
+        r_main="cachyos-znver4"
+        r_core="cachyos-core-znver4"
+        r_extra="cachyos-extra-znver4"
+        mirror_file="/etc/pacman.d/cachyos-v4-mirrorlist"
+        repo_tier="cachyos-znver4"
+      fi
+      ;;
+    x86-64-v4)
+      if [[ -f /etc/pacman.d/cachyos-v4-mirrorlist ]]; then
+        r_main="cachyos-v4"
+        r_core="cachyos-core-v4"
+        r_extra="cachyos-extra-v4"
+        mirror_file="/etc/pacman.d/cachyos-v4-mirrorlist"
+        repo_tier="cachyos-v4"
+      fi
+      ;;
+    x86-64-v3)
+      if [[ -f /etc/pacman.d/cachyos-v3-mirrorlist ]]; then
+        r_main="cachyos-v3"
+        r_core="cachyos-core-v3"
+        r_extra="cachyos-extra-v3"
+        mirror_file="/etc/pacman.d/cachyos-v3-mirrorlist"
+        repo_tier="cachyos-v3"
+      fi
+      ;;
+  esac
+
+  if [[ -n "${r_main}" ]]; then
+    local tmp_conf
+    tmp_conf="$(mktemp)"
+    awk -v r1="${r_main}" -v r2="${r_core}" -v r3="${r_extra}" -v mf="${mirror_file}" '
+      /^\[cachyos\]/ && !done {
+        print "[" r1 "]"
+        print "Include = " mf
+        print ""
+        print "[" r2 "]"
+        print "Include = " mf
+        print ""
+        print "[" r3 "]"
+        print "Include = " mf
+        print ""
+        done = 1
+      }
+      { print }
+    ' "${pacman_conf}" > "${tmp_conf}"
+    mv "${tmp_conf}" "${pacman_conf}"
+    chmod 644 "${pacman_conf}"
+    echo "[lottus-postinstall] Enabled optimized CachyOS repos: [${r_main}], [${r_core}], [${r_extra}]" >&2
+  else
+    echo "[lottus-postinstall] Keeping universal generic [cachyos] repository (CPU tier: ${cpu_tier})." >&2
+  fi
+
+  printf '%s' "${repo_tier}"
+}
+
+CPU_TIER="$(detect_cpu_tier)"
+CACHYOS_REPO_TIER="$(enable_optimized_cachyos_repos "${CPU_TIER}")"
+
+# ==============================================================================
+# 3. Desktop vs. Notebook, Root Disk I/O Class, gamemode Group & Summary Env
+# ==============================================================================
+detect_form_factor() {
+  local ps
+  for ps in /sys/class/power_supply/*; do
+    [[ -d "${ps}" ]] || continue
+    if [[ "$(basename "${ps}")" == BAT* ]] || [[ "$(cat "${ps}/type" 2>/dev/null || true)" == "Battery" ]]; then
+      printf 'laptop'
+      return 0
+    fi
+  done
+  printf 'desktop'
+}
+
+detect_root_disk_class() {
+  local root_src="" base_dev=""
+  root_src="$(findmnt -n -o SOURCE / 2>/dev/null | sed 's/\[.*\]//' || true)"
+  if [[ -n "${root_src}" ]] && command -v lsblk >/dev/null 2>&1; then
+    base_dev="$(lsblk -ndo PKNAME "${root_src}" 2>/dev/null | head -n 1 || true)"
+  fi
+  if [[ -z "${base_dev}" && -n "${root_src}" ]]; then
+    base_dev="$(basename "${root_src}" | sed -E 's/p?[0-9]+$//')"
+  fi
+
+  if [[ "${base_dev}" == nvme* ]]; then
+    printf 'nvme:none'
+    return 0
+  fi
+  if [[ -n "${base_dev}" && -r "/sys/block/${base_dev}/queue/rotational" ]]; then
+    if [[ "$(cat "/sys/block/${base_dev}/queue/rotational" 2>/dev/null || echo 0)" == "1" ]]; then
+      printf 'hdd:bfq'
+    else
+      printf 'ssd:mq-deadline'
+    fi
+    return 0
+  fi
+  printf 'ssd:mq-deadline'
+}
+
+FORM_FACTOR="$(detect_form_factor)"
+if [[ "${FORM_FACTOR}" == "laptop" ]]; then
+  POWER_PROFILE="balanced"
+  if [[ -f /etc/skel/.config/powerdevilrc ]]; then
+    sed -i 's/^PowerProfile=performance$/PowerProfile=balanced/' /etc/skel/.config/powerdevilrc || true
+  fi
+else
+  POWER_PROFILE="performance"
 fi
 
-# 2. Ensure kernel images exist in /boot/ for both linux-cachyos and linux-lts
+IFS=':' read -r ROOT_DISK_TYPE IO_SCHEDULER <<< "$(detect_root_disk_class)"
+
+NTSYNC_READY=0
+if [[ -e /dev/ntsync ]] || modprobe -n -q ntsync 2>/dev/null; then
+  NTSYNC_READY=1
+fi
+
+if [[ -n "${TARGET_USER}" ]] && id "${TARGET_USER}" >/dev/null 2>&1 && getent group gamemode >/dev/null 2>&1; then
+  usermod -aG gamemode "${TARGET_USER}" || true
+  echo "[lottus-postinstall] Added '${TARGET_USER}' to gamemode group."
+fi
+
+mkdir -p /etc/lottus
+cat > /etc/lottus/hardware-tuning.env <<EOF
+# LottusOS 1.0 Obsidian — Auto-detected Post-Install Hardware Tuning Summary
+LOTTUS_CPU_TIER=${CPU_TIER}
+LOTTUS_CACHYOS_REPO_TIER=${CACHYOS_REPO_TIER}
+LOTTUS_FORM_FACTOR=${FORM_FACTOR}
+LOTTUS_POWER_PROFILE=${POWER_PROFILE}
+LOTTUS_ROOT_DISK_TYPE=${ROOT_DISK_TYPE}
+LOTTUS_IO_SCHEDULER=${IO_SCHEDULER}
+LOTTUS_SHADER_CACHE_BYTES=10737418240
+LOTTUS_NTSYNC_READY=${NTSYNC_READY}
+EOF
+chmod 644 /etc/lottus/hardware-tuning.env
+echo "[lottus-postinstall] Saved /etc/lottus/hardware-tuning.env (CPU=${CPU_TIER}, repo=${CACHYOS_REPO_TIER}, form=${FORM_FACTOR}, disk=${ROOT_DISK_TYPE}/${IO_SCHEDULER}, ntsync=${NTSYNC_READY})."
+
+# ==============================================================================
+# 4. Ensure Kernel Images & Rebuild Dual-Kernel Installed initramfs
+# ==============================================================================
 for moddir in /usr/lib/modules/*; do
   [[ -d "${moddir}" && -f "${moddir}/vmlinuz" ]] || continue
   kver="$(basename "${moddir}")"
@@ -53,7 +275,6 @@ for moddir in /usr/lib/modules/*; do
   fi
 done
 
-# 3. Replace ArchISO mkinitcpio config with installed Btrfs + Plymouth + NVIDIA Early KMS config
 mkdir -p /etc/mkinitcpio.conf.d /etc/mkinitcpio.d
 cat > /etc/mkinitcpio.conf.d/lottus.conf <<'EOF'
 # LottusOS 1.0 Obsidian — Installed System mkinitcpio Drop-In
@@ -84,24 +305,25 @@ fallback_image="/boot/initramfs-linux-lts-fallback.img"
 fallback_options="-S autodetect"
 EOF
 
-# Set Plymouth Purple Obsidian theme & rebuild BOTH initramfs images
 if command -v plymouth-set-default-theme >/dev/null 2>&1; then
   plymouth-set-default-theme lottus || true
 fi
 echo "[lottus-postinstall] Rebuilding initramfs for linux-cachyos and linux-lts..."
 mkinitcpio -P
 
-# 4. Configure installed /etc/default/grub (Purple Obsidian, linux-cachyos default, lottus.gpu_unlock=0, preserving CPU mitigations)
+# ==============================================================================
+# 5. Configure Installed /etc/default/grub (nowatchdog, full CPU mitigations)
+# ==============================================================================
 cat > /etc/default/grub <<'EOF'
 # LottusOS 1.0 Obsidian — Installed GRUB2 Configuration
-# Dual Kernel: linux-cachyos (default) + linux-lts (recovery), NVIDIA Wayland Early KMS, opt-in gpu-unlock=0.
+# Dual Kernel: linux-cachyos (default) + linux-lts (recovery), nowatchdog & NVIDIA Wayland Early KMS.
 
 GRUB_DEFAULT=0
 GRUB_TIMEOUT=5
 GRUB_TIMEOUT_STYLE=menu
 GRUB_DISTRIBUTOR="LottusOS"
 GRUB_TOP_LEVEL="/boot/vmlinuz-linux-cachyos"
-GRUB_CMDLINE_LINUX_DEFAULT="quiet splash loglevel=3 rd.udev.log_priority=3 vt.global_cursor_default=0 nvidia_drm.modeset=1 nvidia_drm.fbdev=1 lottus.gpu_unlock=0"
+GRUB_CMDLINE_LINUX_DEFAULT="quiet splash nowatchdog loglevel=3 rd.udev.log_priority=3 vt.global_cursor_default=0 nvidia_drm.modeset=1 nvidia_drm.fbdev=1"
 GRUB_CMDLINE_LINUX=""
 
 GRUB_PRELOAD_MODULES="part_gpt part_msdos btrfs all_video"
@@ -112,7 +334,9 @@ GRUB_DISABLE_SUBMENU=false
 GRUB_THEME="/boot/grub/themes/lottus/theme.txt"
 EOF
 
-# 5. Configure Btrfs + Snapper + grub-btrfs when root filesystem is Btrfs
+# ==============================================================================
+# 6. Configure Btrfs + Snapper + grub-btrfs & Initial Rollback Snapshot
+# ==============================================================================
 ROOT_FSTYPE="$(findmnt -n -o FSTYPE / 2>/dev/null || true)"
 if [[ "${ROOT_FSTYPE}" == "btrfs" ]]; then
   echo "[lottus-postinstall] Btrfs root detected — configuring Snapper & grub-btrfs..."
@@ -138,39 +362,45 @@ if [[ "${ROOT_FSTYPE}" == "btrfs" ]]; then
 
   systemctl enable grub-btrfsd.service snapper-timeline.timer snapper-cleanup.timer || true
 
-  # Create initial clean baseline snapshot for instant rollback
   if command -v snapper >/dev/null 2>&1; then
     snapper --no-dbus -c root create --type single --cleanup-algorithm number --description "Base LottusOS recém-instalada" || true
   fi
 fi
 
-# 6. Regenerate GRUB configuration (including both kernels and Btrfs snapshots)
 if [[ -d /boot/grub ]] && command -v grub-mkconfig >/dev/null 2>&1; then
   grub-mkconfig -o /boot/grub/grub.cfg
 fi
 
-# 7. Configure UFW Firewall Baseline (deny incoming, allow outgoing, mDNS + optional tailscale0)
+# ==============================================================================
+# 7. Configure UFW Firewall Baseline & Core System Services
+# ==============================================================================
 if [[ -x /usr/share/lottus/system-templates/ufw-lottus-rules.sh ]]; then
   /usr/share/lottus/system-templates/ufw-lottus-rules.sh --chroot || true
 fi
 
-# Ensure core system services stay enabled (performance, power-profiles-daemon, firewall, SDDM, font cache, lottusd)
 systemctl enable \
   NetworkManager.service \
   sddm.service \
   power-profiles-daemon.service \
   lottus-performance.service \
+  lottus-optional-modules.service \
   scx_loader.service \
   lottus-font-cache.service \
   lottusd.service \
   ufw.service || true
 
-# Compile dconf database in case system db needs refresh
 if command -v dconf >/dev/null 2>&1 && [[ -d /etc/dconf/db/local.d ]]; then
   dconf update || true
 fi
 
-# 8. Preserve Big Sur Purple Plasma/GTK/Firefox defaults & schedule Lottus Welcome on 1st installed boot
+# Ensure /etc/skel/.bashrc carries the Fastfetch shell hook
+if [[ -x /usr/lib/lottus/lottus-configure-shells ]]; then
+  /usr/lib/lottus/lottus-configure-shells || true
+fi
+
+# ==============================================================================
+# 8. Preserve Big Sur Purple Plasma/GTK/Firefox/Fastfetch Defaults & 1st-Boot Welcome
+# ==============================================================================
 if [[ -n "${TARGET_USER}" && -d "/home/${TARGET_USER}" ]]; then
   TARGET_HOME="/home/${TARGET_USER}"
   USER_UID="$(id -u "${TARGET_USER}")"
@@ -179,29 +409,40 @@ if [[ -n "${TARGET_USER}" && -d "/home/${TARGET_USER}" ]]; then
   mkdir -p \
     "${TARGET_HOME}/.config/lottus" \
     "${TARGET_HOME}/.config/autostart" \
+    "${TARGET_HOME}/.config/fastfetch" \
     "${TARGET_HOME}/.config/Kvantum" \
     "${TARGET_HOME}/.config/gtk-3.0" \
     "${TARGET_HOME}/.config/gtk-4.0" \
     "${TARGET_HOME}/.mozilla/firefox/lottus.default-release/chrome"
 
-  # Ensure user inherits every Big Sur Purple, powerdevil, right-side XIA & Firefox config from /etc/skel
   for cfg in kdeglobals kwinrc powerdevilrc plasmarc kcminputrc kscreenlockerrc ksplashrc; do
     if [[ -f "/etc/skel/.config/${cfg}" && ! -f "${TARGET_HOME}/.config/${cfg}" ]]; then
       cp -a "/etc/skel/.config/${cfg}" "${TARGET_HOME}/.config/${cfg}"
     fi
   done
+  if [[ "${FORM_FACTOR}" == "laptop" && -f "${TARGET_HOME}/.config/powerdevilrc" ]]; then
+    sed -i 's/^PowerProfile=performance$/PowerProfile=balanced/' "${TARGET_HOME}/.config/powerdevilrc" || true
+  fi
   for rel in \
+    ".config/fastfetch/config.jsonc" \
     ".config/Kvantum/kvantum.kvconfig" \
     ".config/gtk-3.0/settings.ini" \
     ".config/gtk-4.0/settings.ini" \
     ".mozilla/firefox/profiles.ini" \
-    ".mozilla/firefox/lottus.default-release/chrome/userChrome.css"; do
+    ".mozilla/firefox/lottus.default-release/chrome/userChrome.css" \
+    ".zshrc"; do
     if [[ -f "/etc/skel/${rel}" && ! -f "${TARGET_HOME}/${rel}" ]]; then
       cp -a "/etc/skel/${rel}" "${TARGET_HOME}/${rel}"
     fi
   done
+  if [[ -f "${TARGET_HOME}/.bashrc" ]]; then
+    if ! grep -Fq '/usr/share/lottus/shell/lottus-fastfetch.sh' "${TARGET_HOME}/.bashrc"; then
+      printf '\n# LottusOS Fastfetch Integration\nif [[ -r /usr/share/lottus/shell/lottus-fastfetch.sh ]]; then\n  source /usr/share/lottus/shell/lottus-fastfetch.sh\nfi\n' >> "${TARGET_HOME}/.bashrc"
+    fi
+  elif [[ -f /etc/skel/.bashrc ]]; then
+    cp -a /etc/skel/.bashrc "${TARGET_HOME}/.bashrc"
+  fi
 
-  # Plant 1st-boot trigger flag and conditional autostart for Lottus Welcome
   printf 'installed_at=%s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "${TARGET_HOME}/.config/lottus/first-boot-pending"
   if [[ -f /usr/share/lottus/autostart/lottus-welcome-autostart.desktop ]]; then
     cp -a /usr/share/lottus/autostart/lottus-welcome-autostart.desktop \
@@ -211,6 +452,9 @@ if [[ -n "${TARGET_USER}" && -d "/home/${TARGET_USER}" ]]; then
   chown -R "${USER_UID}:${USER_GID}" \
     "${TARGET_HOME}/.config" \
     "${TARGET_HOME}/.mozilla"
+  for rc in "${TARGET_HOME}/.bashrc" "${TARGET_HOME}/.zshrc"; do
+    [[ -f "${rc}" ]] && chown "${USER_UID}:${USER_GID}" "${rc}" || true
+  done
 fi
 
-echo "[lottus-postinstall] Installed system finalized cleanly."
+echo "[lottus-postinstall] Installed system finalized & hardware-tuned cleanly."

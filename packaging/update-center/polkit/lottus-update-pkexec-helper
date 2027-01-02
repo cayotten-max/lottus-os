@@ -25,7 +25,6 @@ Allowed actions:
   snapshot-create <description>      Create manual Btrfs snapshot with validated description
   snapshot-rollback <id>             Run snapper rollback <id> on installed Btrfs root
   set-timezone <Area/City>           Apply validated IANA timezone via timedatectl
-  toggle-gpu-unlock <enable|disable> Opt-in toggle for lottus.gpu_unlock=1/0 with automatic Btrfs snapshot
   enable-x86-64-v3                   Opt-in [cachyos-v3] activation after --dry-run AVX2 check & Btrfs snapshot
 EOF
 }
@@ -206,32 +205,6 @@ case "${ACTION}" in
     fi
     validate_timezone "$1"
     exec /usr/bin/timedatectl set-timezone "$1"
-    ;;
-  toggle-gpu-unlock)
-    if [[ $# -ne 1 || ( "$1" != "enable" && "$1" != "disable" ) ]]; then
-      echo "ERROR: toggle-gpu-unlock aceita apenas 'enable' ou 'disable'." >&2
-      exit 2
-    fi
-    require_installed_system
-    MODE="$1"
-    if has_btrfs_snapper; then
-      snapper -c root create --type single --cleanup-algorithm number --description "Antes de alterar lottus-gpu-unlock (${MODE})" || true
-    fi
-    if [[ -x /usr/bin/lottus-gpu-unlock-ctl ]]; then
-      /usr/bin/lottus-gpu-unlock-ctl "${MODE}" || true
-    fi
-    if [[ -f /etc/default/grub ]]; then
-      TARGET_VAL="0"
-      [[ "${MODE}" == "enable" ]] && TARGET_VAL="1"
-      if grep -q 'lottus\.gpu_unlock=[01]' /etc/default/grub; then
-        sed -i "s|lottus\.gpu_unlock=[01]|lottus.gpu_unlock=${TARGET_VAL}|g" /etc/default/grub
-      else
-        sed -i "s|^GRUB_CMDLINE_LINUX_DEFAULT=\"|GRUB_CMDLINE_LINUX_DEFAULT=\"lottus.gpu_unlock=${TARGET_VAL} |" /etc/default/grub
-      fi
-      if [[ -x /usr/bin/grub-mkconfig && -d /boot/grub ]]; then
-        /usr/bin/grub-mkconfig -o /boot/grub/grub.cfg
-      fi
-    fi
     ;;
   enable-x86-64-v3)
     if [[ $# -ne 0 ]]; then

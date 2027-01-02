@@ -12,6 +12,7 @@ contrastEnabled=true
 translucencyEnabled=true
 
 [Wayland]
+AdaptiveSync=Automatic
 EnablePrimarySelection=true
 
 [org.kde.kdecoration2]

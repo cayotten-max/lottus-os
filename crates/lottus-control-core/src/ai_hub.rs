@@ -1,6 +1,5 @@
 //! Local AI Hub runtime discovery (`Ollama`, `ComfyUI`, `llama.cpp`), RTX 3060 12 GB VRAM
-//! budget recommendations, execution profiles (`Balanced`, `MaxVRAM`, `LowLatency`), and
-//! Phase 7 atomic **`lottus-gpu-unlock`** orchestration.
+//! budget recommendations, and execution profiles (`Balanced`, `MaxVRAM`, `LowLatency`).
 //!
 //! All probes accept injectable directories/addresses so unit tests stay 100% deterministic
 //! and offline-safe on Windows Dev and headless Arch Linux CI.
@@ -9,13 +8,9 @@ use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpStream};
 use std::path::PathBuf;
 use std::time::Duration;
 
-use lottus_core::{
-    GpuTelemetry, GpuUnlockAction, GpuUnlockPreflight, GpuUnlockTransactionReport, LottusPaths,
-};
+use lottus_core::{GpuTelemetry, LottusPaths};
 use serde::{Deserialize, Serialize};
 
-use crate::error::ControlResult;
-use crate::gpu_unlock::GpuUnlockController;
 use crate::scheduler::SchedulerEngine;
 
 /// Default local `Ollama` TCP endpoint (`127.0.0.1:11434`).
@@ -555,14 +550,12 @@ pub struct LocalAiServiceConfig {
     pub vram_budget_mib: u32,
 }
 
-/// Manages local AI service preferences (`Ollama`, `llama.cpp`, `ComfyUI`), active execution
-/// profile (`Balanced`, `MaxVRAM`, `LowLatency`), and the Phase 7 atomic **`lottus-gpu-unlock`**
-/// controller.
+/// Manages local AI service preferences (`Ollama`, `llama.cpp`, `ComfyUI`) and active execution
+/// profile (`Balanced`, `MaxVRAM`, `LowLatency`).
 #[derive(Debug, Clone)]
 pub struct AiConfigManager {
     services: Vec<LocalAiServiceConfig>,
     execution_profile: AiExecutionProfile,
-    gpu_unlock: GpuUnlockController,
 }
 
 impl Default for AiConfigManager {
@@ -572,18 +565,8 @@ impl Default for AiConfigManager {
 }
 
 impl AiConfigManager {
-    /// Initializes tuned default settings for `RTX 3060 12GB` + `Intel Xeon` with host `gpu-unlock` probes.
+    /// Initializes tuned default settings for `RTX 3060 12GB` + `Intel Xeon`.
     pub fn new() -> Self {
-        Self::with_gpu_unlock_controller(GpuUnlockController::new())
-    }
-
-    /// Initializes deterministic simulated settings (used by headless unit tests).
-    pub fn simulated() -> Self {
-        Self::with_gpu_unlock_controller(GpuUnlockController::simulated())
-    }
-
-    /// Initializes with an explicit [`GpuUnlockController`].
-    pub fn with_gpu_unlock_controller(gpu_unlock: GpuUnlockController) -> Self {
         Self {
             services: vec![
                 LocalAiServiceConfig {
@@ -623,8 +606,12 @@ impl AiConfigManager {
                 },
             ],
             execution_profile: AiExecutionProfile::Balanced,
-            gpu_unlock,
         }
+    }
+
+    /// Initializes deterministic simulated settings (used by headless unit tests).
+    pub fn simulated() -> Self {
+        Self::new()
     }
 
     /// Returns all configured local AI services.
@@ -650,27 +637,6 @@ impl AiConfigManager {
                 svc.kv_cache_quantized = profile != AiExecutionProfile::LowLatency;
             }
         }
-    }
-
-    /// Runs the Phase 7 atomic **`lottus-gpu-unlock`** preflight probe.
-    pub fn gpu_unlock_preflight(&self, nvidia_gpu_model: Option<&str>) -> GpuUnlockPreflight {
-        self.gpu_unlock.preflight(nvidia_gpu_model)
-    }
-
-    /// Returns the most recent atomic **`lottus-gpu-unlock`** transaction report, if any.
-    pub const fn gpu_unlock_last_transaction(&self) -> Option<&GpuUnlockTransactionReport> {
-        self.gpu_unlock.last_transaction()
-    }
-
-    /// Applies an atomic `enable`, `disable`, or `rollback` action (live or `--dry-run`).
-    pub fn apply_gpu_unlock_action(
-        &mut self,
-        action: GpuUnlockAction,
-        dry_run: bool,
-        nvidia_gpu_model: Option<&str>,
-    ) -> ControlResult<GpuUnlockTransactionReport> {
-        self.gpu_unlock
-            .apply_action(action, dry_run, nvidia_gpu_model)
     }
 
     /// Toggles whether a local AI service is enabled.
@@ -708,8 +674,6 @@ mod tests {
     use std::net::TcpListener;
     use std::sync::atomic::{AtomicU64, Ordering};
 
-    use lottus_core::GpuUnlockState;
-
     use super::*;
 
     static TEMP_SEQ: AtomicU64 = AtomicU64::new(1);
@@ -727,15 +691,10 @@ mod tests {
     }
 
     #[test]
-    fn ai_hub_manages_toggles_profiles_and_atomic_phase_7_gpu_unlock() {
+    fn ai_hub_manages_toggles_and_execution_profiles() {
         let mut hub = AiConfigManager::simulated();
         assert_eq!(hub.services().len(), 3);
         assert_eq!(hub.execution_profile(), AiExecutionProfile::Balanced);
-        assert_eq!(
-            hub.gpu_unlock_preflight(Some("NVIDIA GeForce RTX 3060"))
-                .state,
-            GpuUnlockState::Disabled
-        );
 
         hub.set_execution_profile(AiExecutionProfile::MaxVram);
         assert_eq!(hub.execution_profile(), AiExecutionProfile::MaxVram);
@@ -746,25 +705,6 @@ mod tests {
             hub.execution_profile().recommended_scheduler_engine(),
             SchedulerEngine::ScxLavd
         );
-
-        let tx = hub
-            .apply_gpu_unlock_action(
-                GpuUnlockAction::Enable,
-                false,
-                Some("NVIDIA GeForce RTX 3060"),
-            )
-            .expect("atomic enable");
-        assert_eq!(tx.resulting_state, GpuUnlockState::Enabled);
-        assert!(hub.gpu_unlock_last_transaction().is_some());
-
-        let rb = hub
-            .apply_gpu_unlock_action(
-                GpuUnlockAction::Rollback,
-                false,
-                Some("NVIDIA GeForce RTX 3060"),
-            )
-            .expect("atomic rollback");
-        assert_eq!(rb.resulting_state, GpuUnlockState::Disabled);
 
         hub.set_flash_attention(LocalAiServiceKind::Ollama, false);
         assert!(!hub.services()[0].flash_attention);

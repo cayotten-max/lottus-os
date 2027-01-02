@@ -374,10 +374,6 @@ pub fn read_drm_displays(sys_root: &Path, wayland_display: Option<&str>) -> Vec<
     displays
 }
 
-/// Official Phase 7 Atomic Safety Contract summary for **`lottus-gpu-unlock`**.
-pub const GPU_UNLOCK_PHASE7_NOTICE: &str =
-    "Fase 7 — Módulo atômico opt-in (desativado por padrão; `lottus gpu-unlock status`)";
-
 /// Kernel preemption model detected from `/proc/cmdline` and `/proc/version`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -428,8 +424,6 @@ pub struct KernelInfo {
     pub bore_enabled: Option<bool>,
     /// `true` when kernel `NTSYNC` device node (`/dev/ntsync`) exists.
     pub ntsync_available: bool,
-    /// Explicit Rule 4 reminder that `gpu-unlock` is reserved for Phase 7.
-    pub gpu_unlock_status: String,
 }
 
 impl KernelInfo {
@@ -483,11 +477,6 @@ pub fn probe_kernel_info_from_root(root: &Path) -> KernelInfo {
     let is_lottus_kernel = os_release.to_ascii_lowercase().contains("lottus")
         || version_string.to_ascii_lowercase().contains("lottus");
     let preempt_mode = detect_preempt_mode(&version_string, &cmdline);
-    let gpu_unlock_preflight = crate::gpu_unlock::probe_gpu_unlock_from_root(root, None);
-    let gpu_unlock_status = format!(
-        "Fase 7 (Atômico Opt-in) — {}",
-        gpu_unlock_preflight.state.label()
-    );
 
     KernelInfo {
         os_release,
@@ -499,7 +488,6 @@ pub fn probe_kernel_info_from_root(root: &Path) -> KernelInfo {
         sched_ext_available,
         bore_enabled: sched.bore_enabled,
         ntsync_available,
-        gpu_unlock_status,
     }
 }
 
@@ -526,7 +514,6 @@ pub fn probe_host_kernel_info() -> KernelInfo {
             sched_ext_available: false,
             bore_enabled: None,
             ntsync_available: false,
-            gpu_unlock_status: GPU_UNLOCK_PHASE7_NOTICE.to_owned(),
         }
     }
 }
@@ -617,10 +604,8 @@ pub struct DoctorReport {
     pub warn_count: usize,
     /// Count of checks in [`DoctorSeverity::Fail`].
     pub fail_count: usize,
-    /// Ordered list of the 7 first-boot & Phase 7 diagnostic pillars.
+    /// Ordered list of the 6 first-boot hardware & session diagnostic pillars.
     pub checks: Vec<DoctorCheck>,
-    /// Phase 7 atomic `lottus-gpu-unlock` opt-in status summary.
-    pub gpu_unlock_notice: String,
 }
 
 impl DoctorReport {
@@ -699,8 +684,6 @@ pub fn probe_first_boot_pillars_from_root(
 
     let umu_ok = path_dirs.iter().any(|d| d.join("umu-run").is_file());
     let vulkan_icds = count_vulkan_icds(&root.join("usr/share/vulkan/icd.d"));
-    let gpu_unlock = crate::gpu_unlock::probe_gpu_unlock_from_root(root, None);
-    let gpu_unlock_notice = format!("Fase 7 (Atômico Opt-in) — {}", gpu_unlock.summary);
 
     let checks = vec![
         build_kernel_doctor_check(&kernel),
@@ -753,7 +736,6 @@ pub fn probe_first_boot_pillars_from_root(
             detail: "Verifica /usr/share/vulkan/icd.d/*.json (nvidia_icd.json) e umu-run no PATH."
                 .to_owned(),
         },
-        build_gpu_unlock_doctor_check(&gpu_unlock),
     ];
 
     let mut report = DoctorReport {
@@ -766,7 +748,6 @@ pub fn probe_first_boot_pillars_from_root(
         warn_count: 0,
         fail_count: 0,
         checks,
-        gpu_unlock_notice,
     };
     report.recompute_totals();
     report
@@ -841,15 +822,6 @@ pub fn probe_host_doctor_base() -> DoctorReport {
                     .to_owned(),
                 detail: "Use `lottus game stack` para detalhes completos por componente.".to_owned(),
             },
-            DoctorCheck {
-                id: "gpu_unlock".to_owned(),
-                pillar: "7. Modulo lottus-gpu-unlock (Atomico Opt-in)".to_owned(),
-                severity: DoctorSeverity::DevMode,
-                summary: "Modo Windows Dev (opt-in desativado por padrao; simulacao segura)"
-                    .to_owned(),
-                detail: "Use `lottus gpu-unlock status` ou Lottus Control (reversivel via `lottus.gpu_unlock=0`)."
-                    .to_owned(),
-            },
         ];
 
         let mut report = DoctorReport {
@@ -862,7 +834,6 @@ pub fn probe_host_doctor_base() -> DoctorReport {
             warn_count: 0,
             fail_count: 0,
             checks,
-            gpu_unlock_notice: GPU_UNLOCK_PHASE7_NOTICE.to_owned(),
         };
         report.recompute_totals();
         report
@@ -960,30 +931,6 @@ fn build_displays_doctor_check(displays: &[DisplayInfo]) -> DoctorCheck {
         },
         summary,
         detail: "Leitura direta de /sys/class/drm/card*-*/{status,modes,vrr_capable}.".to_owned(),
-    }
-}
-
-fn build_gpu_unlock_doctor_check(preflight: &crate::gpu_unlock::GpuUnlockPreflight) -> DoctorCheck {
-    use crate::gpu_unlock::GpuUnlockState;
-
-    let severity = match preflight.state {
-        GpuUnlockState::Disabled | GpuUnlockState::Enabled | GpuUnlockState::BlockedBySafeMode => {
-            DoctorSeverity::Pass
-        }
-        GpuUnlockState::MissingHeaders => DoctorSeverity::Warn,
-        GpuUnlockState::WindowsDevMode => DoctorSeverity::DevMode,
-    };
-
-    DoctorCheck {
-        id: "gpu_unlock".to_owned(),
-        pillar: "7. Modulo lottus-gpu-unlock (Atomico Opt-in)".to_owned(),
-        severity,
-        summary: preflight.summary.clone(),
-        detail: format!(
-            "Config: {} • Secure Boot: {} • Controle: `lottus gpu-unlock status`",
-            preflight.config_state.label(),
-            preflight.secure_boot.label()
-        ),
     }
 }
 
@@ -1200,7 +1147,6 @@ mod tests {
         assert_eq!(info.bore_enabled, Some(true));
         assert!(info.ntsync_available);
         assert_eq!(info.active_scheduler, "scx_lavd");
-        assert!(info.gpu_unlock_status.contains("Fase 7"));
         assert!(info.summary_line().contains("linux-lottus"));
         assert!(info.summary_line().contains("NTSYNC OK"));
 
@@ -1357,10 +1303,9 @@ mod tests {
         assert!(boot_dir.join("plymouth/lottus/progress-bar.png").is_file());
         assert!(boot_dir.join("grub/themes/lottus/background.png").is_file());
 
-        assert!(grub_default.contains("quiet splash"));
+        assert!(grub_default.contains("quiet splash nowatchdog"));
         assert!(grub_default.contains("nvidia_drm.modeset=1 nvidia_drm.fbdev=1"));
-        assert!(grub_default.contains("lottus.gpu_unlock=0"));
-        assert!(!grub_default.contains("lottus.gpu_unlock=1"));
+        assert!(!grub_default.contains("gpu_unlock"));
         assert!(!grub_default.contains("mitigations=off"));
         assert!(grub_default.contains("/boot/grub/themes/lottus/theme.txt"));
         assert!(grub_theme.contains("#0B0714"));
@@ -1376,13 +1321,11 @@ mod tests {
             ("greetd-live.toml", &greetd_live),
         ] {
             assert!(!content.contains('\r'), "CRLF found in {name}");
-            if name != "grub.default" {
-                let lower = content.to_ascii_lowercase();
-                assert!(
-                    !lower.contains("gpu-unlock") && !lower.contains("gpu_unlock"),
-                    "Rule 4 violation in {name}"
-                );
-            }
+            let lower = content.to_ascii_lowercase();
+            assert!(
+                !lower.contains("gpu-unlock") && !lower.contains("gpu_unlock"),
+                "Prohibited gpu-unlock reference in {name}"
+            );
         }
     }
 
@@ -1541,15 +1484,8 @@ mod tests {
         assert!(preset.contains("disable systemd-firstboot.service"));
         assert!(preset.contains("disable scx.service"));
         assert!(!preset.contains("greetd.service"));
-        assert!(!stage_sh.contains("/usr/src/lottus-gpu-unlock-1.0.0"));
 
-        // Phase 7 Atomic Safety Contract: Live ISO never pre-installs gpu-unlock by default
-        assert!(
-            !packages.to_ascii_lowercase().contains("gpu-unlock")
-                && !packages.to_ascii_lowercase().contains("gpu_unlock"),
-            "Phase 7 Safety Contract violation: Live ISO packages.x86_64 must stay opt-in clean"
-        );
-
+        // Architecture guardrail: ZERO gpu-unlock anywhere in the LottusOS ISO base
         for (name, content) in [
             ("profiledef.sh", &profiledef),
             ("pacman.conf", &pacman_conf),
@@ -1559,9 +1495,10 @@ mod tests {
             ("stage-lottus-payload.sh", &stage_sh),
         ] {
             assert!(!content.contains('\r'), "CRLF found in {name}");
+            let lower = content.to_ascii_lowercase();
             assert!(
-                !content.to_ascii_lowercase().contains("gpu_unlock=1"),
-                "Phase 7 Safety Contract violation: {name} must never force gpu_unlock=1"
+                !lower.contains("gpu-unlock") && !lower.contains("gpu_unlock"),
+                "Prohibited gpu-unlock reference in {name}"
             );
         }
     }
@@ -1681,11 +1618,14 @@ mod tests {
                 "vmlinuz-linux-lts",
                 "initramfs-linux-lts.img",
                 "nvidia_drm.modeset=1 nvidia_drm.fbdev=1",
-                "lottus.gpu_unlock=0",
+                "nowatchdog",
             ] {
                 assert!(cfg.contains(needle), "missing `{needle}` in {name}");
             }
-            assert!(!cfg.contains("lottus.gpu_unlock=1"), "{name}");
+            assert!(
+                !cfg.contains("gpu_unlock"),
+                "gpu_unlock forbidden in {name}"
+            );
             assert!(
                 !cfg.contains("mitigations=off"),
                 "mitigations=off forbidden in {name}"
@@ -1722,18 +1662,13 @@ mod tests {
         fs::create_dir_all(root.join("usr/lib/modules/6.14.11-1-lottus/build")).expect("headers");
         fs::create_dir_all(root.join("etc/modprobe.d")).expect("modprobe");
         fs::write(
-            root.join(crate::gpu_unlock::GPU_UNLOCK_BLACKLIST_REL),
-            crate::gpu_unlock::DEFAULT_BLACKLIST_CONF,
-        )
-        .expect("gpu unlock blacklist");
-        fs::write(
             root.join("proc/version"),
             "Linux 6.14.11-1-lottus PREEMPT_DYNAMIC\n",
         )
         .expect("ver");
         fs::write(
             root.join("proc/cmdline"),
-            "quiet splash nvidia_drm.modeset=1 lottus.gpu_unlock=0\n",
+            "quiet splash nowatchdog nvidia_drm.modeset=1\n",
         )
         .expect("cmd");
         fs::write(root.join("sys/kernel/sched_ext/state"), "enabled\n").expect("scx");
@@ -1765,11 +1700,10 @@ mod tests {
         let report =
             probe_first_boot_pillars_from_root(&root, Some("wayland-0"), Some(&rt_dir), &[bin_dir]);
         assert!(report.is_live_iso);
-        assert_eq!(report.checks.len(), 7);
-        assert_eq!(report.pass_count, 7);
+        assert_eq!(report.checks.len(), 6);
+        assert_eq!(report.pass_count, 6);
         assert_eq!(report.fail_count, 0);
         assert_eq!(report.overall_status, DoctorSeverity::Pass);
-        assert!(report.gpu_unlock_notice.contains("Fase 7"));
 
         let _ = fs::remove_dir_all(&root);
     }
@@ -1786,7 +1720,6 @@ mod tests {
             "/usr/bin/lottus",
             "/usr/bin/lottus-store",
             "/usr/bin/lottus-store-backend",
-            "/usr/bin/lottus-gpu-unlock-ctl",
             "/usr/lib/lottus/lottus-store-pkexec-helper",
             "/usr/local/bin/lottus-first-boot-check",
             "/usr/local/bin/lottus-install-sf-rounded",
@@ -2168,7 +2101,8 @@ mod tests {
         assert!(cal_mount.contains("compress=zstd") && cal_mount.contains("noatime"));
         assert!(
             cal_post.contains("mkinitcpio -P")
-                && cal_post.contains("lottus.gpu_unlock=0")
+                && cal_post.contains("nowatchdog")
+                && !cal_post.contains("gpu_unlock")
                 && !cal_post.contains("mitigations=off")
                 && cal_post.contains("first-boot-pending")
                 && cal_post.contains("Base LottusOS recém-instalada")
@@ -2312,6 +2246,125 @@ mod tests {
             ("AGENTS.md", &agents_md),
         ] {
             assert!(!txt.contains('\r'), "CRLF found in {name}");
+        }
+    }
+
+    #[test]
+    #[allow(clippy::too_many_lines)]
+    fn shipped_stage36_hardware_tuning_installer_cleanup_and_fastfetch_are_valid() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let read = |rel: &str| fs::read_to_string(root.join(rel)).expect(rel);
+
+        let postinstall = read("packaging/calamares/lottus-calamares-postinstall");
+        let iosched = read("packaging/system/60-ioschedulers.rules");
+        let tuning_sysctl = read("packaging/system/99-lottus-tuning.conf");
+        let opt_mod_script = read("packaging/system/lottus-load-optional-modules");
+        let opt_mod_unit = read("packaging/systemd/lottus-optional-modules.service");
+        let sys_limits = read("packaging/systemd/90-lottus-system-limits.conf");
+        let usr_limits = read("packaging/systemd/90-lottus-user-limits.conf");
+        let nvidia_shaders = read("packaging/system/90-lottus-nvidia-shaders.conf");
+        let pipewire_q = read("packaging/system/10-lottus-pipewire-quantum.conf");
+        let kwinrc = read("packaging/plasma/skel/.config/kwinrc");
+        let ff_cfg = read("packaging/fastfetch/config.jsonc");
+        let ff_logo = read("packaging/fastfetch/logo.txt");
+        let ff_shell = read("packaging/fastfetch/lottus-fastfetch.sh");
+        let ff_hook = read("packaging/fastfetch/98-lottus-shell-fastfetch.hook");
+        let ff_zshrc = read("packaging/fastfetch/skel.zshrc");
+        let packages = read("iso/profile/packages.x86_64");
+        let welcome_qml = read("packaging/welcome/qt/qml/Main.qml");
+
+        // 1. gpu-unlock completely removed from base packaging
+        assert!(!root.join("packaging/gpu-unlock").exists());
+        assert!(!postinstall.contains("gpu_unlock"));
+
+        // 2. Post-install CPU microarchitecture tuning + 100% installer cleanup
+        for needle in [
+            "cachyos-znver4",
+            "cachyos-v4",
+            "cachyos-v3",
+            "/etc/lottus/hardware-tuning.env",
+            "cachyos-calamares-next",
+            "lottus-install.desktop",
+            "usermod -aG gamemode",
+            "nowatchdog",
+        ] {
+            assert!(
+                postinstall.contains(needle),
+                "Missing `{needle}` in lottus-calamares-postinstall"
+            );
+        }
+
+        // 3. I/O schedulers, real sysctl (zero placebo), NOFILE, 10 GB shader cache, KWin & PipeWire
+        assert!(iosched.contains("ATTR{queue/scheduler}=\"none\""));
+        assert!(iosched.contains("ATTR{queue/scheduler}=\"mq-deadline\""));
+        assert!(iosched.contains("ATTR{queue/scheduler}=\"bfq\""));
+        assert!(tuning_sysctl.contains("kernel.split_lock_mitigate = 0"));
+        assert!(tuning_sysctl.contains("vm.max_map_count = 1048576"));
+        assert!(tuning_sysctl.contains("net.ipv4.tcp_congestion_control = bbr"));
+        assert!(!tuning_sysctl.contains("unprivileged_userfaultfd"));
+        assert!(opt_mod_script.contains("ntsync") && opt_mod_script.contains("tcp_bbr"));
+        assert!(opt_mod_unit.contains("Before=systemd-sysctl.service"));
+        assert!(sys_limits.contains("DefaultLimitNOFILE=2048:2097152"));
+        assert!(usr_limits.contains("DefaultLimitNOFILE=1024:1048576"));
+        assert!(nvidia_shaders.contains("__GL_SHADER_DISK_CACHE=1"));
+        assert!(nvidia_shaders.contains("__GL_SHADER_DISK_CACHE_SIZE=10737418240"));
+        assert!(nvidia_shaders.contains("__GL_SHADER_DISK_CACHE_SKIP_CLEANUP=1"));
+        assert!(pipewire_q.contains("default.clock.min-quantum   = 256"));
+        assert!(kwinrc.contains("AllowTearing=true") && kwinrc.contains("AdaptiveSync=Automatic"));
+
+        // 4. Official Fastfetch & guarded interactive shells (never neofetch package)
+        assert!(packages.lines().any(|l| l.trim() == "fastfetch"));
+        assert!(
+            packages
+                .lines()
+                .any(|l| l.trim() == "cachyos-v3-mirrorlist")
+        );
+        assert!(
+            packages
+                .lines()
+                .any(|l| l.trim() == "cachyos-v4-mirrorlist")
+        );
+        assert!(!packages.lines().any(|l| l.trim() == "neofetch"));
+        assert!(ff_cfg.contains("/usr/share/lottus/fastfetch/logo.txt"));
+        assert!(ff_logo.contains("LOTTUS"));
+        assert!(
+            ff_shell.contains("alias neofetch='fastfetch'")
+                && ff_shell.contains("VSCODE_INJECTION")
+                && ff_shell.contains("LOTTUS_NO_FASTFETCH")
+        );
+        assert!(ff_hook.contains("Target = bash") && ff_zshrc.contains("lottus-fastfetch.sh"));
+        assert!(welcome_qml.contains("Hardware Tuning:"));
+
+        // 5. Anti-placebo global ban verification
+        for (name, txt) in [
+            ("lottus-calamares-postinstall", &postinstall),
+            ("60-ioschedulers.rules", &iosched),
+            ("99-lottus-tuning.conf", &tuning_sysctl),
+            ("lottus-load-optional-modules", &opt_mod_script),
+            ("lottus-optional-modules.service", &opt_mod_unit),
+            ("90-lottus-system-limits.conf", &sys_limits),
+            ("90-lottus-user-limits.conf", &usr_limits),
+            ("90-lottus-nvidia-shaders.conf", &nvidia_shaders),
+            ("10-lottus-pipewire-quantum.conf", &pipewire_q),
+            ("config.jsonc", &ff_cfg),
+            ("lottus-fastfetch.sh", &ff_shell),
+            ("98-lottus-shell-fastfetch.hook", &ff_hook),
+            ("skel.zshrc", &ff_zshrc),
+        ] {
+            assert!(!txt.contains('\r'), "CRLF found in {name}");
+            for banned in [
+                "mitigations=off",
+                "vm.unprivileged_userfaultfd=1",
+                "intel_idle.max_cstate=1",
+                "pcie_aspm.policy=performance",
+                "__GL_VRR_ALLOWED=0",
+                "__GL_SYNC_TO_VBLANK=0",
+            ] {
+                assert!(
+                    !txt.contains(banned),
+                    "Banned placebo/security flag `{banned}` found in {name}"
+                );
+            }
         }
     }
 }

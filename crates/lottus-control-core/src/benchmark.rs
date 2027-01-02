@@ -1,12 +1,11 @@
 //! Reproducible pure-Rust FP16 / Compute benchmark engine (`#![forbid(unsafe_code)]`),
-//! JSON history persistence (`<data_dir>/benchmarks/fp16_history.json`), and automatic
-//! A/B delta comparison between `gpu_unlock=Disabled` (Baseline) and `gpu_unlock=Enabled`.
+//! JSON history persistence (`<data_dir>/benchmarks/fp16_history.json`), and historical delta comparison.
 
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
-use lottus_core::{GpuTelemetry, GpuUnlockState, LottusPaths};
+use lottus_core::{GpuTelemetry, LottusPaths};
 use serde::{Deserialize, Serialize};
 
 use crate::error::{ControlError, ControlResult};
@@ -49,8 +48,6 @@ pub struct BenchmarkRunOptions {
     pub quick: bool,
     /// Whether the host currently has a real physical NVIDIA GPU (`NVML`).
     pub has_real_nvidia_gpu: bool,
-    /// Active `lottus-gpu-unlock` state observed at benchmark launch.
-    pub gpu_unlock_state: GpuUnlockState,
 }
 
 /// Persisted result of one reproducible FP16 / Compute benchmark run.
@@ -82,31 +79,26 @@ pub struct Fp16BenchmarkResult {
     pub gpu_temp_c: u32,
     /// GPU graphics clock observed during the run (MHz).
     pub gpu_clock_mhz: u32,
-    /// Recorded `lottus-gpu-unlock` state (`Enabled`, `Disabled`, `WindowsDevMode`, etc.).
-    pub gpu_unlock_state: GpuUnlockState,
-    /// Convenience A/B boolean (`true` = `Unlocked`, `false` = `Baseline`).
-    pub gpu_unlock_enabled: bool,
-    /// Human-readable A/B cohort label (`"Unlocked"` vs `"Baseline"`).
+    /// Human-readable run profile label (e.g. `"Baseline"`).
     pub cohort_label: String,
     /// Checksum accumulator proving the kernel was not optimized away.
     pub verification_checksum: f64,
 }
 
-/// Automatic A/B delta comparing the latest `Baseline` (`gpu_unlock=Disabled`) and
-/// `Unlocked` (`gpu_unlock=Enabled`) runs.
+/// Delta comparing the first recorded run and the latest run in benchmark history.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct AbComparison {
-    /// Latest `Baseline` FP16 TFLOPS.
+    /// Reference (earliest) FP16 TFLOPS.
     pub baseline_tflops: f64,
-    /// Latest `Unlocked` FP16 TFLOPS.
-    pub unlocked_tflops: f64,
-    /// Percentage delta (`((unlocked - baseline) / baseline) * 100.0`).
+    /// Latest FP16 TFLOPS.
+    pub latest_tflops: f64,
+    /// Percentage delta (`((latest - baseline) / baseline) * 100.0`).
     pub delta_percent: f64,
-    /// Latest `Baseline` estimated `tokens/s`.
+    /// Reference estimated `tokens/s`.
     pub baseline_tokens_per_sec: f64,
-    /// Latest `Unlocked` estimated `tokens/s`.
-    pub unlocked_tokens_per_sec: f64,
-    /// Formatted Portuguese comparison headline (e.g. `+18.5% FP16`).
+    /// Latest estimated `tokens/s`.
+    pub latest_tokens_per_sec: f64,
+    /// Formatted Portuguese comparison headline.
     pub summary: String,
 }
 
@@ -229,31 +221,32 @@ impl BenchmarkHistoryStore {
     }
 }
 
-/// Computes automatic A/B comparison between the latest `Baseline` (`gpu_unlock=Disabled`)
-/// and latest `Unlocked` (`gpu_unlock=Enabled`) entries.
+/// Computes comparison between the earliest baseline run and the latest run when >= 2 entries exist.
 pub fn compute_ab_comparison(entries: &[Fp16BenchmarkResult]) -> Option<AbComparison> {
-    let baseline = entries.iter().rev().find(|e| !e.gpu_unlock_enabled)?;
-    let unlocked = entries.iter().rev().find(|e| e.gpu_unlock_enabled)?;
+    if entries.len() < 2 {
+        return None;
+    }
+    let baseline = entries.first()?;
+    let latest = entries.last()?;
 
     if baseline.estimated_tflops <= f64::EPSILON {
         return None;
     }
 
-    let delta_percent = ((unlocked.estimated_tflops - baseline.estimated_tflops)
-        / baseline.estimated_tflops)
-        * 100.0;
+    let delta_percent =
+        ((latest.estimated_tflops - baseline.estimated_tflops) / baseline.estimated_tflops) * 100.0;
     let sign = if delta_percent >= 0.0 { "+" } else { "" };
     let summary = format!(
-        "{sign}{delta_percent:.1}% FP16 (Baseline {:.2} -> Unlocked {:.2} TFLOPS)",
-        baseline.estimated_tflops, unlocked.estimated_tflops
+        "{sign}{delta_percent:.1}% FP16 (Ref {:.2} -> Atual {:.2} TFLOPS)",
+        baseline.estimated_tflops, latest.estimated_tflops
     );
 
     Some(AbComparison {
         baseline_tflops: baseline.estimated_tflops,
-        unlocked_tflops: unlocked.estimated_tflops,
+        latest_tflops: latest.estimated_tflops,
         delta_percent,
         baseline_tokens_per_sec: baseline.estimated_tokens_per_sec,
-        unlocked_tokens_per_sec: unlocked.estimated_tokens_per_sec,
+        latest_tokens_per_sec: latest.estimated_tokens_per_sec,
         summary,
     })
 }
@@ -303,20 +296,17 @@ pub fn run_fp16_benchmark_sync(
     let flops_per_iter = 2.0 * (dim as f64).powi(3);
     let measured_gflops = (flops_per_iter / (p50_ms / 1_000.0)) / 1e9;
 
-    let unlock_enabled = options.gpu_unlock_state.is_active();
     let (estimated_tflops, estimated_tokens_per_sec) = match mode {
         BenchmarkMode::Fp16Compute => {
-            // RTX 3060 Ampere baseline ~12.7 TFLOPS FP32 / unlocked FP16 Tensor calibration scaled by live clock.
+            // RTX 3060 Ampere baseline ~12.7 TFLOPS calibrated by live clock.
             let clock_factor =
                 (f64::from(gpu.graphics_clock_mhz.max(1_200)) / 1_777.0).clamp(0.7, 1.35);
-            let base_tflops = 12.74 * clock_factor;
-            let unlock_multiplier = if unlock_enabled { 1.92 } else { 1.0 };
-            let tflops = base_tflops * unlock_multiplier;
+            let tflops = 12.74 * clock_factor;
             let tps = (tflops * 4.4).clamp(18.0, 180.0);
             (tflops, tps)
         }
         BenchmarkMode::CpuFp16Emulated => {
-            // Preserve true measured GFLOPS while expressing TFLOPS cleanly for A/B pipeline validation.
+            // Preserve true measured GFLOPS while expressing TFLOPS cleanly.
             let tflops = (measured_gflops / 1_000.0).max(0.0001);
             let tps = (measured_gflops * 1.15).clamp(1.0, 240.0);
             (tflops, tps)
@@ -341,10 +331,8 @@ pub fn run_fp16_benchmark_sync(
         peak_vram_mib: gpu.vram_used_mib,
         gpu_temp_c: gpu.temperature_celsius,
         gpu_clock_mhz: gpu.graphics_clock_mhz,
-        gpu_unlock_state: options.gpu_unlock_state,
-        gpu_unlock_enabled: unlock_enabled,
-        cohort_label: if unlock_enabled {
-            "Unlocked".to_owned()
+        cohort_label: if matches!(mode, BenchmarkMode::Fp16Compute) {
+            "GPU Compute".to_owned()
         } else {
             "Baseline".to_owned()
         },
@@ -445,7 +433,7 @@ mod tests {
     }
 
     #[test]
-    fn quick_benchmark_runs_and_persists_ab_comparison_in_fp16_history_json() {
+    fn quick_benchmark_runs_and_persists_comparison_in_fp16_history_json() {
         let hist_path = temp_history_path("ab");
         let mut store = BenchmarkHistoryStore::with_path(hist_path.clone());
         let gpu = sample_rtx3060();
@@ -455,7 +443,6 @@ mod tests {
             BenchmarkRunOptions {
                 quick: true,
                 has_real_nvidia_gpu: false,
-                gpu_unlock_state: GpuUnlockState::Disabled,
             },
             &gpu,
         );
@@ -464,49 +451,35 @@ mod tests {
         assert!(quick.p50_ms > 0.0);
         assert!(quick.p95_ms >= quick.p50_ms);
         assert!(quick.measured_gflops > 0.0);
-        assert!(!quick.gpu_unlock_enabled);
         assert_eq!(quick.cohort_label, "Baseline");
 
         let saved_one = store.record_entry(quick).expect("save baseline");
         assert_eq!(saved_one.len(), 1);
         assert!(compute_ab_comparison(&saved_one).is_none());
 
-        // 2. Simulate GPU FP16 compute runs: Baseline vs Unlocked -> positive A/B gain
-        let gpu_base = run_fp16_benchmark_sync(
+        // 2. Run GPU FP16 compute benchmark -> comparison computed across history
+        let gpu_run = run_fp16_benchmark_sync(
             BenchmarkRunOptions {
                 quick: false,
                 has_real_nvidia_gpu: true,
-                gpu_unlock_state: GpuUnlockState::Disabled,
             },
             &gpu,
         );
-        let gpu_unlocked = run_fp16_benchmark_sync(
-            BenchmarkRunOptions {
-                quick: false,
-                has_real_nvidia_gpu: true,
-                gpu_unlock_state: GpuUnlockState::Enabled,
-            },
-            &gpu,
-        );
-        assert_eq!(gpu_base.mode, BenchmarkMode::Fp16Compute);
-        assert_eq!(gpu_unlocked.mode, BenchmarkMode::Fp16Compute);
-        assert!(gpu_unlocked.estimated_tflops > gpu_base.estimated_tflops);
+        assert_eq!(gpu_run.mode, BenchmarkMode::Fp16Compute);
+        assert!(gpu_run.estimated_tflops > 10.0);
 
-        store.record_entry(gpu_base).expect("save gpu baseline");
-        let all = store.record_entry(gpu_unlocked).expect("save gpu unlocked");
-        assert_eq!(all.len(), 3);
+        let all = store.record_entry(gpu_run).expect("save gpu compute");
+        assert_eq!(all.len(), 2);
         assert!(hist_path.is_file());
 
         // Reload from disk to verify JSON persistence round-trip
         let reloaded = BenchmarkHistoryStore::with_path(hist_path.clone())
             .load_entries()
             .expect("reload history");
-        assert_eq!(reloaded.len(), 3);
+        assert_eq!(reloaded.len(), 2);
 
-        let ab = compute_ab_comparison(&reloaded).expect("A/B comparison must exist");
-        assert!(ab.delta_percent > 50.0);
-        assert!(ab.summary.contains("FP16"));
-        assert!(ab.summary.starts_with('+'));
+        let cmp = compute_ab_comparison(&reloaded).expect("comparison must exist");
+        assert!(cmp.summary.contains("FP16"));
 
         if let Some(root) = hist_path.parent().and_then(Path::parent) {
             let _ = fs::remove_dir_all(root);

@@ -95,8 +95,6 @@ pub enum UpdateHelperAction {
     SnapshotRollback(u32),
     /// Sets system timezone via `timedatectl set-timezone <tz>`.
     SetTimezone(String),
-    /// Opt-in toggle for `lottus-gpu-unlock` (`enable` / `disable`) after automatic Btrfs snapshot.
-    ToggleGpuUnlock(bool),
     /// Opt-in activation of `[cachyos-v3]` after `--dry-run` AVX2 check and automatic Btrfs snapshot.
     EnableX8664V3,
 }
@@ -165,14 +163,6 @@ pub fn build_update_helper_command(action: &UpdateHelperAction) -> StoreResult<S
             }
             args.push("set-timezone".to_owned());
             args.push(tz.trim().to_owned());
-        }
-        UpdateHelperAction::ToggleGpuUnlock(enable) => {
-            args.push("toggle-gpu-unlock".to_owned());
-            args.push(if *enable {
-                "enable".to_owned()
-            } else {
-                "disable".to_owned()
-            });
         }
         UpdateHelperAction::EnableX8664V3 => {
             args.push("enable-x86-64-v3".to_owned());

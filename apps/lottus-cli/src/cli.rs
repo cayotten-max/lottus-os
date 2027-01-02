@@ -3,7 +3,6 @@
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand, ValueEnum};
-use lottus_core::GpuUnlockAction;
 use lottus_ipc::{DisplayProfileArg, GamingModeArg, IpcRequest, SchedulerChoiceArg};
 
 /// Unified `LottusOS` command-line interface (`lottus`) talking to `lottusd` over local IPC.
@@ -12,7 +11,7 @@ use lottus_ipc::{DisplayProfileArg, GamingModeArg, IpcRequest, SchedulerChoiceAr
     name = "lottus",
     version = concat!(env!("CARGO_PKG_VERSION"), " (Obsidian)"),
     about = "CLI unificada do LottusOS 1.0 Obsidian (conversa com lottusd via IPC local).",
-    long_about = "CLI oficial do LottusOS 1.0 Obsidian para inspecionar GPU RTX 3060, displays 4K HDR, sched_ext, pacotes LottusStore, planos de jogos umu-launcher, Lottus AI Hub, lottus-gpu-unlock atômico e status do daemon lottusd."
+    long_about = "CLI oficial do LottusOS 1.0 Obsidian para inspecionar GPU, displays 4K HDR, sched_ext, Lottus Gaming Pro, pacotes LottusStore, planos de jogos umu-launcher, Lottus AI Hub e status do daemon lottusd."
 )]
 pub struct LottusCli {
     /// Emite saída estruturada em JSON válido para scripts e automação.
@@ -80,13 +79,6 @@ pub enum Command {
         /// Salva o relatório gerado em disco (texto ou JSON se combinado com `--json`).
         #[arg(long, value_name = "CAMINHO")]
         save_report: Option<PathBuf>,
-    },
-    /// Controle atômico opt-in do módulo `lottus-gpu-unlock` (Fase 7 — RTX 3060).
-    #[command(name = "gpu-unlock")]
-    GpuUnlock {
-        /// Ação do módulo `lottus-gpu-unlock`.
-        #[command(subcommand)]
-        action: GpuUnlockCommand,
     },
     /// **Lottus AI Hub** — runtimes locais (`Ollama`, `ComfyUI`, `llama.cpp`), orçamento VRAM 12 GB e Benchmark FP16.
     Ai {
@@ -264,35 +256,10 @@ pub enum ShellCommand {
     Status,
 }
 
-/// Subcommands under `lottus gpu-unlock`.
-#[derive(Debug, Subcommand)]
-pub enum GpuUnlockCommand {
-    /// Exibe o preflight de segurança e estado atual do módulo `lottus-gpu-unlock`.
-    Status,
-    /// Ativa o módulo `lottus-gpu-unlock` (estritamente opt-in, após passar pelo preflight).
-    Enable {
-        /// Simula o plano atômico sem modificar nenhum arquivo em disco.
-        #[arg(long)]
-        dry_run: bool,
-    },
-    /// Desativa o módulo `lottus-gpu-unlock` restaurando a blacklist padrão segura.
-    Disable {
-        /// Simula a desativação sem modificar nenhum arquivo em disco.
-        #[arg(long)]
-        dry_run: bool,
-    },
-    /// Executa rollback imediato para o perfil seguro (Gaming Puro / blacklisted).
-    Rollback {
-        /// Simula o rollback sem modificar nenhum arquivo em disco.
-        #[arg(long)]
-        dry_run: bool,
-    },
-}
-
 /// Subcommands under `lottus ai`.
 #[derive(Debug, Subcommand)]
 pub enum AiCommand {
-    /// Exibe runtimes locais de IA, telemetria de VRAM 12 GB, orçamento de modelos e estado do `gpu-unlock`.
+    /// Exibe runtimes locais de IA, telemetria de VRAM 12 GB e orçamento de modelos.
     Status,
     /// Executa o benchmark FP16 / Compute, grava no histórico JSON e exibe o comparativo A/B.
     Bench {
@@ -353,21 +320,6 @@ impl Command {
                 ShellCommand::Status => IpcRequest::ShellStatus,
             },
             Self::Doctor { .. } => IpcRequest::Doctor,
-            Self::GpuUnlock { action } => match action {
-                GpuUnlockCommand::Status => IpcRequest::GpuUnlockStatus,
-                GpuUnlockCommand::Enable { dry_run } => IpcRequest::GpuUnlockAction {
-                    action: GpuUnlockAction::Enable,
-                    dry_run,
-                },
-                GpuUnlockCommand::Disable { dry_run } => IpcRequest::GpuUnlockAction {
-                    action: GpuUnlockAction::Disable,
-                    dry_run,
-                },
-                GpuUnlockCommand::Rollback { dry_run } => IpcRequest::GpuUnlockAction {
-                    action: GpuUnlockAction::Rollback,
-                    dry_run,
-                },
-            },
             Self::Ai { action } => match action {
                 AiCommand::Status => IpcRequest::AiStatus,
                 AiCommand::Bench { quick } => IpcRequest::AiBench { quick },

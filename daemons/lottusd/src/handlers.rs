@@ -8,9 +8,9 @@ use lottus_control_core::{
     compute_vram_budget, probe_host_ai_runtimes_async, profile_label, run_fp16_benchmark_async,
 };
 use lottus_core::{
-    DoctorSeverity, GamingProMode, GpuUnlockAction, GpuUnlockState, OS_CODENAME, OS_NAME,
-    apply_host_gaming_pro_mode, probe_host_doctor_base, probe_host_gaming_pro,
-    probe_host_kernel_info, simulated_gaming_pro_status,
+    DoctorSeverity, GamingProMode, OS_CODENAME, OS_NAME, apply_host_gaming_pro_mode,
+    probe_host_doctor_base, probe_host_gaming_pro, probe_host_kernel_info,
+    simulated_gaming_pro_status,
 };
 use lottus_fps_core::build_overlay_env_plan;
 use lottus_games_core::{
@@ -63,10 +63,6 @@ pub(crate) async fn dispatch(state: Arc<DaemonState>, request: IpcRequest) -> Ip
         IpcRequest::KernelInfo => handle_kernel_info().await,
         IpcRequest::ShellStatus => handle_shell_status(&state).await,
         IpcRequest::Doctor => handle_doctor(&state).await,
-        IpcRequest::GpuUnlockStatus => handle_gpu_unlock_status(&state).await,
-        IpcRequest::GpuUnlockAction { action, dry_run } => {
-            handle_gpu_unlock_action(&state, action, dry_run).await
-        }
         IpcRequest::AiStatus => handle_ai_status(&state).await,
         IpcRequest::AiBench { quick } => handle_ai_bench(&state, quick).await,
         IpcRequest::AiHistory => handle_ai_history(&state).await,
@@ -523,20 +519,18 @@ async fn handle_doctor(state: &DaemonState) -> IpcResponse {
         Err(err) => return err_response("doctor_error", err.to_string()),
     };
 
-    let mut detected_gpu_model: Option<String> = None;
-    if let Ok(sample) = state.telemetry.sample_async().await {
-        detected_gpu_model = Some(sample.gpu.name.clone());
-        if let Some(video) = report.check_mut("video_wayland") {
-            video.detail = format!(
-                "GPU: {} [{}] ({}°C, VRAM {}/{} MiB) • {}",
-                sample.gpu.name,
-                sample.gpu_source.badge_label(),
-                sample.gpu.temperature_celsius,
-                sample.gpu.vram_used_mib,
-                sample.gpu.vram_total_mib,
-                video.detail
-            );
-        }
+    if let Ok(sample) = state.telemetry.sample_async().await
+        && let Some(video) = report.check_mut("video_wayland")
+    {
+        video.detail = format!(
+            "GPU: {} [{}] ({}°C, VRAM {}/{} MiB) • {}",
+            sample.gpu.name,
+            sample.gpu_source.badge_label(),
+            sample.gpu.temperature_celsius,
+            sample.gpu.vram_used_mib,
+            sample.gpu.vram_total_mib,
+            video.detail
+        );
     }
 
     if let Some(daemon_chk) = report.check_mut("daemon_ipc") {
@@ -555,58 +549,8 @@ async fn handle_doctor(state: &DaemonState) -> IpcResponse {
         gaming_chk.detail = stack.summary_line();
     }
 
-    let unlock_preflight = {
-        let ctrl = state.gpu_unlock.lock().await;
-        ctrl.preflight(detected_gpu_model.as_deref())
-    };
-    report.gpu_unlock_notice = format!("Fase 7 (Atômico Opt-in) — {}", unlock_preflight.summary);
-    if let Some(unlock_chk) = report.check_mut("gpu_unlock") {
-        unlock_chk.severity = match unlock_preflight.state {
-            GpuUnlockState::Disabled
-            | GpuUnlockState::Enabled
-            | GpuUnlockState::BlockedBySafeMode => DoctorSeverity::Pass,
-            GpuUnlockState::MissingHeaders => DoctorSeverity::Warn,
-            GpuUnlockState::WindowsDevMode => DoctorSeverity::DevMode,
-        };
-        unlock_chk.summary = unlock_preflight.summary;
-        unlock_chk.detail = format!(
-            "Config: {} • Secure Boot: {} • Controle: `lottus gpu-unlock status`",
-            unlock_preflight.config_state.label(),
-            unlock_preflight.secure_boot.label()
-        );
-    }
-
     report.recompute_totals();
     IpcResponse::Doctor(report)
-}
-
-async fn handle_gpu_unlock_status(state: &DaemonState) -> IpcResponse {
-    let gpu_model = state
-        .telemetry
-        .sample_async()
-        .await
-        .ok()
-        .map(|s| s.gpu.name);
-    let ctrl = state.gpu_unlock.lock().await;
-    IpcResponse::GpuUnlockStatus(ctrl.preflight(gpu_model.as_deref()))
-}
-
-async fn handle_gpu_unlock_action(
-    state: &DaemonState,
-    action: GpuUnlockAction,
-    dry_run: bool,
-) -> IpcResponse {
-    let gpu_model = state
-        .telemetry
-        .sample_async()
-        .await
-        .ok()
-        .map(|s| s.gpu.name);
-    let mut ctrl = state.gpu_unlock.lock().await;
-    match ctrl.apply_action(action, dry_run, gpu_model.as_deref()) {
-        Ok(report) => IpcResponse::GpuUnlockAction(report),
-        Err(err) => err_response("gpu_unlock_error", err.to_string()),
-    }
 }
 
 async fn handle_ai_status(state: &DaemonState) -> IpcResponse {
@@ -617,10 +561,6 @@ async fn handle_ai_status(state: &DaemonState) -> IpcResponse {
     let profile = *state.ai_profile.lock().await;
     let vram_budget = compute_vram_budget(&sample.gpu, sample.gpu_source.badge_label(), profile);
     let runtimes = probe_host_ai_runtimes_async().await;
-    let gpu_unlock = {
-        let ctrl = state.gpu_unlock.lock().await;
-        ctrl.preflight(Some(&sample.gpu.name))
-    };
     let entries = {
         let store = state.bench_store.lock().await;
         store.load_entries().unwrap_or_default()
@@ -632,7 +572,6 @@ async fn handle_ai_status(state: &DaemonState) -> IpcResponse {
         execution_profile_desc: profile.description().to_owned(),
         runtimes: runtimes.into_iter().map(map_ai_runtime).collect(),
         vram_budget: map_vram_budget(vram_budget),
-        gpu_unlock,
         ab_comparison: ab,
         history_count: entries.len(),
     })
@@ -643,14 +582,9 @@ async fn handle_ai_bench(state: &DaemonState, quick: bool) -> IpcResponse {
         Ok(s) => s,
         Err(err) => return err_response("ai_bench_error", err.to_string()),
     };
-    let unlock_state = {
-        let ctrl = state.gpu_unlock.lock().await;
-        ctrl.preflight(Some(&sample.gpu.name)).state
-    };
     let opts = BenchmarkRunOptions {
         quick,
         has_real_nvidia_gpu: sample.gpu_source.is_real_nvml(),
-        gpu_unlock_state: unlock_state,
     };
 
     let result = match run_fp16_benchmark_async(opts, sample.gpu).await {
@@ -773,8 +707,6 @@ fn map_bench_entry(e: &Fp16BenchmarkResult) -> AiBenchEntrySnapshot {
         peak_vram_mib: e.peak_vram_mib,
         gpu_temp_c: e.gpu_temp_c,
         gpu_clock_mhz: e.gpu_clock_mhz,
-        gpu_unlock_state: e.gpu_unlock_state.label().to_owned(),
-        gpu_unlock_enabled: e.gpu_unlock_enabled,
         cohort_label: e.cohort_label.clone(),
     }
 }
@@ -782,10 +714,10 @@ fn map_bench_entry(e: &Fp16BenchmarkResult) -> AiBenchEntrySnapshot {
 fn map_ab_comparison(ab: AbComparison) -> AiAbComparisonSnapshot {
     AiAbComparisonSnapshot {
         baseline_tflops: ab.baseline_tflops,
-        unlocked_tflops: ab.unlocked_tflops,
+        latest_tflops: ab.latest_tflops,
         delta_percent: ab.delta_percent,
         baseline_tokens_per_sec: ab.baseline_tokens_per_sec,
-        unlocked_tokens_per_sec: ab.unlocked_tokens_per_sec,
+        latest_tokens_per_sec: ab.latest_tokens_per_sec,
         summary: ab.summary,
     }
 }
