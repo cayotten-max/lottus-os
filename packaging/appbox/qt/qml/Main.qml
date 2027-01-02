@@ -14,7 +14,12 @@ ApplicationWindow {
     minimumWidth: 760
     minimumHeight: 540
     title: "Lottus AppBox — Instalador de AppImage"
-    color: "#0B0714"
+    color: liquidGlassEnabled ? "#BA0B0714" : "#0B0714"
+
+    readonly property color glassSurface: liquidGlassEnabled ? "#B8130D21" : "#130D21"
+    readonly property color glassStrip: liquidGlassEnabled ? "#B8110B1F" : "#110B1F"
+    readonly property color glassBorder: liquidGlassEnabled ? "#3D8B5CF6" : "#2A1E47"
+    readonly property color glassSpecular: liquidGlassEnabled ? "#20FFFFFF" : "transparent"
 
     property string searchFilter: ""
     property bool moveOriginalFile: false
@@ -164,9 +169,19 @@ ApplicationWindow {
                     Layout.fillWidth: true
                     radius: 16
                     implicitHeight: dropCol.implicitHeight + 36
-                    color: dropZone.containsDrag ? "#25144A" : "#130D21"
-                    border.color: dropZone.containsDrag ? "#C084FC" : "#3B2866"
+                    color: dropZone.containsDrag ? "#CC25144A" : win.glassSurface
+                    border.color: dropZone.containsDrag ? "#C084FC" : (liquidGlassEnabled ? "#528B5CF6" : "#3B2866")
                     border.width: dropZone.containsDrag ? 2 : 1
+
+                    Rectangle {
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.top: parent.top
+                        anchors.leftMargin: 16
+                        anchors.rightMargin: 16
+                        height: 1
+                        color: win.glassSpecular
+                    }
 
                     ColumnLayout {
                         id: dropCol
@@ -512,8 +527,8 @@ ApplicationWindow {
 
                         Layout.fillWidth: true
                         radius: 14
-                        color: "#130D21"
-                        border.color: modelData.harmonized ? "#8B5CF6" : "#2A1E47"
+                        color: win.glassSurface
+                        border.color: modelData.harmonized ? "#8B5CF6" : win.glassBorder
                         implicitHeight: cardRow.implicitHeight + 24
 
                         RowLayout {
@@ -745,8 +760,8 @@ ApplicationWindow {
                     visible: win.filteredApps().length === 0
                     Layout.fillWidth: true
                     radius: 14
-                    color: "#110B1E"
-                    border.color: "#24193E"
+                    color: win.glassStrip
+                    border.color: win.glassBorder
                     implicitHeight: 84
 
                     Text {
@@ -767,14 +782,14 @@ ApplicationWindow {
         Rectangle {
             Layout.fillWidth: true
             implicitHeight: 34
-            color: "#110B1F"
+            color: win.glassStrip
 
             Rectangle {
                 anchors.top: parent.top
                 anchors.left: parent.left
                 anchors.right: parent.right
                 height: 1
-                color: "#281C47"
+                color: win.glassBorder
             }
 
             Text {

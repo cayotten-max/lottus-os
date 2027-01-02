@@ -11,7 +11,12 @@ ApplicationWindow {
     minimumWidth: 880
     minimumHeight: 580
     title: "Lottus Welcome — Primeiro Boot"
-    color: "#0B0714"
+    color: welcomeBridge.liquidGlassEnabled ? "#BA0B0714" : "#0B0714"
+
+    readonly property color glassSurface: welcomeBridge.liquidGlassEnabled ? "#B8130D21" : "#130D21"
+    readonly property color glassSelected: welcomeBridge.liquidGlassEnabled ? "#CC1B1233" : "#1B1233"
+    readonly property color glassBorder: welcomeBridge.liquidGlassEnabled ? "#3D8B5CF6" : "#2A1E47"
+    readonly property color glassSpecular: welcomeBridge.liquidGlassEnabled ? "#20FFFFFF" : "transparent"
 
     property int currentStep: 0
     property string toastText: ""
@@ -45,8 +50,8 @@ ApplicationWindow {
         property bool checked: welcomeBridge.selectedIds.indexOf(itemData.id) !== -1
         Layout.fillWidth: true
         radius: 12
-        color: card.checked ? "#1B1233" : "#130D21"
-        border.color: card.checked ? "#8B5CF6" : "#2A1E47"
+        color: card.checked ? win.glassSelected : win.glassSurface
+        border.color: card.checked ? "#8B5CF6" : win.glassBorder
         implicitHeight: rowCol.implicitHeight + 22
 
         MouseArea {
@@ -176,7 +181,15 @@ ApplicationWindow {
         Rectangle {
             Layout.fillWidth: true
             implicitHeight: 74
-            color: "#130D21"
+            color: win.glassSurface
+
+            Rectangle {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                height: 1
+                color: win.glassSpecular
+            }
 
             RowLayout {
                 anchors.fill: parent
@@ -278,8 +291,8 @@ ApplicationWindow {
                     Rectangle {
                         Layout.fillWidth: true
                         radius: 14
-                        color: "#130D21"
-                        border.color: "#2A1E47"
+                        color: win.glassSurface
+                        border.color: win.glassBorder
                         implicitHeight: tzCol.implicitHeight + 28
                         ColumnLayout {
                             id: tzCol
@@ -368,8 +381,8 @@ ApplicationWindow {
                     Rectangle {
                         Layout.fillWidth: true
                         radius: 14
-                        color: "#130D21"
-                        border.color: "#2A1E47"
+                        color: win.glassSurface
+                        border.color: win.glassBorder
                         implicitHeight: dispRow.implicitHeight + 28
                         RowLayout {
                             id: dispRow
@@ -408,6 +421,125 @@ ApplicationWindow {
                                     color: "#FFFFFF"
                                     font.pixelSize: 12
                                     font.bold: true
+                                }
+                            }
+                        }
+                    }
+
+                    // Stage 6.1: Liquid Glass / Obsidian Solid native visual toggle
+                    Rectangle {
+                        Layout.fillWidth: true
+                        radius: 14
+                        color: win.glassSurface
+                        border.color: welcomeBridge.liquidGlassEnabled ? "#668B5CF6" : win.glassBorder
+                        implicitHeight: visualCol.implicitHeight + 28
+
+                        Rectangle {
+                            anchors.left: parent.left
+                            anchors.right: parent.right
+                            anchors.top: parent.top
+                            anchors.leftMargin: 14
+                            anchors.rightMargin: 14
+                            height: 1
+                            color: win.glassSpecular
+                        }
+
+                        ColumnLayout {
+                            id: visualCol
+                            anchors.fill: parent
+                            anchors.margins: 14
+                            spacing: 10
+
+                            RowLayout {
+                                Layout.fillWidth: true
+                                spacing: 12
+
+                                ColumnLayout {
+                                    Layout.fillWidth: true
+                                    spacing: 3
+                                    Text {
+                                        text: "Aparência do Desktop — Liquid Glass & Obsidian Solid"
+                                        color: "#F5F0FF"
+                                        font.pixelSize: 14
+                                        font.bold: true
+                                    }
+                                    Text {
+                                        Layout.fillWidth: true
+                                        text: "Alterna instantaneamente entre vidro translúcido nativo do Plasma 6 / KWin 6 (padrão) e o modo opaco de alto contraste para notebooks ou VMs — custo 0 FPS em jogos tela cheia."
+                                        color: "#B9A8DC"
+                                        font.pixelSize: 12
+                                        wrapMode: Text.WordWrap
+                                    }
+                                }
+
+                                RowLayout {
+                                    spacing: 8
+
+                                    Button {
+                                        id: liquidGlassBtn
+                                        readonly property bool active: welcomeBridge.visualThemeMode === "liquid-glass"
+                                        text: "Liquid Glass"
+                                        implicitHeight: 34
+                                        leftPadding: 14
+                                        rightPadding: 14
+                                        onClicked: welcomeBridge.setVisualThemeMode("liquid-glass")
+                                        background: Rectangle {
+                                            radius: 9
+                                            color: liquidGlassBtn.active ? "#8B5CF6" : (liquidGlassBtn.hovered ? "#2A1E4A" : "#1B1330")
+                                            border.color: liquidGlassBtn.active ? "#C4B5FD" : "#3A2866"
+                                        }
+                                        contentItem: Text {
+                                            text: liquidGlassBtn.text
+                                            color: liquidGlassBtn.active ? "#FFFFFF" : "#E9D5FF"
+                                            font.pixelSize: 12
+                                            font.bold: liquidGlassBtn.active
+                                            horizontalAlignment: Text.AlignHCenter
+                                            verticalAlignment: Text.AlignVCenter
+                                        }
+                                    }
+
+                                    Button {
+                                        id: obsidianSolidBtn
+                                        readonly property bool active: welcomeBridge.visualThemeMode === "obsidian-solid"
+                                        text: "Obsidian Solid"
+                                        implicitHeight: 34
+                                        leftPadding: 14
+                                        rightPadding: 14
+                                        onClicked: welcomeBridge.setVisualThemeMode("obsidian-solid")
+                                        background: Rectangle {
+                                            radius: 9
+                                            color: obsidianSolidBtn.active ? "#8B5CF6" : (obsidianSolidBtn.hovered ? "#2A1E4A" : "#1B1330")
+                                            border.color: obsidianSolidBtn.active ? "#C4B5FD" : "#3A2866"
+                                        }
+                                        contentItem: Text {
+                                            text: obsidianSolidBtn.text
+                                            color: obsidianSolidBtn.active ? "#FFFFFF" : "#E9D5FF"
+                                            font.pixelSize: 12
+                                            font.bold: obsidianSolidBtn.active
+                                            horizontalAlignment: Text.AlignHCenter
+                                            verticalAlignment: Text.AlignVCenter
+                                        }
+                                    }
+                                }
+                            }
+
+                            Rectangle {
+                                Layout.fillWidth: true
+                                radius: 9
+                                color: "#1A1130"
+                                border.color: "#432F75"
+                                implicitHeight: themeSummaryTxt.implicitHeight + 12
+
+                                Text {
+                                    id: themeSummaryTxt
+                                    anchors.fill: parent
+                                    anchors.margins: 6
+                                    anchors.leftMargin: 10
+                                    anchors.rightMargin: 10
+                                    text: welcomeBridge.visualThemeSummary
+                                    color: "#DDD6FE"
+                                    font.pixelSize: 11
+                                    wrapMode: Text.WordWrap
                                 }
                             }
                         }
@@ -582,7 +714,7 @@ ApplicationWindow {
                     Rectangle {
                         Layout.fillWidth: true
                         radius: 14
-                        color: "#130D21"
+                        color: win.glassSurface
                         border.color: "#8B5CF6"
                         implicitHeight: gamingProCol.implicitHeight + 28
 

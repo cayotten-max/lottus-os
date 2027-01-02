@@ -4,7 +4,7 @@ use std::fmt::Write as _;
 
 use lottus_core::{
     AppBoxEntry, AppBoxMutationReport, AppImageInspection, DoctorReport, GamingProStatus,
-    HarmonizedAppEntry, HarmonizerMutationReport, HdrStatus,
+    HarmonizedAppEntry, HarmonizerMutationReport, HdrStatus, VisualThemeStatus,
 };
 use lottus_ipc::{
     AiBenchSnapshot, AiHistorySnapshot, AiStatusSnapshot, DaemonStatus, DisplaySnapshot,
@@ -77,6 +77,7 @@ pub fn format_response(response: &IpcResponse, as_json: bool) -> (String, bool) 
         IpcResponse::AppBoxApps { items } => format_appbox_list(items),
         IpcResponse::AppBoxInspection(info) => format_appbox_inspection(info),
         IpcResponse::AppBoxMutation(report) => format_appbox_mutation(report),
+        IpcResponse::VisualTheme(theme) => format_visual_theme(theme),
         IpcResponse::Error(err) => format!("Erro [{}]: {}", err.code, err.message),
     };
 
@@ -943,4 +944,39 @@ fn format_appbox_mutation(report: &AppBoxMutationReport) -> String {
     let _ = writeln!(out, "  AppImage:     {}", report.entry.installed_path);
     let _ = writeln!(out, "  Atalho:       {}", report.entry.desktop_path);
     out.trim_end().to_owned()
+}
+
+fn format_visual_theme(theme: &VisualThemeStatus) -> String {
+    let mut out = String::new();
+    let _ = writeln!(out, "LottusOS Visual Theme — {}", theme.mode_label);
+    let _ = writeln!(out, "  Modo:         {}", theme.mode_slug);
+    let _ = writeln!(out, "  Tema Plasma:  {}", theme.plasma_theme);
+    let _ = writeln!(
+        out,
+        "  KWin Vidro:   Blur {} • Contraste {}",
+        if theme.blur_enabled { "ON" } else { "OFF" },
+        if theme.contrast_enabled { "ON" } else { "OFF" }
+    );
+    let _ = writeln!(
+        out,
+        "  Animações:    Lâmpada Mágica {} • Scale {} • Ritmo {}x",
+        if theme.magic_lamp_enabled {
+            "ON"
+        } else {
+            "OFF"
+        },
+        if theme.scale_enabled { "ON" } else { "OFF" },
+        theme.animation_duration_factor
+    );
+    let _ = writeln!(
+        out,
+        "  Gaming 0 FPS: {}",
+        if theme.gaming_direct_scanout_safe {
+            "Direct Scanout / AllowTearing / VRR preservados"
+        } else {
+            "Verifique [Compositing]/[Wayland] em kwinrc"
+        }
+    );
+    let _ = write!(out, "  Aplicado via: {}", theme.applied_via);
+    out
 }

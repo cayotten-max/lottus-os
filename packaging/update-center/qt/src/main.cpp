@@ -12,6 +12,7 @@
 #include <QTimer>
 #include <QUrl>
 
+#include "LottusGlassWindow.h"
 #include "UpdateBridge.h"
 
 int main(int argc, char *argv[]) {
@@ -41,10 +42,13 @@ int main(int argc, char *argv[]) {
     parser.process(app);
     const bool smokeTest = parser.isSet(smokeOpt);
 
+    const bool liquidGlass = !smokeTest && lottus::glass::readLiquidGlassPreference();
+
     UpdateBridge bridge;
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("updateBridge"), &bridge);
     engine.rootContext()->setContextProperty(QStringLiteral("smokeTestMode"), smokeTest);
+    engine.rootContext()->setContextProperty(QStringLiteral("liquidGlassEnabled"), liquidGlass);
 
     const QUrl mainUrl(QStringLiteral("qrc:/LottusUpdateCenter/qml/Main.qml"));
     QObject::connect(
@@ -60,6 +64,8 @@ int main(int argc, char *argv[]) {
     if (engine.rootObjects().isEmpty()) {
         return 1;
     }
+
+    lottus::glass::applyToRootObjects(engine.rootObjects(), liquidGlass, smokeTest);
 
     if (smokeTest) {
         QTimer::singleShot(120, &app, []() {

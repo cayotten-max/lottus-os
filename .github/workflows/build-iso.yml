@@ -81,7 +81,7 @@ jobs:
             bash -euo pipefail <<'CONTAINER_EOF'
               pacman -Syu --noconfirm --needed \
                 archiso git grep coreutils findutils fontconfig gtk-update-icon-cache noto-fonts noto-fonts-emoji \
-                cmake qt6-base qt6-declarative qt6-svg jq dconf curl sassc glib2 libxml2 which python-yaml xdg-utils fastfetch
+                cmake qt6-base qt6-declarative qt6-svg kwindowsystem nodejs jq dconf curl sassc glib2 libxml2 which python-yaml xdg-utils fastfetch
 
               echo "=== [1/8] Syntax check on scripts ==="
               bash -n /work/iso/profile/profiledef.sh
@@ -145,8 +145,8 @@ jobs:
                 echo "ERROR: Prohibited gpu-unlock reference found in base distro!" >&2
                 exit 1
               fi
-              if grep -niE "ananicy[-_ ]?cpp|^neofetch$|^qt5ct$|^qt6ct$|appimagelauncher" /work/iso/profile/packages.x86_64 /work/iso/profile/airootfs/etc/systemd/system-preset/90-lottus.preset; then
-                echo "ERROR: ananicy-cpp, neofetch, qt5ct, qt6ct or appimagelauncher is strictly prohibited!" >&2
+              if grep -niE "ananicy[-_ ]?cpp|^neofetch$|^qt5ct$|^qt6ct$|appimagelauncher|latte-dock|kwin-effects-forceblur|kwin-effect-rounded-corners|lightlyshaders" /work/iso/profile/packages.x86_64 /work/iso/profile/airootfs/etc/systemd/system-preset/90-lottus.preset; then
+                echo "ERROR: Prohibited daemon/theme/dock/KWin plugin found in packages.x86_64 or preset!" >&2
                 exit 1
               fi
               grep -Fq "ELECTRON_OZONE_PLATFORM_HINT=auto" /work/packaging/system/90-lottus-wayland-apps.conf
@@ -171,12 +171,17 @@ jobs:
               python3 -c 'import json, pathlib; json.loads(pathlib.Path("/work/packaging/fastfetch/config.jsonc").read_text(encoding="utf-8"))'
               install -Dm644 /work/packaging/fastfetch/logo.txt /usr/share/lottus/fastfetch/logo.txt
               fastfetch -c /work/packaging/fastfetch/config.jsonc --pipe true >/dev/null
+              node --check /work/packaging/plasma/look-and-feel/org.lottus.obsidian.desktop/contents/layouts/org.kde.plasma.desktop-layout.js
+              grep -Fq "name=Lottus-LiquidGlass-Obsidian" /work/packaging/plasma/skel/.config/plasmarc
+              grep -Fq "magiclampEnabled=true" /work/packaging/plasma/skel/.config/kwinrc
+              grep -Fq "AllowTearing=true" /work/packaging/plasma/skel/.config/kwinrc
+              grep -Fq "AdaptiveSync=Automatic" /work/packaging/plasma/skel/.config/kwinrc
 
               echo "=== [3/8] Verifying LF line endings ==="
               CR="$(printf "\r")"
               while IFS= read -r -d "" file; do
                 case "${file}" in
-                  *.png|*.jpg|*.jpeg|*.webp|*.otf|*.ttf) continue ;;
+                  *.png|*.jpg|*.jpeg|*.webp|*.otf|*.ttf|*.svgz) continue ;;
                 esac
                 if grep -Fq "${CR}" "${file}"; then
                   echo "ERROR: CRLF line ending detected in ${file}" >&2
@@ -356,6 +361,11 @@ jobs:
                 /tmp/lottus-iso-stage/airootfs/usr/share/icons/hicolor/scalable/apps/lottus-store.svg \
                 /tmp/lottus-iso-stage/airootfs/usr/share/color-schemes/LottusObsidian.colors \
                 /tmp/lottus-iso-stage/airootfs/usr/share/plasma/look-and-feel/org.lottus.obsidian.desktop/metadata.json \
+                /tmp/lottus-iso-stage/airootfs/usr/share/plasma/desktoptheme/Lottus-LiquidGlass-Obsidian/metadata.json \
+                /tmp/lottus-iso-stage/airootfs/usr/share/plasma/desktoptheme/Lottus-LiquidGlass-Obsidian/widgets/panel-background.svgz \
+                /tmp/lottus-iso-stage/airootfs/usr/share/plasma/desktoptheme/Lottus-Obsidian-Solid/metadata.json \
+                /tmp/lottus-iso-stage/airootfs/usr/share/plasma/desktoptheme/Lottus-Obsidian-Solid/widgets/panel-background.svgz \
+                /tmp/lottus-iso-stage/airootfs/usr/share/icons/hicolor/scalable/apps/lottus-os.svg \
                 /tmp/lottus-iso-stage/airootfs/usr/share/plasma/desktoptheme/WhiteSur-dark/metadata.json \
                 /tmp/lottus-iso-stage/airootfs/usr/share/aurorae/themes/WhiteSur-dark/metadata.json \
                 /tmp/lottus-iso-stage/airootfs/usr/share/icons/WhiteSur-purple-dark/index.theme \
@@ -444,7 +454,7 @@ jobs:
               echo "=== Installing ArchISO + mkinitcpio + Rust & Qt 6 build dependencies ==="
               pacman -Syu --noconfirm --needed \
                 archiso mkinitcpio grub syslinux rustup git pkgconf base-devel cmake \
-                qt6-base qt6-declarative qt6-svg alsa-lib libxkbcommon wayland \
+                qt6-base qt6-declarative qt6-svg kwindowsystem alsa-lib libxkbcommon wayland \
                 libx11 libxcursor libxrandr libxi vulkan-headers vulkan-icd-loader \
                 dbus fontconfig freetype2 gtk3 gtk-update-icon-cache dconf sassc glib2 libxml2 which
               pacman -Scc --noconfirm
@@ -581,10 +591,18 @@ jobs:
               test -f "${AI}/usr/share/icons/WhiteSur-purple-dark/index.theme"
               test -f "${AI}/usr/share/icons/WhiteSur-cursors/index.theme"
               test -f "${AI}/usr/share/plasma/desktoptheme/WhiteSur-dark/metadata.json"
+              test -f "${AI}/usr/share/plasma/desktoptheme/Lottus-LiquidGlass-Obsidian/metadata.json"
+              test -f "${AI}/usr/share/plasma/desktoptheme/Lottus-LiquidGlass-Obsidian/widgets/panel-background.svgz"
+              test -f "${AI}/usr/share/plasma/desktoptheme/Lottus-Obsidian-Solid/metadata.json"
+              test -f "${AI}/usr/share/plasma/desktoptheme/Lottus-Obsidian-Solid/widgets/panel-background.svgz"
+              test -f "${AI}/usr/share/icons/hicolor/scalable/apps/lottus-os.svg"
+              for dock_app in firefox.desktop org.kde.dolphin.desktop org.kde.konsole.desktop lottus-store.desktop lottus-appbox.desktop systemsettings.desktop; do
+                test -f "${AI}/usr/share/applications/${dock_app}" || { echo "FATAL: Dock launcher ${dock_app} missing in airootfs!" >&2; exit 1; }
+              done
 
               echo "--- Installed core versions inside airootfs ---"
               chroot "${AI}" /usr/bin/pacman -Q linux-cachyos linux-cachyos-headers linux-lts linux-lts-headers nvidia-open-dkms nvidia-utils cachyos-calamares-next cachyos-v3-mirrorlist cachyos-v4-mirrorlist fastfetch fuse2 squashfs-tools desktop-file-utils firefox libva-nvidia-driver cachyos-gaming-meta proton-cachyos-slr wine-cachyos-opt umu-launcher pacman-contrib archlinux-appstream-data power-profiles-daemon plasma5-integration breeze5 kvantum-qt5 xdg-desktop-portal-gtk xdg-utils os-prober dconf plasma-desktop scx-scheds scx-tools cpupower zram-generator gwenview snapper snap-pac grub-btrfs ufw
-              if chroot "${AI}" /usr/bin/pacman -Q ananicy-cpp >/dev/null 2>&1 || chroot "${AI}" /usr/bin/pacman -Q neofetch >/dev/null 2>&1 || chroot "${AI}" /usr/bin/pacman -Q qt5ct >/dev/null 2>&1 || chroot "${AI}" /usr/bin/pacman -Q qt6ct >/dev/null 2>&1 || chroot "${AI}" /usr/bin/pacman -Q appimagelauncher >/dev/null 2>&1; then
+              if chroot "${AI}" /usr/bin/pacman -Q ananicy-cpp >/dev/null 2>&1 || chroot "${AI}" /usr/bin/pacman -Q neofetch >/dev/null 2>&1 || chroot "${AI}" /usr/bin/pacman -Q qt5ct >/dev/null 2>&1 || chroot "${AI}" /usr/bin/pacman -Q qt6ct >/dev/null 2>&1 || chroot "${AI}" /usr/bin/pacman -Q appimagelauncher >/dev/null 2>&1 || chroot "${AI}" /usr/bin/pacman -Q latte-dock >/dev/null 2>&1; then
                 echo "FATAL: prohibited package leaked into airootfs!" >&2
                 exit 1
               fi
@@ -707,6 +725,7 @@ jobs:
               chroot "${AI}" /usr/bin/lottus --json gaming status | head -c 520 && echo ""
               chroot "${AI}" /usr/bin/lottus --json harmonize list | head -c 520 && echo ""
               chroot "${AI}" /usr/bin/lottus --json appbox list | head -c 520 && echo ""
+              chroot "${AI}" /usr/bin/lottus --json theme status | head -c 520 && echo ""
               chroot "${AI}" /usr/bin/lottus-store-backend harmonize-list | head -c 380 && echo ""
               chroot "${AI}" /usr/bin/lottus-store-backend appbox-list | head -c 380 && echo ""
               chroot "${AI}" /usr/bin/lottus-game-run --dry-run -- true

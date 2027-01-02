@@ -54,6 +54,8 @@ jobs:
             qt6-base \
             qt6-declarative \
             qt6-svg \
+            kwindowsystem \
+            nodejs \
             python-yaml \
             xdg-utils \
             fastfetch \
@@ -340,10 +342,27 @@ jobs:
           python3 -c 'import json, pathlib; json.loads(pathlib.Path("packaging/fastfetch/config.jsonc").read_text(encoding="utf-8"))'
           install -Dm644 packaging/fastfetch/logo.txt /usr/share/lottus/fastfetch/logo.txt
           fastfetch -c packaging/fastfetch/config.jsonc --pipe true >/dev/null
+          # Stage 6.1 Liquid Glass, Plasma 6 dock/topbar layout.js & fluid KWin motion guardrails
+          node --check packaging/plasma/look-and-feel/org.lottus.obsidian.desktop/contents/layouts/org.kde.plasma.desktop-layout.js
+          python3 - <<'PYEOF'
+          import gzip, json, pathlib, xml.etree.ElementTree as ET
+          for theme in ("Lottus-LiquidGlass-Obsidian", "Lottus-Obsidian-Solid"):
+              base = pathlib.Path("packaging/plasma/desktoptheme") / theme
+              meta = json.loads((base / "metadata.json").read_text(encoding="utf-8"))
+              assert meta["KPlugin"]["Id"] == theme
+              for rel in ("widgets/panel-background.svgz", "dialogs/background.svgz", "widgets/tasks.svgz", "widgets/tooltip.svgz", "widgets/translucentbackground.svgz"):
+                  ET.fromstring(gzip.decompress((base / rel).read_bytes()))
+          print("Stage 6.1 Plasma desktoptheme SVGZ & metadata verified: OK")
+          PYEOF
+          grep -Fq "name=Lottus-LiquidGlass-Obsidian" packaging/plasma/skel/.config/plasmarc
+          grep -Fq "AnimationDurationFactor=0.8" packaging/plasma/skel/.config/kdeglobals
+          for kkey in AllowTearing=true LatencyPolicy=Low AdaptiveSync=Automatic ButtonsOnRight=XIA blurEnabled=true contrastEnabled=true magiclampEnabled=true squashEnabled=false scaleEnabled=true overviewEnabled=true slideEnabled=true; do
+            grep -Fq "${kkey}" packaging/plasma/skel/.config/kwinrc
+          done
           CR="$(printf "\r")"
           while IFS= read -r -d "" f; do
             case "${f}" in
-              *.png|*.jpg|*.jpeg|*.webp|*.otf|*.ttf) continue ;;
+              *.png|*.jpg|*.jpeg|*.webp|*.otf|*.ttf|*.svgz) continue ;;
             esac
             if grep -Fq "${CR}" "${f}"; then
               echo "ERROR: CRLF detected in ${f}" >&2
@@ -472,6 +491,11 @@ jobs:
           test -f "${TMP_ISO}/airootfs/usr/share/polkit-1/actions/org.lottus.store.policy"
           test -x "${TMP_ISO}/airootfs/usr/lib/lottus/lottus-store-pkexec-helper"
           test -f "${TMP_ISO}/airootfs/usr/share/icons/hicolor/scalable/apps/lottus-store.svg"
+          test -f "${TMP_ISO}/airootfs/usr/share/icons/hicolor/scalable/apps/lottus-os.svg"
+          test -f "${TMP_ISO}/airootfs/usr/share/plasma/desktoptheme/Lottus-LiquidGlass-Obsidian/metadata.json"
+          test -f "${TMP_ISO}/airootfs/usr/share/plasma/desktoptheme/Lottus-LiquidGlass-Obsidian/widgets/panel-background.svgz"
+          test -f "${TMP_ISO}/airootfs/usr/share/plasma/desktoptheme/Lottus-Obsidian-Solid/metadata.json"
+          test -f "${TMP_ISO}/airootfs/usr/share/plasma/desktoptheme/Lottus-Obsidian-Solid/widgets/panel-background.svgz"
           for dup in lottus-control lottus-fps lottus-music lottus-view lottus-files; do
             test ! -e "${TMP_ISO}/airootfs/usr/share/applications/${dup}.desktop"
             if grep -Fq "${dup}.desktop" "${TMP_ISO}/airootfs/usr/share/plasma/look-and-feel/org.lottus.obsidian.desktop/contents/layouts/org.kde.plasma.desktop-layout.js"; then
@@ -491,7 +515,7 @@ jobs:
           for pkg in base systemd-sysvcompat cachyos-keyring cachyos-mirrorlist cachyos-v3-mirrorlist cachyos-v4-mirrorlist cachyos-gaming-meta fastfetch fuse2 squashfs-tools desktop-file-utils linux-cachyos linux-cachyos-headers linux-lts linux-lts-headers scx-scheds scx-tools cpupower power-profiles-daemon clang llvm lld nvidia-open-dkms mkinitcpio mkinitcpio-archiso plasma-desktop plasma5-integration breeze5 kvantum-qt5 kscreen plasma-nm plasma-pa sddm dolphin gwenview elisa haruna firefox xdg-desktop-portal-gtk dconf pipewire mangohud goverlay libva-nvidia-driver pacman-contrib archlinux-appstream-data btrfs-progs snapper snap-pac grub-btrfs inotify-tools ufw zram-generator noto-fonts noto-fonts-emoji ttf-dejavu ttf-liberation ttf-jetbrains-mono-nerd; do
             grep -Fxq "${pkg}" "${TMP_ISO}/packages.x86_64"
           done
-          for forbidden in gnome-shell gdm niri hyprland greetd linux tuned-ppd ananicy-cpp neofetch qt5ct qt6ct appimagelauncher; do
+          for forbidden in gnome-shell gdm niri hyprland greetd linux tuned-ppd ananicy-cpp neofetch qt5ct qt6ct appimagelauncher latte-dock kwin-effects-forceblur kwin-effect-rounded-corners lightlyshaders; do
             if grep -Fxq "${forbidden}" "${TMP_ISO}/packages.x86_64"; then
               echo "ERROR: Prohibited default package '${forbidden}' in packages.x86_64!" >&2
               exit 1

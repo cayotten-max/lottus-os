@@ -13,7 +13,13 @@ ApplicationWindow {
     minimumWidth: 940
     minimumHeight: 640
     title: "Lottus Store — LottusOS 1.0 Obsidian"
-    color: "#0B0714"
+    color: liquidGlassEnabled ? "#BA0B0714" : "#0B0714"
+
+    readonly property color glassSidebar: liquidGlassEnabled ? "#B50E091A" : "#0E091A"
+    readonly property color glassHeader: liquidGlassEnabled ? "#B5110B1E" : "#110B1E"
+    readonly property color glassCard: liquidGlassEnabled ? "#B8150E26" : "#150E26"
+    readonly property color glassBorder: liquidGlassEnabled ? "#3D8B5CF6" : "#281C47"
+    readonly property color glassSpecular: liquidGlassEnabled ? "#1EFFFFFF" : "transparent"
 
     property int currentTab: 0
     property string selectedCategory: "games"
@@ -54,14 +60,22 @@ ApplicationWindow {
         Rectangle {
             Layout.fillHeight: true
             Layout.preferredWidth: 242
-            color: "#0E091A"
+            color: win.glassSidebar
+
+            Rectangle {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                height: 1
+                color: win.glassSpecular
+            }
 
             Rectangle {
                 anchors.right: parent.right
                 anchors.top: parent.top
                 anchors.bottom: parent.bottom
                 width: 1
-                color: "#24193E"
+                color: win.glassBorder
             }
 
             ColumnLayout {
@@ -227,8 +241,8 @@ ApplicationWindow {
                 Rectangle {
                     Layout.fillWidth: true
                     radius: 10
-                    color: "#150E26"
-                    border.color: "#281C47"
+                    color: win.glassCard
+                    border.color: win.glassBorder
                     implicitHeight: sideStatusCol.implicitHeight + 16
 
                     ColumnLayout {
@@ -477,7 +491,7 @@ ApplicationWindow {
 
                     Rectangle {
                         Layout.fillWidth: true
-                        color: "#110B1E"
+                        color: win.glassHeader
                         implicitHeight: catHeaderCol.implicitHeight + 24
 
                         ColumnLayout {
@@ -652,7 +666,7 @@ ApplicationWindow {
 
                     Rectangle {
                         Layout.fillWidth: true
-                        color: "#110B1E"
+                        color: win.glassHeader
                         implicitHeight: 120
 
                         ColumnLayout {

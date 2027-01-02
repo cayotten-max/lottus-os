@@ -262,6 +262,7 @@ void WelcomeBridge::loadCatalog() {
                 }
                 emit stateChanged();
                 refreshPlan();
+                refreshVisualTheme();
             });
     proc->start(resolveBackendBinary(), {QStringLiteral("welcome-catalog")});
 }
@@ -475,4 +476,80 @@ void WelcomeBridge::copyGameRunCommand() {
         cb->setText(cmd);
         emit toastMessage(QStringLiteral("Comando copiado: %1").arg(cmd), false);
     }
+}
+
+void WelcomeBridge::setInitialLiquidGlass(bool enabled) {
+    m_visualThemeMode = enabled ? QStringLiteral("liquid-glass") : QStringLiteral("obsidian-solid");
+    m_visualThemeSummary = enabled
+        ? QStringLiteral("Lottus-LiquidGlass-Obsidian · Blur + Contraste nativos KWin · Direct Scanout intacto")
+        : QStringLiteral("Lottus-Obsidian-Solid · Opaco alto contraste (sem blur) · Direct Scanout intacto");
+}
+
+void WelcomeBridge::refreshVisualTheme() {
+    auto *proc = new QProcess(this);
+    connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
+            [this, proc](int exitCode, QProcess::ExitStatus) {
+                const QByteArray raw = proc->readAllStandardOutput();
+                proc->deleteLater();
+                if (exitCode == 0) {
+                    const QJsonDocument doc = QJsonDocument::fromJson(raw);
+                    if (doc.isObject()) {
+                        const QJsonObject data = doc.object().value(QStringLiteral("data")).toObject();
+                        const QString slug = data.value(QStringLiteral("mode_slug")).toString();
+                        const QString summary = data.value(QStringLiteral("summary")).toString();
+                        if (!slug.isEmpty()) {
+                            m_visualThemeMode = slug;
+                        }
+                        if (!summary.isEmpty()) {
+                            m_visualThemeSummary = summary;
+                        }
+                        emit stateChanged();
+                        emit visualThemeModeChanged(liquidGlassEnabled());
+                    }
+                }
+            });
+    proc->start(resolveLottusCliBinary(),
+                {QStringLiteral("--json"), QStringLiteral("theme"), QStringLiteral("status")});
+}
+
+void WelcomeBridge::setVisualThemeMode(const QString &mode) {
+    const QString clean = mode.trimmed().toLower();
+    if (clean != QStringLiteral("liquid-glass") && clean != QStringLiteral("obsidian-solid")) {
+        return;
+    }
+    auto *proc = new QProcess(this);
+    connect(proc, QOverload<int, QProcess::ExitStatus>::of(&QProcess::finished), this,
+            [this, proc, clean](int exitCode, QProcess::ExitStatus) {
+                const QByteArray raw = proc->readAllStandardOutput();
+                proc->deleteLater();
+                if (exitCode == 0) {
+                    const QJsonDocument doc = QJsonDocument::fromJson(raw);
+                    if (doc.isObject()) {
+                        const QJsonObject data = doc.object().value(QStringLiteral("data")).toObject();
+                        const QString slug = data.value(QStringLiteral("mode_slug")).toString();
+                        const QString summary = data.value(QStringLiteral("summary")).toString();
+                        const QString label = data.value(QStringLiteral("mode_label")).toString();
+                        if (!slug.isEmpty()) {
+                            m_visualThemeMode = slug;
+                        }
+                        if (!summary.isEmpty()) {
+                            m_visualThemeSummary = summary;
+                        }
+                        emit stateChanged();
+                        emit visualThemeModeChanged(liquidGlassEnabled());
+                        emit toastMessage(
+                            QStringLiteral("Estilo visual aplicado: %1")
+                                .arg(label.isEmpty() ? m_visualThemeMode : label),
+                            false);
+                        return;
+                    }
+                }
+                setInitialLiquidGlass(clean == QStringLiteral("liquid-glass"));
+                emit stateChanged();
+                emit visualThemeModeChanged(liquidGlassEnabled());
+                emit toastMessage(
+                    QStringLiteral("Estilo visual '%1' selecionado.").arg(clean), false);
+            });
+    proc->start(resolveLottusCliBinary(),
+                {QStringLiteral("--json"), QStringLiteral("theme"), QStringLiteral("set"), clean});
 }

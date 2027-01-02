@@ -17,6 +17,7 @@
 #include <iostream>
 
 #include "AppBoxBridge.h"
+#include "LottusGlassWindow.h"
 
 int main(int argc, char *argv[]) {
     QQuickStyle::setStyle(QStringLiteral("Basic"));
@@ -49,10 +50,13 @@ int main(int argc, char *argv[]) {
     const bool smokeTest = parser.isSet(smokeOpt);
     const QStringList positional = parser.positionalArguments();
 
+    const bool liquidGlass = !smokeTest && lottus::glass::readLiquidGlassPreference();
+
     AppBoxBridge bridge;
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("appbox"), &bridge);
     engine.rootContext()->setContextProperty(QStringLiteral("smokeTestMode"), smokeTest);
+    engine.rootContext()->setContextProperty(QStringLiteral("liquidGlassEnabled"), liquidGlass);
 
     bool hadQmlWarnings = false;
     QObject::connect(
@@ -72,6 +76,8 @@ int main(int argc, char *argv[]) {
         std::cerr << "ERROR: Failed to instantiate Lottus AppBox QML root window.\n";
         return 1;
     }
+
+    lottus::glass::applyToRootObjects(engine.rootObjects(), liquidGlass, smokeTest);
 
     if (smokeTest) {
         if (hadQmlWarnings) {

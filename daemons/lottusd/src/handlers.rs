@@ -10,9 +10,10 @@ use lottus_control_core::{
 };
 use lottus_core::{
     AppBoxInstallOptions, DoctorSeverity, GamingProMode, HarmonizerProfile, OS_CODENAME, OS_NAME,
-    apply_host_app_profile, apply_host_gaming_pro_mode, get_host_app_status, inspect_host_appimage,
-    install_host_appimage, list_host_installed_appimages, list_host_installed_apps,
-    probe_host_doctor_base, probe_host_gaming_pro, probe_host_kernel_info, remove_host_appimage,
+    VisualThemeMode, apply_host_app_profile, apply_host_gaming_pro_mode, apply_host_visual_theme,
+    get_host_app_status, inspect_host_appimage, install_host_appimage,
+    list_host_installed_appimages, list_host_installed_apps, probe_host_doctor_base,
+    probe_host_gaming_pro, probe_host_kernel_info, probe_host_visual_theme, remove_host_appimage,
     reset_host_app_profile, simulated_gaming_pro_status,
 };
 use lottus_fps_core::build_overlay_env_plan;
@@ -79,6 +80,8 @@ pub(crate) async fn dispatch(state: Arc<DaemonState>, request: IpcRequest) -> Ip
         IpcRequest::AppBoxInspect { file } => handle_appbox_inspect(file).await,
         IpcRequest::AppBoxInstall { file, options } => handle_appbox_install(file, options).await,
         IpcRequest::AppBoxRemove { id } => handle_appbox_remove(id).await,
+        IpcRequest::ThemeStatus => handle_theme_status().await,
+        IpcRequest::ThemeSet { mode } => handle_theme_set(mode).await,
     }
 }
 
@@ -731,6 +734,21 @@ async fn handle_appbox_remove(id: String) -> IpcResponse {
         Ok(Ok(report)) => IpcResponse::AppBoxMutation(report),
         Ok(Err(err)) => err_response("appbox_error", err.to_string()),
         Err(err) => err_response("appbox_error", err.to_string()),
+    }
+}
+
+async fn handle_theme_status() -> IpcResponse {
+    match tokio::task::spawn_blocking(probe_host_visual_theme).await {
+        Ok(status) => IpcResponse::VisualTheme(status),
+        Err(err) => err_response("theme_error", err.to_string()),
+    }
+}
+
+async fn handle_theme_set(mode: VisualThemeMode) -> IpcResponse {
+    match tokio::task::spawn_blocking(move || apply_host_visual_theme(mode)).await {
+        Ok(Ok(status)) => IpcResponse::VisualTheme(status),
+        Ok(Err(err)) => err_response("theme_error", err.to_string()),
+        Err(err) => err_response("theme_error", err.to_string()),
     }
 }
 

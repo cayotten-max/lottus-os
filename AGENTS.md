@@ -20,6 +20,7 @@ Este documento define as regras imutáveis, a política anti-placebo e o roadmap
   - **Proibido instalar `qt5ct` ou `qt6ct`** (conflitam com a integração nativa `plasma5-integration` / `kde-gtk-config` do KDE Plasma 6).
   - **Proibido modificar binários em `/usr/bin/`** para compatibilidade individual por app (somente overrides reversíveis em `~/.local/share/applications/` ou `~/.local/share/flatpak/overrides/`).
   - **Proibido `AppImageLauncher`, hooks `binfmt_misc`, daemons em segundo plano ou exigir `sudo`/root para instalar AppImages:** o **Lottus AppBox** opera 100% no espaço do usuário (`~/Applications/`, `~/.local/share/applications/`, `~/.local/share/icons/lottus-appbox/`) com extração segura via ELF + `unsquashfs` sem executar o binário antes da confirmação do usuário.
+  - **Proibido Latte Dock, docks de terceiros e plugins C++ externos no KWin** (ex.: Better Blur, Rounded Corners externos): quebram foco/Wayland ou ABI a cada atualização do KWin. Todo o visual **Liquid Glass**, Dock flutuante, barra superior, animações e blur dos apps Qt 6 usam 100% recursos nativos do KDE Plasma 6 / KWin 6 / `KF6WindowSystem`.
   - **Proibido `tuned-ppd`** em conflito com `power-profiles-daemon`, e **proibido `neofetch`** (use `fastfetch`).
   - **Zero conflito de `pacstrap`:** nunca sobrescrever diretamente no `airootfs/` arquivos rastreados por pacotes `pacman` (ex.: `/etc/calamares/modules/*.conf`, `/etc/skel/.bashrc`, `/etc/systemd/system.conf`); usar sempre drop-ins `.d/`, `/etc/skel/` não rastreados ou hooks ALPM `PostTransaction`.
   - **Zero serviço degradado no `linux-lts`:** `scx_loader.service` usa `ConditionPathExists=/sys/kernel/sched_ext`, e módulos opcionais (`ntsync`, `tcp_bbr`) são carregados por `lottus-optional-modules.service` (`/usr/lib/lottus/lottus-load-optional-modules`) antes de `systemd-sysctl.service` para que `systemd-modules-load.service` nunca falhe.
@@ -29,24 +30,30 @@ Este documento define as regras imutáveis, a política anti-placebo e o roadmap
 
 ## 2. Identidade Visual & Experiência Desktop
 
-- **Estética:** minimalismo **macOS Big Sur Roxo** + paleta **Purple Obsidian** (`#0B0714` base, `#130D21` surface, `#8B5CF6` / `#A855F7` / `#C084FC` violet).
+- **Estética:** minimalismo **macOS Big Sur Roxo** + **Lottus Liquid Glass Obsidian** (`#0B0714` base, `#130D21` surface, `#8B5CF6` / `#A855F7` / `#C084FC` violet), com alternância em 1 clique entre `Lottus-LiquidGlass-Obsidian` (padrão translúcido com blur nativo KWin) e `Lottus-Obsidian-Solid` (opaco de alto contraste para notebooks/VMs) via `lottus theme set` e `lottus-welcome`.
+- **Dock & Barra Superior 100% Nativos do Plasma 6 (`org.kde.plasma.desktop-layout.js`):**
+  - Barra superior fina (`28px`) com lançador usando ícone oficial `lottus-os.svg` + `org.kde.plasma.appmenu` à esquerda, `digitalclock` centralizado e `systemtray` compacto à direita.
+  - Dock inferior flutuante centralizada (`floating = true`, `lengthMode = "fit"`, `hiding = "dodgewindows"`) com `icontasks` fixado apenas em `.desktop`s verificados (`firefox`, `dolphin`, `konsole`, `lottus-store`, `lottus-appbox`, `systemsettings`) + `marginsseparator` + `trash`.
+- **Animações Fluidas Nativas KWin 6 & Custo 0 FPS em Jogos:**
+  - `magiclampEnabled=true` (`AnimationDuration=180`, `squashEnabled=false`), `scaleEnabled=true` (`fadeEnabled=false`, `glideEnabled=false`), `overviewEnabled=true`, `slideEnabled=true`, `blurEnabled=true` (`BlurStrength=8`, `NoiseStrength=1`), `contrastEnabled=true` e `kdeglobals` `AnimationDurationFactor=0.8`.
+  - **KWin 6 Wayland Gaming preservado:** `AllowTearing=true`, `LatencyPolicy=Low` (*Direct Scanout* em tela cheia) e `AdaptiveSync=Automatic`.
 - **Tipografia:** **`SF Pro Rounded`** embarcada (`packaging/fonts/99-lottus-rounded.conf` + `lottus-font-cache.service`); `fc-match sans-serif` deve resolver para `SF Pro Rounded`.
-- **Janelas nativas KWin sem chrome duplicado:**
+- **Janelas nativas KWin sem chrome duplicado & Blur Nativo nos 4 apps Qt 6/QML:**
   - Botões macOS **à direita** (`ButtonsOnLeft=` vazio, `ButtonsOnRight=XIA`: vermelha → amarela → verde) consistentes em KWin/Aurorae (`WhiteSur-dark`), GTK3/GTK4 (`WhiteSur-Dark-purple` + `dconf`: `:close,minimize,maximize`) e Firefox (`userChrome.css`).
-  - **KWin 6 Wayland:** `AllowTearing=true`, `LatencyPolicy=Low` (preservando *Direct Scanout*) e `AdaptiveSync=Automatic`.
-  - **Proibido** `window_traffic_lights` ou `FramelessWindowHint` nos apps nativos Qt 6/QML (`lottus-store`, `lottus-welcome`, `lottus-update-center`, `lottus-appbox`).
+  - **Blur nativo (`KF6WindowSystem` / `KWindowEffects::enableBlurBehind`):** aplicado nos 4 apps nativos Qt 6/QML (`lottus-store`, `lottus-welcome`, `lottus-update-center`, `lottus-appbox`) via `packaging/common/qt/LottusGlassWindow.h` com fallback opaco limpo em `obsidian-solid` e em `--smoke-test` (`QT_QPA_PLATFORM=offscreen`).
+  - **Proibido** `window_traffic_lights` ou `FramelessWindowHint` nos apps nativos Qt 6/QML.
 - **Identidade no Terminal (`Fastfetch` oficial — arte aprimorada na Etapa 5):**
   - `fastfetch` pré-instalado com flor de lótus Unicode simétrica em degradê **Purple Obsidian** 4 tons (`#F5F3FF` → `#C084FC` → `#8B5CF6` → `#5B21B6`, `/usr/share/lottus/fastfetch/logo.txt`), ícones Nerd Font validados em `ttf-jetbrains-mono-nerd` (zero `□`), alias `neofetch='fastfetch'` e guarda interativa (`/usr/share/lottus/shell/lottus-fastfetch.sh` + hook ALPM `98-lottus-shell-fastfetch.hook` + `/etc/skel/.zshrc`).
 - **Boot limpo:** `nowatchdog` nos parâmetros de boot, `ksplashrc` (`Engine=none`), `systemd-firstboot` mascarado no Live e Plymouth 100% PNG RGBA8 (zero `Image.Text`).
 
 ---
 
-## 3. Arquitetura & Contratos Preservados (Etapas 1 → 5.1)
+## 3. Arquitetura & Contratos Preservados (Etapas 1 → 6.1)
 
 - **Core em Safe Rust (`#![forbid(unsafe_code)]`, `argv` puro):**
-  - Binários ativos na ISO: `lottusd`, `lottus` (`lottus gaming`, `lottus harmonize`, `lottus appbox`, resumo **Hardware Tuning**) e `lottus-store-backend`.
-- **Interfaces nativas em Qt 6 / QML (não-root + Polkit escopado):**
-  - **`lottus-store`** (incluindo aba **Compatibilidade Visual / App Harmonizer** e atalho para **Lottus AppBox**), **`lottus-appbox`** (instalador/gerenciador drag-and-drop de AppImage sem root), **`lottus-welcome`** (incluindo card **Lottus Gaming Pro & Hardware Tuning** com selo compacto da máquina) e **`lottus-update-center`** (4 camadas, Snapper/`grub-btrfs`, gate dual-kernel DKMS/`mkinitcpio`).
+  - Binários ativos na ISO: `lottusd`, `lottus` (`lottus gaming`, `lottus harmonize`, `lottus appbox`, `lottus theme`, resumo **Hardware Tuning**) e `lottus-store-backend`.
+- **Interfaces nativas em Qt 6 / QML (não-root + Polkit escopado + `KF6WindowSystem` Liquid Glass blur):**
+  - **`lottus-store`** (incluindo aba **Compatibilidade Visual / App Harmonizer** e atalho para **Lottus AppBox**), **`lottus-appbox`** (instalador/gerenciador drag-and-drop de AppImage sem root), **`lottus-welcome`** (incluindo seletor **Liquid Glass / Obsidian Solid** e card **Lottus Gaming Pro & Hardware Tuning**) e **`lottus-update-center`** (4 camadas, Snapper/`grub-btrfs`, gate dual-kernel DKMS/`mkinitcpio`).
 - **Lottus AppBox — AppImage Nativo sem Root (Etapa 5.1):**
   - Pacotes base `fuse2`, `squashfs-tools` (`unsquashfs`) e `desktop-file-utils` (`update-desktop-database`); MIME padrão em `/etc/skel/.config/mimeapps.list` (`application/vnd.appimage`, `application/x-iso9660-appimage` → `lottus-appbox.desktop`).
   - Core `crates/lottus-core/src/appbox.rs` valida cabeçalho ELF e calcula offset `SquashFS` em Rust puro, extrai `.desktop` e ícone sem executar código do AppImage, instala/atualiza em `~/Applications/` (preservando perfis ativos do App Harmonizer), desinstala sem lixo órfão e integra direto ao CLI `lottus appbox` e ao app nativo Qt 6/QML `lottus-appbox`.
@@ -78,7 +85,7 @@ Este documento define as regras imutáveis, a política anti-placebo e o roadmap
 - ✅ **Etapa 3.6 (Concluída):** Faxina completa do `gpu-unlock` da base, **Lottus Post-Install Hardware Tuning** (`x86-64-v3`/`v4`/`znver4` automático, `NTSYNC` seguro, `split_lock_mitigate=0`, `max_map_count`, BBR, `NOFILE`, Shader Cache 10 GB, I/O dinâmico por disco, PipeWire anti-estalo, KWin Direct Scanout/VRR, Desktop vs. Notebook), remoção 100% do `"Instalar LottusOS"`/Calamares pós-instalação e **Fastfetch oficial LottusOS**.
 - ✅ **Etapa 5 — Lottus App Harmonizer & Upgrade do Fastfetch (Concluída):** integração visual em **3 camadas** (Camada 1: Electron Wayland `ELECTRON_OZONE_PLATFORM_HINT=auto`, pontes `plasma5-integration`/`breeze5`/`kvantum-qt5`, Libadwaita `@define-color` seguros em `gtk-4.0/gtk.css` e `/var/lib/flatpak/overrides/global` `:ro`; Camada 2: regras cirúrgicas KWin 6 em `kwinrulesrc`; Camada 3: motor Safe Rust `app_harmonizer.rs` + CLI `lottus harmonize` + aba **Compatibilidade Visual** no `lottus-store` com restauração em 1 clique) e **nova arte simétrica Purple Obsidian do Fastfetch** (4 tons, zero `□`).
 - ✅ **Etapa 5.1 — Lottus AppBox (Concluída):** instalador e gerenciador drag-and-drop de `.AppImage` em Safe Rust (`appbox.rs`) + app nativo Qt 6/QML (`lottus-appbox`) com `fuse2`, `squashfs-tools`, clique duplo no Dolphin (`mimeapps.list`), extração segura sem root/sem executar o binário, atualização preservando perfil do App Harmonizer e desinstalação 100% limpa.
-- 📋 **Etapa 6.1 — Lottus Liquid Glass & macOS Motion:** tema Liquid Glass + Purple Obsidian, Dock e barra superior 100% nativas do Plasma 6 (sem Latte Dock nem plugins C++ frágeis no KWin), animações fluidas estilo macOS e blur nativo em todos os apps Lottus (incluindo `lottus-appbox`), com seletor Liquid Glass / Obsidian Solid.
+- ✅ **Etapa 6.1 — Lottus Liquid Glass & macOS Motion (Concluída):** temas nativos Plasma 6 `Lottus-LiquidGlass-Obsidian` (padrão) e `Lottus-Obsidian-Solid` (opaco), Dock inferior flutuante (`dodgewindows`, `fit`) + barra superior fina (`28px` com `lottus-os.svg`, `appmenu`, relógio central e `systemtray`) 100% nativos do Plasma 6, animações fluidas KWin 6 (`magiclamp`, `scale`, `overview`, `slide`, `0.8x`) preservando `AllowTearing`/`AdaptiveSync`/*Direct Scanout* (0 FPS de custo), blur nativo `KF6WindowSystem` nos 4 apps Qt 6/QML e seletor `Liquid Glass` / `Obsidian Solid` em Safe Rust (`theme_mode.rs`, CLI `lottus theme`) + `lottus-welcome`.
 - 📋 **Etapa 6.2 — Pente Fino & Auditoria Profunda:** varredura geral anti-bugs (código morto, scripts órfãos, erros no `journalctl`/`systemd`, permissões e dependências sobrando).
 - ⏸️ **Etapa 6.3 *(antiga Etapa 4)*:** Repositório próprio **`[lottus-repo]`** assinado com GPG + `publish-repo.yml` / `release-feed.json` + rebuild mensal automatizado.
 - 📋 **Etapa 6.4:** Validação em uso diário real no SSD (sistema completo instalado, rollback Btrfs via `grub-btrfs` e fallback completo no `linux-lts`).

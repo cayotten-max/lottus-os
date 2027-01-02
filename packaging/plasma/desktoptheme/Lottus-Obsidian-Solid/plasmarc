@@ -1,0 +1,14 @@
+[Settings]
+fallbackTheme=default
+
+[ContrastEffect]
+enabled=false
+
+[AdaptiveTransparency]
+enabled=false
+
+[Wallpaper]
+defaultWallpaperTheme=LottusGlassyCanyon
+defaultFileSuffix=.jpg
+defaultWidth=3344
+defaultHeight=1882

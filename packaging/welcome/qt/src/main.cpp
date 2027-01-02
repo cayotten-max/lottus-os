@@ -12,6 +12,7 @@
 #include <QTimer>
 #include <QUrl>
 
+#include "LottusGlassWindow.h"
 #include "WelcomeBridge.h"
 
 int main(int argc, char *argv[]) {
@@ -41,10 +42,14 @@ int main(int argc, char *argv[]) {
     parser.process(app);
     const bool smokeTest = parser.isSet(smokeOpt);
 
+    const bool initialGlass = !smokeTest && lottus::glass::readLiquidGlassPreference();
+
     WelcomeBridge bridge;
+    bridge.setInitialLiquidGlass(initialGlass);
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("welcomeBridge"), &bridge);
     engine.rootContext()->setContextProperty(QStringLiteral("smokeTestMode"), smokeTest);
+    engine.rootContext()->setContextProperty(QStringLiteral("liquidGlassEnabled"), initialGlass);
 
     const QUrl mainUrl(QStringLiteral("qrc:/LottusWelcome/qml/Main.qml"));
     QObject::connect(
@@ -60,6 +65,15 @@ int main(int argc, char *argv[]) {
     if (engine.rootObjects().isEmpty()) {
         return 1;
     }
+
+    lottus::glass::applyToRootObjects(engine.rootObjects(), initialGlass, smokeTest);
+    QObject::connect(
+        &bridge, &WelcomeBridge::visualThemeModeChanged, &app,
+        [&engine, smokeTest](bool enableGlass) {
+            engine.rootContext()->setContextProperty(
+                QStringLiteral("liquidGlassEnabled"), !smokeTest && enableGlass);
+            lottus::glass::applyToRootObjects(engine.rootObjects(), enableGlass, smokeTest);
+        });
 
     if (smokeTest) {
         QTimer::singleShot(120, &app, []() {

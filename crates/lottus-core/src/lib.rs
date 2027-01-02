@@ -16,6 +16,7 @@ pub mod identity;
 pub mod linux_probes;
 pub mod paths;
 pub mod platform;
+pub mod theme_mode;
 pub mod traits;
 
 pub use app_harmonizer::{
@@ -58,6 +59,11 @@ pub use linux_probes::{
 };
 pub use paths::LottusPaths;
 pub use platform::{ActivePlatform, active_platform, active_platform_boxed};
+pub use theme_mode::{
+    LIQUID_GLASS_THEME_NAME, OBSIDIAN_SOLID_THEME_NAME, VisualThemeMode, VisualThemePaths,
+    VisualThemeStatus, apply_host_visual_theme, apply_visual_theme, probe_host_visual_theme,
+    probe_visual_theme, read_ini_value, upsert_ini_value,
+};
 pub use traits::{
     AudioBackend, AudioBackendKind, AudioDevice, ColorSpace, DisplayBackend, DisplayBackendKind,
     DisplayInfo, GpuBackend, GpuBackendKind, GpuTelemetry, HdrStatus, MediaPlaybackState,

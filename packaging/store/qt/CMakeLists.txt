@@ -6,6 +6,7 @@ set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_AUTOMOC ON)
 
 find_package(Qt6 REQUIRED COMPONENTS Core Gui Qml Quick QuickControls2 Svg)
+find_package(KF6WindowSystem REQUIRED)
 
 qt_add_executable(lottus-store
     src/main.cpp
@@ -24,6 +25,10 @@ qt_add_resources(lottus-store "lottus_store_qml"
         qml/HarmonizerTab.qml
 )
 
+target_include_directories(lottus-store PRIVATE
+    ${CMAKE_CURRENT_SOURCE_DIR}/../../common/qt
+)
+
 target_link_libraries(lottus-store PRIVATE
     Qt6::Core
     Qt6::Gui
@@ -31,6 +36,7 @@ target_link_libraries(lottus-store PRIVATE
     Qt6::Quick
     Qt6::QuickControls2
     Qt6::Svg
+    KF6::WindowSystem
 )
 
 install(TARGETS lottus-store RUNTIME DESTINATION bin)

@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use clap::{Parser, Subcommand, ValueEnum};
 use lottus_core::{
     AppAppearanceMode, AppBoxInstallOptions, AppScaleFactor, HarmonizerProfile, RenderBackend,
+    VisualThemeMode,
 };
 use lottus_ipc::{DisplayProfileArg, GamingModeArg, IpcRequest, SchedulerChoiceArg};
 
@@ -78,6 +79,12 @@ pub enum Command {
         /// Ação do Lottus `AppBox`.
         #[command(subcommand)]
         action: AppBoxCommand,
+    },
+    /// **Lottus Liquid Glass & Obsidian Solid** (Etapa 6.1) — alterna o tema visual `Plasma` 6 e o blur nativo do `KWin`.
+    Theme {
+        /// Ação de tema visual.
+        #[command(subcommand)]
+        action: ThemeCommand,
     },
     /// Status e plano de variáveis do overlay `LottusFPS`.
     Fps,
@@ -403,6 +410,39 @@ pub enum AppBoxCommand {
     },
 }
 
+/// Subcommands under `lottus theme` (Stage 6.1 — Liquid Glass vs Obsidian Solid).
+#[derive(Debug, Clone, Copy, Subcommand)]
+pub enum ThemeCommand {
+    /// Exibe o modo visual ativo (`liquid-glass` ou `obsidian-solid`), efeitos `KWin` e segurança Gaming.
+    Status,
+    /// Alterna entre `liquid-glass` (vidro translúcido + blur) e `obsidian-solid` (opaco alto contraste).
+    Set {
+        /// Perfil visual alvo.
+        #[arg(value_enum)]
+        mode: CliVisualThemeMode,
+    },
+}
+
+/// Visual theme modes accepted by `lottus theme set`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum CliVisualThemeMode {
+    /// Vidro líquido translúcido (`Lottus-LiquidGlass-Obsidian`) + blur nativo do `KWin`.
+    #[value(name = "liquid-glass", alias = "glass")]
+    LiquidGlass,
+    /// Opaco de alto contraste (`Lottus-Obsidian-Solid`) com blur desativado (ideal para notebooks/VMs).
+    #[value(name = "obsidian-solid", alias = "solid")]
+    ObsidianSolid,
+}
+
+impl From<CliVisualThemeMode> for VisualThemeMode {
+    fn from(value: CliVisualThemeMode) -> Self {
+        match value {
+            CliVisualThemeMode::LiquidGlass => Self::LiquidGlass,
+            CliVisualThemeMode::ObsidianSolid => Self::ObsidianSolid,
+        }
+    }
+}
+
 /// Subcommands under `lottus shell`.
 #[derive(Debug, Subcommand)]
 pub enum ShellCommand {
@@ -504,6 +544,10 @@ impl Command {
                     },
                 },
                 AppBoxCommand::Remove { id } => IpcRequest::AppBoxRemove { id },
+            },
+            Self::Theme { action } => match action {
+                ThemeCommand::Status => IpcRequest::ThemeStatus,
+                ThemeCommand::Set { mode } => IpcRequest::ThemeSet { mode: mode.into() },
             },
             Self::Fps => IpcRequest::FpsOverlayStatus,
             Self::Kernel => IpcRequest::KernelInfo,

@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="lotusCrown" x1="0%" y1="0%" x2="0%" y2="100%">
+      <stop offset="0%" stop-color="#F5F3FF"/>
+      <stop offset="55%" stop-color="#C084FC"/>
+      <stop offset="100%" stop-color="#8B5CF6"/>
+    </linearGradient>
+    <linearGradient id="lotusWing" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#C084FC"/>
+      <stop offset="100%" stop-color="#6D28D9"/>
+    </linearGradient>
+  </defs>
+  <!-- Tall Center Lotus Crown Petal -->
+  <path d="M32 7 C24.5 18.5 23.5 33 32 47 C40.5 33 39.5 18.5 32 7 Z" fill="url(#lotusCrown)"/>
+  <!-- Inner Symmetrical Petals -->
+  <path d="M29.5 46.5 C19.5 42.5 13 32 14.5 19.5 C22.5 24 27.5 33.5 29.5 46.5 Z" fill="url(#lotusWing)" fill-opacity="0.92"/>
+  <path d="M34.5 46.5 C44.5 42.5 51 32 49.5 19.5 C41.5 24 36.5 33.5 34.5 46.5 Z" fill="url(#lotusWing)" fill-opacity="0.92"/>
+  <!-- Outer Sweeping Petals -->
+  <path d="M26 49 C14 49 6.5 42.5 6 33.5 C14.5 35.5 21.5 40.5 26 49 Z" fill="#8B5CF6" fill-opacity="0.82"/>
+  <path d="M38 49 C50 49 57.5 42.5 58 33.5 C49.5 35.5 42.5 40.5 38 49 Z" fill="#8B5CF6" fill-opacity="0.82"/>
+  <!-- Minimalist Obsidian Calyx Reflection -->
+  <rect x="20" y="52.5" width="24" height="3.2" rx="1.6" fill="#C084FC" fill-opacity="0.72"/>
+</svg>

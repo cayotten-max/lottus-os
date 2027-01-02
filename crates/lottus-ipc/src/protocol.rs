@@ -3,7 +3,8 @@
 use lottus_core::{
     AppBoxEntry, AppBoxInstallOptions, AppBoxMutationReport, AppImageInspection, DisplayInfo,
     DoctorReport, GamingProMode, GamingProStatus, GpuTelemetry, HarmonizedAppEntry,
-    HarmonizerMutationReport, HarmonizerProfile, KernelInfo, SchedulerStatus,
+    HarmonizerMutationReport, HarmonizerProfile, KernelInfo, SchedulerStatus, VisualThemeMode,
+    VisualThemeStatus,
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -269,6 +270,13 @@ pub enum IpcRequest {
     AppBoxRemove {
         /// `AppBox` slug, desktop ID, or name.
         id: String,
+    },
+    /// Queries the active **Lottus Liquid Glass / Obsidian Solid** visual mode status.
+    ThemeStatus,
+    /// Switches the visual mode between `liquid-glass` and `obsidian-solid`.
+    ThemeSet {
+        /// Target visual theme mode.
+        mode: VisualThemeMode,
     },
 }
 
@@ -844,6 +852,8 @@ pub enum IpcResponse {
     AppBoxInspection(AppImageInspection),
     /// Reply to [`IpcRequest::AppBoxInstall`] or [`IpcRequest::AppBoxRemove`].
     AppBoxMutation(AppBoxMutationReport),
+    /// Reply to [`IpcRequest::ThemeStatus`] or [`IpcRequest::ThemeSet`].
+    VisualTheme(VisualThemeStatus),
     /// Structured domain/protocol error returned by `lottusd`.
     Error(IpcErrorPayload),
 }

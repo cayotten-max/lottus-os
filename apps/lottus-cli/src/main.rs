@@ -11,14 +11,17 @@ use std::process::ExitCode;
 
 use clap::Parser;
 use lottus_core::{
-    AppBoxInstallOptions, DoctorSeverity, GamingProMode, HarmonizerProfile, apply_host_app_profile,
-    apply_host_gaming_pro_mode, get_host_app_status, inspect_host_appimage, install_host_appimage,
+    AppBoxInstallOptions, DoctorSeverity, GamingProMode, HarmonizerProfile, VisualThemeMode,
+    apply_host_app_profile, apply_host_gaming_pro_mode, apply_host_visual_theme,
+    get_host_app_status, inspect_host_appimage, install_host_appimage,
     list_host_installed_appimages, list_host_installed_apps, probe_host_doctor_base,
-    probe_host_gaming_pro, remove_host_appimage, reset_host_app_profile,
+    probe_host_gaming_pro, probe_host_visual_theme, remove_host_appimage, reset_host_app_profile,
 };
 use lottus_ipc::{IpcClient, IpcErrorPayload, IpcResponse, resolve_endpoint};
 
-use crate::cli::{AppBoxCommand, Command, GamingCommand, HarmonizeCommand, LottusCli};
+use crate::cli::{
+    AppBoxCommand, Command, GamingCommand, HarmonizeCommand, LottusCli, ThemeCommand,
+};
 use crate::format::{format_ipc_error, format_response};
 
 #[tokio::main]
@@ -62,11 +65,23 @@ async fn execute_cli(parsed: LottusCli) -> (String, bool) {
         Command::Appbox { action } => Some(action.clone()),
         _ => None,
     };
+    let offline_theme_action: Option<ThemeCommand> = match &parsed.command {
+        Command::Theme { action } => Some(*action),
+        _ => None,
+    };
     let client = IpcClient::new(endpoint.clone());
     let request = parsed.command.into_ipc_request();
 
     let (mut output, ok) = match client.send(request).await {
         Ok(resp) => {
+            let (rendered, is_err) = format_response(&resp, parsed.json);
+            (rendered, !is_err)
+        }
+        Err(_) if offline_theme_action.is_some() => {
+            let resp = offline_theme_action.map_or_else(
+                || IpcResponse::VisualTheme(probe_host_visual_theme()),
+                execute_offline_theme,
+            );
             let (rendered, is_err) = format_response(&resp, parsed.json);
             (rendered, !is_err)
         }
@@ -97,18 +112,7 @@ async fn execute_cli(parsed: LottusCli) -> (String, bool) {
             (rendered, true)
         }
         Err(err) if is_doctor => {
-            // Even if lottusd is offline during an emergency Live Boot check,
-            // run local probes cleanly so `--save-report` still writes diagnostics!
-            let mut report = probe_host_doctor_base();
-            if let Some(daemon_chk) = report.check_mut("daemon_ipc") {
-                daemon_chk.severity = DoctorSeverity::Fail;
-                daemon_chk.summary = format!("lottusd offline em {endpoint}");
-                daemon_chk.detail = format!(
-                    "Detalhe: {err} • Inicie com `systemctl start lottusd` (Linux) ou `cargo run -p lottusd` (Windows)."
-                );
-            }
-            report.recompute_totals();
-            let resp = IpcResponse::Doctor(report);
+            let resp = execute_offline_doctor(&endpoint, &err);
             let (rendered, _) = format_response(&resp, parsed.json);
             (rendered, true)
         }
@@ -210,6 +214,35 @@ fn execute_offline_appbox(action: AppBoxCommand) -> IpcResponse {
             }),
         },
     }
+}
+
+fn execute_offline_theme(action: ThemeCommand) -> IpcResponse {
+    match action {
+        ThemeCommand::Status => IpcResponse::VisualTheme(probe_host_visual_theme()),
+        ThemeCommand::Set { mode } => {
+            let target: VisualThemeMode = mode.into();
+            match apply_host_visual_theme(target) {
+                Ok(status) => IpcResponse::VisualTheme(status),
+                Err(err) => IpcResponse::Error(IpcErrorPayload {
+                    code: "theme_error".to_owned(),
+                    message: err.to_string(),
+                }),
+            }
+        }
+    }
+}
+
+fn execute_offline_doctor(endpoint: &str, err: &lottus_ipc::IpcError) -> IpcResponse {
+    let mut report = probe_host_doctor_base();
+    if let Some(daemon_chk) = report.check_mut("daemon_ipc") {
+        daemon_chk.severity = DoctorSeverity::Fail;
+        daemon_chk.summary = format!("lottusd offline em {endpoint}");
+        daemon_chk.detail = format!(
+            "Detalhe: {err} • Inicie com `systemctl start lottusd` (Linux) ou `cargo run -p lottusd` (Windows)."
+        );
+    }
+    report.recompute_totals();
+    IpcResponse::Doctor(report)
 }
 
 fn save_report_file(path: &Path, content: &str) -> std::io::Result<()> {
@@ -999,5 +1032,47 @@ mod tests {
             serde_json::from_str(&out).expect("offline appbox list --json must be valid JSON");
         assert_eq!(parsed["kind"], "app_box_apps");
         assert!(parsed["data"]["items"].is_array());
+    }
+
+    #[tokio::test]
+    async fn theme_cli_parses_all_subcommands_and_queries_offline_as_valid_json() {
+        let cases: &[(&[&str], IpcRequest)] = &[
+            (&["lottus", "theme", "status"], IpcRequest::ThemeStatus),
+            (
+                &["lottus", "theme", "set", "liquid-glass"],
+                IpcRequest::ThemeSet {
+                    mode: VisualThemeMode::LiquidGlass,
+                },
+            ),
+            (
+                &["lottus", "theme", "set", "obsidian-solid"],
+                IpcRequest::ThemeSet {
+                    mode: VisualThemeMode::ObsidianSolid,
+                },
+            ),
+        ];
+        for (argv, expected) in cases {
+            let parsed = LottusCli::try_parse_from(*argv)
+                .unwrap_or_else(|e| panic!("failed to parse {argv:?}: {e}"));
+            assert_eq!(parsed.command.into_ipc_request(), *expected);
+        }
+
+        let dead_endpoint = unique_test_endpoint("cli-theme-offline");
+        let cli = LottusCli::try_parse_from([
+            "lottus",
+            "--json",
+            "--endpoint",
+            &dead_endpoint,
+            "theme",
+            "status",
+        ])
+        .expect("parse offline theme status");
+        let (out, ok) = execute_cli(cli).await;
+        assert!(ok);
+        let parsed: serde_json::Value =
+            serde_json::from_str(&out).expect("offline theme status --json must be valid JSON");
+        assert_eq!(parsed["kind"], "visual_theme");
+        assert!(parsed["data"]["mode_slug"].is_string());
+        assert!(parsed["data"]["plasma_theme"].is_string());
     }
 }

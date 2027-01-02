@@ -30,6 +30,9 @@ class WelcomeBridge : public QObject {
     Q_PROPERTY(QStringList selectedIds READ selectedIds NOTIFY stateChanged)
     Q_PROPERTY(QVariantMap plan READ plan NOTIFY stateChanged)
     Q_PROPERTY(QVariantMap gamingPro READ gamingPro NOTIFY stateChanged)
+    Q_PROPERTY(QString visualThemeMode READ visualThemeMode NOTIFY stateChanged)
+    Q_PROPERTY(QString visualThemeSummary READ visualThemeSummary NOTIFY stateChanged)
+    Q_PROPERTY(bool liquidGlassEnabled READ liquidGlassEnabled NOTIFY stateChanged)
 
 public:
     explicit WelcomeBridge(QObject *parent = nullptr);
@@ -55,6 +58,11 @@ public:
     QStringList selectedIds() const { return m_selectedIds; }
     QVariantMap plan() const { return m_plan; }
     QVariantMap gamingPro() const { return m_gamingPro; }
+    QString visualThemeMode() const { return m_visualThemeMode; }
+    QString visualThemeSummary() const { return m_visualThemeSummary; }
+    bool liquidGlassEnabled() const { return m_visualThemeMode != QStringLiteral("obsidian-solid"); }
+
+    void setInitialLiquidGlass(bool enabled);
 
     void setTimezone(const QString &tz);
     void setDefaultVideoPlayer(const QString &id);
@@ -75,10 +83,13 @@ public:
     Q_INVOKABLE void openExternalUrl(const QString &url);
     Q_INVOKABLE void setGamingMode(const QString &mode);
     Q_INVOKABLE void copyGameRunCommand();
+    Q_INVOKABLE void refreshVisualTheme();
+    Q_INVOKABLE void setVisualThemeMode(const QString &mode);
 
 signals:
     void stateChanged();
     void toastMessage(const QString &message, bool isError);
+    void visualThemeModeChanged(bool liquidGlass);
 
 private:
     QString resolveBackendBinary() const;
@@ -105,5 +116,8 @@ private:
     QStringList m_selectedIds = {QStringLiteral("haruna"), QStringLiteral("elisa")};
     QVariantMap m_plan;
     QVariantMap m_gamingPro;
+    QString m_visualThemeMode = QStringLiteral("liquid-glass");
+    QString m_visualThemeSummary = QStringLiteral(
+        "Lottus-LiquidGlass-Obsidian · Blur + Contraste nativos KWin · Direct Scanout intacto");
     QProcess *m_activeProcess = nullptr;
 };

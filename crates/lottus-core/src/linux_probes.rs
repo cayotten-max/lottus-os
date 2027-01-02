@@ -2579,4 +2579,163 @@ mod tests {
             assert!(!txt.contains('\r'), "CRLF found in {name}");
         }
     }
+
+    #[test]
+    #[allow(clippy::too_many_lines)]
+    fn shipped_stage61_liquid_glass_dock_motion_and_blur_are_valid() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let read = |rel: &str| fs::read_to_string(root.join(rel)).expect(rel);
+
+        let plasmarc = read("packaging/plasma/skel/.config/plasmarc");
+        let kwinrc = read("packaging/plasma/skel/.config/kwinrc");
+        let kdeglobals = read("packaging/plasma/skel/.config/kdeglobals");
+        let lnf_defaults =
+            read("packaging/plasma/look-and-feel/org.lottus.obsidian.desktop/contents/defaults");
+        let layout_js = read(
+            "packaging/plasma/look-and-feel/org.lottus.obsidian.desktop/contents/layouts/org.kde.plasma.desktop-layout.js",
+        );
+        let lottus_icon = read("packaging/plasma/icons/lottus-os.svg");
+        let glass_helper = read("packaging/common/qt/LottusGlassWindow.h");
+        let packages = read("iso/profile/packages.x86_64");
+        let stage_sh = read("iso/scripts/stage-lottus-payload.sh");
+        let welcome_qml = read("packaging/welcome/qt/qml/Main.qml");
+
+        // 1. Both official Plasma 6 desktop themes exist with metadata, colors, plasmarc & 5 valid gzipped .svgz files
+        for theme in ["Lottus-LiquidGlass-Obsidian", "Lottus-Obsidian-Solid"] {
+            let base = root.join("packaging/plasma/desktoptheme").join(theme);
+            let meta = fs::read_to_string(base.join("metadata.json")).expect("theme metadata.json");
+            let rc = fs::read_to_string(base.join("plasmarc")).expect("theme plasmarc");
+            let colors = fs::read_to_string(base.join("colors")).expect("theme colors");
+            assert!(meta.contains(theme) && meta.contains("KPlugin"));
+            assert!(rc.contains("fallbackTheme=default"));
+            assert!(colors.contains("139,92,246"));
+            for svgz in [
+                "widgets/panel-background.svgz",
+                "dialogs/background.svgz",
+                "widgets/tasks.svgz",
+                "widgets/tooltip.svgz",
+                "widgets/translucentbackground.svgz",
+            ] {
+                let bytes = fs::read(base.join(svgz)).expect(svgz);
+                assert!(
+                    bytes.len() > 64 && bytes[0] == 0x1f && bytes[1] == 0x8b,
+                    "{theme}/{svgz} must be a valid gzip-compressed SVGZ"
+                );
+            }
+        }
+        assert!(lottus_icon.contains("<svg"));
+        assert!(plasmarc.contains("name=Lottus-LiquidGlass-Obsidian"));
+        assert!(lnf_defaults.contains("name=Lottus-LiquidGlass-Obsidian"));
+        assert!(lnf_defaults.contains("AnimationDurationFactor=0.8"));
+        assert!(kdeglobals.contains("AnimationDurationFactor=0.8"));
+
+        // 2. Native Plasma 6 floating dock + thin top bar (zero Latte Dock / external C++ plugins)
+        for token in [
+            "topBar.location = \"top\"",
+            "topBar.height = 28",
+            "\"lottus-os\"",
+            "org.kde.plasma.kickoff",
+            "org.kde.plasma.appmenu",
+            "org.kde.plasma.digitalclock",
+            "org.kde.plasma.systemtray",
+            "dock.location = \"bottom\"",
+            "dock.alignment = \"center\"",
+            "dock.floating = true",
+            "dock.lengthMode = \"fit\"",
+            "dock.hiding = \"dodgewindows\"",
+            "applications:firefox.desktop",
+            "applications:org.kde.dolphin.desktop",
+            "applications:org.kde.konsole.desktop",
+            "applications:lottus-store.desktop",
+            "applications:lottus-appbox.desktop",
+            "applications:systemsettings.desktop",
+            "org.kde.plasma.marginsseparator",
+            "org.kde.plasma.trash",
+        ] {
+            assert!(
+                layout_js.contains(token),
+                "Missing native Plasma 6 dock/topbar token `{token}` in desktop-layout.js"
+            );
+        }
+        let pkgs_lower = packages.to_ascii_lowercase();
+        for banned in [
+            "latte-dock",
+            "kwin-effects-forceblur",
+            "kwin-effect-rounded-corners",
+            "lightlyshaders",
+        ] {
+            assert!(
+                !pkgs_lower.contains(banned),
+                "Prohibited fragile dock/KWin C++ plugin `{banned}` found in packages.x86_64!"
+            );
+        }
+
+        // 3. Fluid macOS KWin 6 animations + ZERO FPS penalty gaming flags preserved
+        for kwin_key in [
+            "AllowTearing=true",
+            "LatencyPolicy=Low",
+            "AdaptiveSync=Automatic",
+            "ButtonsOnLeft=",
+            "ButtonsOnRight=XIA",
+            "BlurStrength=8",
+            "NoiseStrength=1",
+            "AnimationDuration=180",
+            "blurEnabled=true",
+            "contrastEnabled=true",
+            "magiclampEnabled=true",
+            "squashEnabled=false",
+            "scaleEnabled=true",
+            "fadeEnabled=false",
+            "glideEnabled=false",
+            "overviewEnabled=true",
+            "slideEnabled=true",
+        ] {
+            assert!(
+                kwinrc.contains(kwin_key),
+                "Missing Stage 6.1 KWin key `{kwin_key}` in kwinrc"
+            );
+        }
+
+        // 4. Native KF6WindowSystem blur in all 4 Qt 6/QML apps + Liquid Glass/Solid toggle in Welcome
+        assert!(
+            glass_helper.contains("KWindowEffects::enableBlurBehind")
+                && glass_helper.contains("KWindowEffects::enableBackgroundContrast")
+        );
+        for app_dir in ["store", "welcome", "update-center", "appbox"] {
+            let cmake = read(&format!("packaging/{app_dir}/qt/CMakeLists.txt"));
+            let main_cpp = read(&format!("packaging/{app_dir}/qt/src/main.cpp"));
+            let main_qml = read(&format!("packaging/{app_dir}/qt/qml/Main.qml"));
+            assert!(cmake.contains("KF6WindowSystem") && cmake.contains("KF6::WindowSystem"));
+            assert!(
+                main_cpp.contains("LottusGlassWindow.h") && main_cpp.contains("applyToRootObjects")
+            );
+            assert!(
+                main_qml.contains("liquidGlassEnabled")
+                    && !main_qml.contains("FramelessWindowHint")
+                    && !main_qml.contains("window_traffic_lights")
+            );
+        }
+        assert!(
+            welcome_qml.contains("Liquid Glass")
+                && welcome_qml.contains("Obsidian Solid")
+                && welcome_qml.contains("setVisualThemeMode")
+        );
+        assert!(
+            stage_sh.contains("Lottus-LiquidGlass-Obsidian")
+                && stage_sh.contains("Lottus-Obsidian-Solid")
+                && stage_sh.contains("lottus-os.svg")
+        );
+
+        for (name, txt) in [
+            ("plasmarc", &plasmarc),
+            ("kwinrc", &kwinrc),
+            ("kdeglobals", &kdeglobals),
+            ("defaults", &lnf_defaults),
+            ("desktop-layout.js", &layout_js),
+            ("lottus-os.svg", &lottus_icon),
+            ("LottusGlassWindow.h", &glass_helper),
+        ] {
+            assert!(!txt.contains('\r'), "CRLF found in {name}");
+        }
+    }
 }

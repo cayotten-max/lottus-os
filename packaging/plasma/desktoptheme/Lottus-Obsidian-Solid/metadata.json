@@ -1,0 +1,17 @@
+{
+    "KPlugin": {
+        "Authors": [
+            {
+                "Name": "Lottus Corp"
+            }
+        ],
+        "Description": "LottusOS 1.0 Obsidian — Variante sólida opaca (#0B0714) de alto contraste para máxima legibilidade, notebooks e máquinas virtuais.",
+        "EnabledByDefault": true,
+        "Id": "Lottus-Obsidian-Solid",
+        "License": "MIT",
+        "Name": "Lottus Obsidian Solid",
+        "Version": "1.0.0",
+        "Website": "https://github.com/cayotten-max/lottus-os"
+    },
+    "X-Plasma-API": "5.0"
+}

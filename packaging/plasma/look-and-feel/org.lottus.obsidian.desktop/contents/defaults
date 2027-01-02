@@ -1,5 +1,6 @@
 [kdeglobals][KDE]
 widgetStyle=kvantum-dark
+AnimationDurationFactor=0.8
 
 [kdeglobals][General]
 ColorScheme=LottusObsidian
@@ -17,7 +18,7 @@ activeFont=SF Pro Rounded,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
 Theme=WhiteSur-purple-dark
 
 [plasmarc][Theme]
-name=WhiteSur-dark
+name=Lottus-LiquidGlass-Obsidian
 
 [ksplashrc][KSplash]
 Engine=none

@@ -39,6 +39,7 @@ toolBarFont=SF Pro Rounded,10,-1,5,400,0,0,0,0,0,0,0,0,0,0,1
 Theme=WhiteSur-purple-dark
 
 [KDE]
+AnimationDurationFactor=0.8
 LookAndFeelPackage=org.lottus.obsidian.desktop
 SingleClick=false
 widgetStyle=kvantum-dark

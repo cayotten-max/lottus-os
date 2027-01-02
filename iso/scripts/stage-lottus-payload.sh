@@ -69,6 +69,8 @@ mkdir -p \
   "${AIROOTFS}/usr/share/plymouth/themes/lottus" \
   "${AIROOTFS}/usr/share/fonts/sf-rounded" \
   "${AIROOTFS}/usr/share/color-schemes" \
+  "${AIROOTFS}/usr/share/plasma/desktoptheme/Lottus-LiquidGlass-Obsidian" \
+  "${AIROOTFS}/usr/share/plasma/desktoptheme/Lottus-Obsidian-Solid" \
   "${AIROOTFS}/usr/share/plasma/look-and-feel/org.lottus.obsidian.desktop" \
   "${AIROOTFS}/usr/share/wallpapers/LottusGlassyCanyon/contents/images" \
   "${AIROOTFS}/usr/share/wallpapers/LottusCanion/contents/images" \
@@ -182,6 +184,14 @@ install -Dm755 "${REPO_ROOT}/packaging/plasma/install-lottus-themes.sh" \
 if [[ "${INSTALL_GITHUB_THEMES}" -eq 1 ]]; then
   bash "${REPO_ROOT}/packaging/plasma/install-lottus-themes.sh" --airootfs "${AIROOTFS}"
 fi
+
+# Official LottusOS Plasma 6 Desktop Themes (Liquid Glass default + Obsidian Solid opaque variant) & Launcher Icon
+install -Dm644 "${REPO_ROOT}/packaging/plasma/icons/lottus-os.svg" \
+  "${AIROOTFS}/usr/share/icons/hicolor/scalable/apps/lottus-os.svg"
+cp -a "${REPO_ROOT}/packaging/plasma/desktoptheme/Lottus-LiquidGlass-Obsidian/." \
+  "${AIROOTFS}/usr/share/plasma/desktoptheme/Lottus-LiquidGlass-Obsidian/"
+cp -a "${REPO_ROOT}/packaging/plasma/desktoptheme/Lottus-Obsidian-Solid/." \
+  "${AIROOTFS}/usr/share/plasma/desktoptheme/Lottus-Obsidian-Solid/"
 
 # SDDM Wayland Purple Obsidian theme config + default Big Sur Canyon wallpaper override
 install -Dm644 "${REPO_ROOT}/packaging/boot/greeter/sddm-lottus.conf" \

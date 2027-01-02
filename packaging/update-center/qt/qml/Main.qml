@@ -11,7 +11,11 @@ ApplicationWindow {
     minimumWidth: 880
     minimumHeight: 580
     title: "Lottus Update Center"
-    color: "#0B0714"
+    color: liquidGlassEnabled ? "#BA0B0714" : "#0B0714"
+
+    readonly property color glassSurface: liquidGlassEnabled ? "#B8130D21" : "#130D21"
+    readonly property color glassBorder: liquidGlassEnabled ? "#3D8B5CF6" : "#2A1E47"
+    readonly property color glassSpecular: liquidGlassEnabled ? "#20FFFFFF" : "transparent"
 
     property int activeTab: 0
     property string toastText: ""
@@ -76,7 +80,15 @@ ApplicationWindow {
         Rectangle {
             Layout.fillWidth: true
             implicitHeight: 68
-            color: "#130D21"
+            color: win.glassSurface
+
+            Rectangle {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.top: parent.top
+                height: 1
+                color: win.glassSpecular
+            }
 
             RowLayout {
                 anchors.fill: parent
@@ -253,8 +265,8 @@ ApplicationWindow {
                             required property var modelData
                             Layout.fillWidth: true
                             radius: 14
-                            color: "#130D21"
-                            border.color: "#2A1E47"
+                            color: win.glassSurface
+                            border.color: win.glassBorder
                             implicitHeight: lCol.implicitHeight + 24
 
                             ColumnLayout {
@@ -320,8 +332,8 @@ ApplicationWindow {
                     Rectangle {
                         Layout.fillWidth: true
                         radius: 12
-                        color: "#130D21"
-                        border.color: "#2A1E47"
+                        color: win.glassSurface
+                        border.color: win.glassBorder
                         implicitHeight: pCol.implicitHeight + 20
                         ColumnLayout {
                             id: pCol
@@ -412,8 +424,8 @@ ApplicationWindow {
                             required property var modelData
                             Layout.fillWidth: true
                             radius: 12
-                            color: "#130D21"
-                            border.color: "#2A1E47"
+                            color: win.glassSurface
+                            border.color: win.glassBorder
                             implicitHeight: 56
                             RowLayout {
                                 anchors.fill: parent
@@ -496,8 +508,8 @@ ApplicationWindow {
                     Rectangle {
                         Layout.fillWidth: true
                         radius: 14
-                        color: "#130D21"
-                        border.color: "#2A1E47"
+                        color: win.glassSurface
+                        border.color: win.glassBorder
                         implicitHeight: hCol.implicitHeight + 24
                         ColumnLayout {
                             id: hCol
@@ -526,8 +538,8 @@ ApplicationWindow {
                     Rectangle {
                         Layout.fillWidth: true
                         radius: 14
-                        color: "#130D21"
-                        border.color: "#4A2D6E"
+                        color: win.glassSurface
+                        border.color: liquidGlassEnabled ? "#528B5CF6" : "#4A2D6E"
                         implicitHeight: vRow.implicitHeight + 24
                         RowLayout {
                             id: vRow

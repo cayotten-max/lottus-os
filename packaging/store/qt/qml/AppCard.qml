@@ -11,8 +11,12 @@ Rectangle {
     property bool compact: false
 
     radius: 14
-    color: hoverArea.hovered ? "#1B1330" : "#130D21"
-    border.color: hoverArea.hovered ? "#8B5CF6" : (appData.aur_warning ? "#92400E" : "#2A1E47")
+    color: hoverArea.hovered
+        ? (liquidGlassEnabled ? "#CC1B1330" : "#1B1330")
+        : (liquidGlassEnabled ? "#B5130D21" : "#130D21")
+    border.color: hoverArea.hovered
+        ? "#8B5CF6"
+        : (appData.aur_warning ? "#92400E" : (liquidGlassEnabled ? "#3D8B5CF6" : "#2A1E47"))
     border.width: 1
     implicitHeight: compact ? 138 : 154
 

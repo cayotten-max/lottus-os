@@ -1,3 +1,4 @@
+#include "LottusGlassWindow.h"
 #include "StoreBridge.h"
 
 #include <QFont>
@@ -27,10 +28,13 @@ int main(int argc, char *argv[]) {
     const QStringList args = app.arguments();
     const bool smokeTest = args.contains(QStringLiteral("--smoke-test"));
 
+    const bool liquidGlass = !smokeTest && lottus::glass::readLiquidGlassPreference();
+
     StoreBridge bridge;
     QQmlApplicationEngine engine;
     engine.rootContext()->setContextProperty(QStringLiteral("store"), &bridge);
     engine.rootContext()->setContextProperty(QStringLiteral("smokeTestMode"), smokeTest);
+    engine.rootContext()->setContextProperty(QStringLiteral("liquidGlassEnabled"), liquidGlass);
 
     bool hadQmlWarnings = false;
     QObject::connect(
@@ -49,6 +53,8 @@ int main(int argc, char *argv[]) {
         std::cerr << "ERROR: Failed to instantiate Lottus Store QML root window.\n";
         return 1;
     }
+
+    lottus::glass::applyToRootObjects(engine.rootObjects(), liquidGlass, smokeTest);
 
     if (smokeTest) {
         if (hadQmlWarnings) {
